@@ -1066,3 +1066,43 @@ quickly and shows them live, for example a cluster's state on a deploy form.
   keeps the upstream at one call per period.
 - Patterns are Java regular expressions the admin writes. Values are
   capped at 200 characters before matching.
+
+## 18. Jenkins as code (Job DSL, JCasC)
+
+The owner asked on 2026-12-03 that the plugin fit teams that keep Jenkins in
+code: Jenkinsfiles, Job DSL seed scripts and Configuration as Code (JCasC).
+
+### Where it stood
+
+- A Jenkinsfile declares `uiParameter` (Tested: `UiParameterTest`).
+- JCasC sets the admin settings under `unclassified.buildUi` (Tested:
+  `ConfigurationAsCodeTest` loads the README's YAML).
+- Nobody had tried a Job DSL seed script or JCasC's `jobs:` section, and no
+  example showed one YAML file that sets up the controller, its build-ui
+  settings and its jobs.
+
+### Decisions (Proposal)
+
+| Topic | Decision | Reason |
+|---|---|---|
+| Job DSL support | No Job DSL code in the plugin. Job DSL's dynamic DSL builds `uiParameter { ... }` from the `@DataBoundConstructor`, the `@DataBoundSetter` fields and the `@Symbol` that the Jenkinsfile already uses | One set of fields for every surface. A hand-written DSL extension would be a second contract to keep in step with section 11 |
+| Dependencies | `job-dsl` joins `configuration-as-code` as a test-scoped dependency. The plugin needs neither at runtime | A Jenkins without them installs nothing extra |
+| Examples | `examples/jenkins-as-code/` holds a `jenkins.yaml` with a credential, the `buildUi` settings and a `jobs:` script, and a script for a Job DSL seed job. The tests load these files as they are | As with the README's YAML, a test reads the text users copy, so the two cannot drift |
+| One owner per parameter | The docs tell users to define a `uiParameter` either in the seed or in the Jenkinsfile, not in both | Both write the job's parameter list. Which one wins after a build is to be measured (below) |
+| Forms that change without a seed run | For a job built from SCM, the seed sets `formFrom`, and the form follows the branch head (section 14) | A seed script, like a Jenkinsfile, changes an inline form only when it runs again |
+
+### To test
+
+1. A seed script creates a Pipeline job and a freestyle job, each with a
+   `uiParameter` that sets the fields the setters offer. The jobs hold a
+   `UiParameterDefinition` with those values, *Build with Parameters*
+   renders the form root, a valid value reaches the build and an invalid
+   one gets 400.
+2. Assumption: the dynamic DSL creates the parameter through its setters,
+   so a bad `schema` fails the seed run with the setter's message, as a bad
+   Jenkinsfile fails its build.
+3. The example `jenkins.yaml`, loaded through JCasC, sets the settings and
+   creates the job.
+4. Whether a seed script in Job DSL's Groovy sandbox can use `uiParameter`.
+5. A job whose seed defines a `uiParameter` and whose Jenkinsfile declares
+   `parameters`: which parameters the job keeps after a build.
