@@ -61,11 +61,10 @@ CI. The container's Node 22 cannot run the scripts (Learnings). Open items:
 - 2026-12-03: data sources an admin configures (owner asked for a future-proof base): GET only, Secret text, the browser fills URL slots only, values matched and percent-encoded, provider IDs win; `ui.watch` polls through `ui.query` instead of SSE or WebSocket, so each poll keeps the permission check and the provider cache (design.md section 17)
 - 2026-12-03: the sandbox boot script holds a copy of `watch()` instead of importing a shared file, which would need another allowlisted sandbox path; `e2e/watch.spec.mjs` runs every test in the page and in the frame
 - 2026-12-03: `jenkins-look.css` goes into every shadow root and the sandbox frame before the form's css, every selector in `:where()` — Jenkins's stylesheet stops at the shadow root; named apart from formFrom's `form.css`
+- 2026-12-03: another plugin extends build-ui through `DataProvider`, `FormFrom.Reader`/`Files` and the d.ts `Providers` interface only; every other class is internal (design.md section 19, docs/extending.md). A library from another plugin is imported with `import()` of a URL built from `import.meta.url`, on the page only: the sandbox frame's CORS-mode import fails, because Jenkins serves plugin files without Access-Control-Allow-Origin
 
 ## Learnings
 
-- 2026-10-27: caches keyed by job full name need an ItemListener (onLocationChanged, onDeleted); fireLocationChange also visits every item inside a moved folder
-- 2026-10-27: a cold JenkinsRule form page took 7.6 s; a test that must stay inside a 10 s cache window warms the pages first and times itself
 - 2026-10-27: `git commit --only` refuses untracked and new files (`pathspec did not match`); stage them with git add
 - 2026-10-27: scm-api's tests jar (BOM classifier `tests`) has MockSCMSource but no SCMFileSystem builder for it; FormFromTest adds one with @TestExtension. Trust needs `MockRepositoryFlags.TRUST_AWARE` on the repository and `MockChangeRequestFlags.UNTRUSTED` on the change request
 - 2026-10-27: browsers end a comment at `<!-->`, `<!--->` and `--!>`, split attributes at `/` and after a closing quote, and count only tab, LF, FF, CR and space as space (checked with innerHTML in Chromium)
@@ -91,10 +90,11 @@ CI. The container's Node 22 cannot run the scripts (Learnings). Open items:
 - 2026-12-03: SpotBugs flags `size()` in an anonymous `LinkedHashMap` when the outer class also has `size()` (IA_AMBIGUOUS_INVOCATION); `this.size()` compiles the same and still fails, `super.size()` passes. Run `mvn verify`, not only the tests, before a push
 - 2026-12-03: Dependabot's JS group changes the vendored runtime bundles, which it cannot rebuild, so `vendor:check` fails on its pull request: rebuild with `pnpm vendor` on its branch, then merge. A bundle that conflicts with `main` is rebuilt from the merged sources, never merged by hand
 - 2026-12-03: Firefox 159 (Playwright 1.65.1) also reports a fetch that navigation cancels (Jenkins's buildHistory poll, `NS_BINDING_ABORTED`) as an unhandled "NetworkError when attempting to fetch resource."; watch() drops it like WebKit's. One of 54 Firefox tests hit it (CI run 47143372847); the trace artifact's `*-trace.network` named the aborted request
+- 2026-12-03: JenkinsRule sets `jenkins.model.Jenkins.SHOW_STACK_TRACE=true`, so a 500 page in a test carries the exception's message, which a default Jenkins hides; `Jenkins.shouldShowStackTrace()` reads the property on each request, so a test can switch it
+- 2026-12-03: `@TestExtension` always registers at ordinal 0, and equal ordinals sort by class name (`ExtensionComponent.compareTo`), so `ExtendingTest$StoreReader` comes before `ScmFormReader` without removing it. check.mjs reports `import` statements and `import('literal')`, not `import()` of a URL built at run time
 
 ## Done
 
+- 2026-12-03: docs/extending.md and design.md section 19 for plugin authors; `ExtendingTest` (5 tests), a type test of `Providers` augmentation and `e2e/plugin-library.spec.mjs` (2 tests); locally those pass (the browser tests in Chromium only), all 49 Node tests pass, and SpotBugs finds nothing; the full Java and browser suites were not run
 - 2026-12-03: Dependabot #2, #3, #5 and #6 merged with merge commits; bundles rebuilt for Vue 3.5.46, Alpine 3.17.5 and Preact 11.2.0; Playwright 1.65.1; locally 168 Java (1 skipped), 48 Node, 3 preview and 54 Chromium e2e tests pass
 - 2026-12-03: configured HTTP data sources, `dataSources` discovery, `ui.watch` and live ArgoCD health on the deploy console (owner); locally 168 Java (1 skipped), 48 Node, 3 preview and 54 Chromium e2e tests pass on 2.541.1
-- 2026-12-03: reference, release, parallel-envs and formFrom redesigned in the showcase's language (owner); reference stays plain because the ease test caps it at 60 lines (56 now); 48 Node, 3 preview and 49 Chromium e2e tests pass locally
-- 2026-12-03: `examples/deploy-console.Jenkinsfile` showcase (owner asked for a top-designer demo inside Jenkins); dark screenshots used dark-theme 652 copied into work/plugins, the newest that runs on 2.541; 49 Chromium e2e tests pass locally
