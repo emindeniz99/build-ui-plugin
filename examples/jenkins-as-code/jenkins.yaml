@@ -1,0 +1,70 @@
+# One Configuration as Code file for the controller, build-ui's settings and
+# the jobs. Point CASC_JENKINS_CONFIG at it. The jobs: section needs the Job
+# DSL plugin.
+#
+# JCasC replaces ${NAME} anywhere in this file, scripts included, with the
+# environment variable or secret of that name, and with an empty string when
+# there is none. Write ^${ where a script needs a literal ${.
+
+jenkins:
+  systemMessage: "Configured as code. Change jenkins.yaml, not these pages."
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - string:
+              scope: GLOBAL
+              id: argocd-token
+              description: ArgoCD API token for build-ui
+              secret: "${ARGOCD_TOKEN}"
+          - string:
+              scope: GLOBAL
+              id: releases-token
+              description: Release API token for build-ui
+              secret: "${RELEASES_TOKEN}"
+
+unclassified:
+  buildUi:
+    argoCdServers:
+      - name: default
+        url: https://argocd.example.com
+        credentialsId: argocd-token
+        apps: "shop-*"
+    dataSources:
+      - id: releases
+        url: "https://releases.example.com/api/services/{service}/releases"
+        credentialsId: releases-token
+        items: /releases
+        fields: |
+          version = /version
+          deployedAt = /deployedAt
+        cacheSeconds: 30
+
+# shop-deploy builds from a repository that holds the Jenkinsfile and the
+# form's folder, as examples/form-from/ does. The form follows the branch
+# head: a push to forms/deploy shows up without a build and without loading
+# this file again. Leave the parameters block out of that Jenkinsfile; this
+# file defines DEPLOY.
+jobs:
+  - script: |
+      pipelineJob('shop-deploy') {
+        parameters {
+          uiParameter {
+            name('DEPLOY')
+            formFrom('forms/deploy')
+          }
+        }
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote { url('https://git.example.com/shop.git') }
+                branch('*/main')
+              }
+            }
+            scriptPath('Jenkinsfile')
+            lightweight(true)
+          }
+        }
+      }
