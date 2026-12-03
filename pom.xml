@@ -141,6 +141,12 @@
       <scope>test</scope>
     </dependency>
     <dependency>
+      <!-- JobDslTest: seed scripts and JCasC's jobs: section create jobs with a uiParameter. -->
+      <groupId>org.jenkins-ci.plugins</groupId>
+      <artifactId>job-dsl</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <!-- readJSON in the examples; hpi:run installs test-scope plugins too. -->
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>pipeline-utility-steps</artifactId>
