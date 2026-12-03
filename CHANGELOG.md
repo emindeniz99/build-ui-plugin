@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.1.0 (2026-12-03)
+
+
+### Features
+
+* **checker:** type the dataSources answer and let it go without arguments ([064c3fa](https://github.com/emindeniz99/build-ui-plugin/commit/064c3fa5937d1f38c8f2df714bf1287a92f39ce5))
+* **checker:** type ui.watch and catch a misread answer field ([50f0bf2](https://github.com/emindeniz99/build-ui-plugin/commit/50f0bf22afe1ecbeac483b5c76eb6e275e428555))
+* **plugin:** add ui.watch for live data in the page and the sandbox ([8080b95](https://github.com/emindeniz99/build-ui-plugin/commit/8080b95406827d72b18b54bbf2a1cb9932e42871))
+* **plugin:** give forms and panels Jenkins's look by default ([c7bb210](https://github.com/emindeniz99/build-ui-plugin/commit/c7bb210e8a0cbfeef5700fdc9bcbbd65cb5e8102))
+* **plugin:** let admins connect HTTP JSON data sources from the settings ([4dd2364](https://github.com/emindeniz99/build-ui-plugin/commit/4dd23641a25b9fa0fed07f95f5cc3a2d19a66255))
+* **plugin:** let data sources POST JSON and use Basic auth or mTLS ([7a1d5e6](https://github.com/emindeniz99/build-ui-plugin/commit/7a1d5e679fa641ff1889cf484be0cfc97e4bb0c9))
+
+
+### Bug Fixes
+
+* **checker:** type gitRefs paging, search and repository arguments ([0595013](https://github.com/emindeniz99/build-ui-plugin/commit/0595013b9b91c5b041c2dde1865d9bd6c6ae922f))
+* **docs:** count the deploy console's time units in a way TypeScript types ([b78b2dd](https://github.com/emindeniz99/build-ui-plugin/commit/b78b2ddcb293fc29a5d3095bfde33785f344f28d))
+* **js:** accept Firefox's log for a missing plugin's module ([03f270d](https://github.com/emindeniz99/build-ui-plugin/commit/03f270d80a26cedb7543b29ad1ad14240cf91797))
+* **js:** drop Firefox's error for a fetch that navigation cancels ([cfb385a](https://github.com/emindeniz99/build-ui-plugin/commit/cfb385ad59fd21a226b94994a4a6afe3a50f74ac))
+* **plugin:** call the map's own size in AnswerCache so SpotBugs passes ([2ee7882](https://github.com/emindeniz99/build-ui-plugin/commit/2ee7882e5d1dba29e4626d18f14bdb8bd80c218b))
+* **plugin:** keep rem at the page's size in the sandbox frame ([608cc39](https://github.com/emindeniz99/build-ui-plugin/commit/608cc395cdf4d4efddf560eaaa169e9a50b108d2))
+* **preview:** answer the browser's favicon request with 204 ([5664b52](https://github.com/emindeniz99/build-ui-plugin/commit/5664b52415953086db2eb8ef5aa63814afd16608))
+* **runtimes:** let the Jenkins look style schema-form's fields ([ae531a2](https://github.com/emindeniz99/build-ui-plugin/commit/ae531a264d696811afc56d0d0ba83fb34e46f4a0))
+
+
+### Build
+
+* **ci:** cut releases from a release-please pull request ([89a6653](https://github.com/emindeniz99/build-ui-plugin/commit/89a6653424ecc1f87541c6cebc00592b3e3e4fe1))
+* **runtimes:** rebuild the bundles for the minor and patch updates ([1ddbeab](https://github.com/emindeniz99/build-ui-plugin/commit/1ddbeabd0064289e3c9023bd01b3371880fbdbc0))
+
 ### 0.1.0 highlights
 
 The first release. It needs Jenkins 2.541.1 or newer and Java 17. The
