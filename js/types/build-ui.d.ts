@@ -69,13 +69,21 @@ export interface JenkinsRun {
 
 export interface GitRefsArgs {
   job: string;
+  repository?: string;
   branches?: string;
   tags?: string;
+  search?: string;
   sort?: 'name' | 'version-desc';
+  offset?: number;
   limit?: number;
 }
 export interface GitRef { name: string; sha: string; repository: string }
-export interface GitRefs { branches: GitRef[]; tags: GitRef[] }
+export interface GitRefs {
+  branches: GitRef[];
+  tags: GitRef[];
+  /** Entries that pass the filters, before `offset` and `limit`. */
+  total: { branches: number; tags: number };
+}
 
 export interface ArgoCdAppArgs { app: string; server?: string }
 export interface ArgoCdApp {

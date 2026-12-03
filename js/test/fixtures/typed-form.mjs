@@ -12,6 +12,10 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
     useEffect(() => {
       ui.query('gitRefs', { job: ui.job, tags: 'v*', sort: 'version-desc' }, { signal })
         .then((refs) => setTags(refs.tags.map((t) => t.name)), () => {})
+      // The README's paging example: one repository, a search, a page, and whether another exists.
+      ui.query('gitRefs', { job: ui.job, repository: '*/tools.git', tags: 'v*', search: 'rc',
+        sort: 'version-desc', offset: 50, limit: 50 })
+        .then((page) => 100 < page.total.tags, () => {})
       // Discovery takes no arguments.
       ui.query('dataSources').then(({ argoCdServers }) => argoCdServers.includes('default'), () => {})
       // Fresh data every 30 s; the returned function stops it.
