@@ -131,7 +131,7 @@ class ArgoCdAppProviderTest {
     @Test
     void aServerThatStallsMidAnswerFailsTheQueryInsteadOfPinningARequestThread() throws Exception {
         // Only the headers had a timeout; a stalled body held the request thread until the server let go.
-        ArgoCdAppProvider.ANSWER_TIMEOUT_MILLIS = 2_000;
+        HttpJson.ANSWER_TIMEOUT_MILLIS = 2_000;
         try {
             long start = System.nanoTime();
             Page page = query("{\"app\":\"web-stalled\"}");
@@ -140,7 +140,7 @@ class ArgoCdAppProviderTest {
             assertTrue(page.getWebResponse().getContentAsString().contains("did not answer within"), page.getWebResponse().getContentAsString());
             assertTrue(millis < 20_000, "took " + millis + " ms");
         } finally {
-            ArgoCdAppProvider.ANSWER_TIMEOUT_MILLIS = 15_000;
+            HttpJson.ANSWER_TIMEOUT_MILLIS = 15_000;
         }
     }
 

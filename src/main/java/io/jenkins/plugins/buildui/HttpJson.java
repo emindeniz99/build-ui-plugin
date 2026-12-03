@@ -1,0 +1,128 @@
+package io.jenkins.plugins.buildui;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import hudson.ProxyConfiguration;
+import io.jenkins.plugins.buildui.json.Json;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Flow;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * One GET to a server an admin configured, for a data provider: bounded in
+ * time and size, through Jenkins's proxy settings, never following a
+ * redirect. Messages reach the browser, so they name the server by the
+ * {@code who} the caller passes and never contain a URL or a credential.
+ */
+final class HttpJson {
+
+    static final int MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+    /** The whole exchange, body included; not final so tests can shorten it. */
+    static long ANSWER_TIMEOUT_MILLIS = 15_000;
+
+    record Answer(int status, byte[] body) {}
+
+    private HttpJson() {}
+
+    static Answer get(URI uri, Map<String, String> headers, String who) {
+        HttpRequest.Builder request = HttpRequest.newBuilder(uri)
+                .timeout(Duration.ofSeconds(10))
+                .header("Accept", "application/json");
+        headers.forEach(request::header);
+        HttpClient client = ProxyConfiguration.newHttpClientBuilder()
+                .connectTimeout(Duration.ofSeconds(5))
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
+        // The request timeout ends when the headers arrive, so the body needs its own bound.
+        CompletableFuture<HttpResponse<byte[]>> exchange =
+                client.sendAsync(request.GET().build(), info -> new CappedBody(MAX_RESPONSE_BYTES + 1));
+        try {
+            HttpResponse<byte[]> response = exchange.get(ANSWER_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+            return new Answer(response.statusCode(), response.body());
+        } catch (TimeoutException e) {
+            exchange.cancel(true);
+            throw new IllegalArgumentException(who + " did not answer within " + ANSWER_TIMEOUT_MILLIS / 1000 + " seconds", e);
+        } catch (InterruptedException e) {
+            exchange.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new IllegalArgumentException("interrupted while asking " + who, e);
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            throw new IllegalArgumentException("could not reach " + who + " (" + cause.getClass().getSimpleName() + ")", e);
+        }
+    }
+
+    /** The answer's JSON, once the caller has accepted its status. */
+    static JsonNode json(Answer answer, String who) {
+        if (answer.body().length > MAX_RESPONSE_BYTES) {
+            throw new IllegalArgumentException("the answer of " + who + " is larger than " + MAX_RESPONSE_BYTES + " bytes");
+        }
+        try {
+            return Json.parseServerAnswer(answer.body());
+        } catch (IOException e) {
+            throw new IllegalArgumentException(who + " did not answer with JSON (" + e.getClass().getSimpleName() + ")", e);
+        }
+    }
+
+    /** Keeps at most {@code limit} bytes and then stops reading, so a huge answer is never held in memory. */
+    static final class CappedBody implements HttpResponse.BodySubscriber<byte[]> {
+        private final int limit;
+        private final ByteArrayOutputStream out = new ByteArrayOutputStream();
+        private final CompletableFuture<byte[]> body = new CompletableFuture<>();
+        private final AtomicReference<Flow.Subscription> subscription = new AtomicReference<>();
+
+        CappedBody(int limit) {
+            this.limit = limit;
+        }
+
+        @Override
+        public CompletionStage<byte[]> getBody() {
+            return body;
+        }
+
+        @Override
+        public void onSubscribe(Flow.Subscription s) {
+            subscription.set(s);
+            s.request(1);
+        }
+
+        @Override
+        public void onNext(List<ByteBuffer> buffers) {
+            for (ByteBuffer b : buffers) {
+                int n = Math.min(b.remaining(), limit - out.size());
+                byte[] chunk = new byte[n];
+                b.get(chunk);
+                out.write(chunk, 0, n);
+            }
+            if (out.size() >= limit) {
+                subscription.get().cancel();
+                body.complete(out.toByteArray());
+            } else {
+                subscription.get().request(1);
+            }
+        }
+
+        @Override
+        public void onError(Throwable t) {
+            body.completeExceptionally(t);
+        }
+
+        @Override
+        public void onComplete() {
+            body.complete(out.toByteArray());
+        }
+    }
+}
