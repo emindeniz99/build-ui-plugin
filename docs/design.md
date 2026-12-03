@@ -1068,6 +1068,19 @@ quickly and shows them live, for example a cluster's state on a deploy form.
 - Patterns are Java regular expressions the admin writes. Values are
   capped at 200 characters before matching.
 
+### Not built (decided 2026-12-03)
+
+- Server push (SSE or WebSocket). Polling through `ui.query` keeps the
+  Overall/Read check on every answer and keeps the cache, so many viewers
+  cost the upstream one call per cache period. Push would hold a connection
+  per viewer and need its own permission check and fan-out. Revisit when a
+  form needs updates sooner than `watch`'s 5 s floor.
+- One watcher shared by the forms on a page. The cache already keeps the
+  upstream at one call per period (Limits), so sharing would save only
+  requests to Jenkins, and `host.js` has 15 of its 4608 gzip bytes left
+  (section 11). Revisit when a page with many forms watching one query
+  loads the controller.
+
 ## 18. Jenkins as code (Job DSL, JCasC)
 
 The owner asked on 2026-12-03 that the plugin fit teams that keep Jenkins in
@@ -1187,6 +1200,15 @@ not an extension point: the first provider that implements it answers every
 Proposal, not built: mark the internal public classes
 `@Restricted(NoExternalUse.class)`, so that Jenkins's access-modifier
 checker fails another plugin's build when it uses them.
+
+Not an extension point (decided 2026-12-03): runtimes. `contract.json` fixes
+the list, and each runtime is part of the contract: the checker knows its
+ID, the d.ts types its exports, `vendor:check` holds it to a gzip budget,
+`allowEvalRuntimes` gates it when it needs `eval`, and the sandbox serves it
+from its own path with CORS. A runtime another plugin added would skip all
+five. A form on the page imports another plugin's library instead (below);
+a sandboxed form uses the listed runtimes. Revisit when a plugin needs a
+library inside the sandbox.
 
 ### What the endpoint does, and what a provider does itself
 
