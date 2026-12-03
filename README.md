@@ -960,13 +960,13 @@ builds the plugin at that version, runs its tests, and attaches
 The `release-please` workflow needs the repository setting *Allow GitHub
 Actions to create and approve pull requests* (Settings » Actions » General).
 
-No release has been cut yet (2026-10-28). `CI` and `security` run on every
-push to `main` and pass there. On commit 355ddaf, CI run 40563677204 passed
+No release has been cut yet (2026-12-03). `CI` and `security` run on every
+push to `main` and pass there. On commit 33a2a1d, CI run 47194759942 passed
 every job: the plugin on 2.541.1 and 2.580.1, the runtime bundles, and the
-browser tests in Chromium on 2.541.1 and in Chromium, Firefox and WebKit on
-2.580.1. The three-engine browser job passed on its second attempt; the first
-stopped at the 10-minute limit of `playwright install` while the runner's
-apt mirror was slow. Security run 40563677210 passed both of its jobs. `release` runs
+browser tests in Chromium, Firefox and WebKit on both lines. Security run
+47194760063 passed both of its jobs. The `release-please` run on the same
+commit failed with "GitHub Actions is not permitted to create or approve
+pull requests": the setting in step 1 below is still off. `release` runs
 only for a tag, so it has not run yet. Before the first release:
 
 1. Check that the repository's default workflow token is read-only, and
@@ -977,7 +977,7 @@ only for a tag, so it has not run yet. Before the first release:
 
 `security` lints the workflows with zizmor 1.31.1 and scans the repository's
 history for secrets with gitleaks v8.30.1. Neither found anything in run
-40563677210.
+47194760063.
 
 ## Notes / learnings
 
