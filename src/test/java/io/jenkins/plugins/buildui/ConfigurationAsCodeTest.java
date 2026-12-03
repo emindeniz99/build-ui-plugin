@@ -10,6 +10,7 @@ import io.jenkins.plugins.casc.ConfiguratorRegistry;
 import io.jenkins.plugins.casc.model.CNode;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.JenkinsRule;
@@ -103,6 +104,14 @@ class ConfigurationAsCodeTest {
                 .describe(BuildUiConfiguration.get(), new ConfigurationContext(registry));
         String text = exported.toString();
         assertTrue(text.contains("k8s.example.com") && text.contains("cacheSeconds=15") && text.contains("method=POST"), text);
+    }
+
+    @Test
+    void theReadmeShowsTheYamlTheseTestsApply() throws Exception {
+        String readme = Files.readString(Path.of("README.md"));
+        for (String yaml : List.of(YAML, DATA_SOURCES_YAML)) {
+            assertTrue(readme.contains("```yaml\n" + yaml + "```"), "README.md lacks this block:\n" + yaml);
+        }
     }
 
     @Test
