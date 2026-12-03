@@ -10,6 +10,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -20,10 +21,11 @@ import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.net.ssl.SSLContext;
 
 /**
- * One GET to a server an admin configured, for a data provider: bounded in
- * time and size, through Jenkins's proxy settings, never following a
+ * One request to a server an admin configured, for a data provider: bounded
+ * in time and size, through Jenkins's proxy settings, never following a
  * redirect. Messages reach the browser, so they name the server by the
  * {@code who} the caller passes and never contain a URL or a credential.
  */
@@ -38,17 +40,36 @@ final class HttpJson {
     private HttpJson() {}
 
     static Answer get(URI uri, Map<String, String> headers, String who) {
+        return send("GET", uri, null, headers, null, who);
+    }
+
+    /**
+     * A {@code jsonBody} goes as {@code application/json}; a {@code tls}
+     * context carries a client certificate. Each call builds its own client,
+     * so a connection that presented one source's certificate never carries
+     * another source's request.
+     */
+    static Answer send(String method, URI uri, String jsonBody, Map<String, String> headers, SSLContext tls, String who) {
         HttpRequest.Builder request = HttpRequest.newBuilder(uri)
                 .timeout(Duration.ofSeconds(10))
                 .header("Accept", "application/json");
+        if (jsonBody != null) {
+            request.header("Content-Type", "application/json");
+        }
         headers.forEach(request::header);
-        HttpClient client = ProxyConfiguration.newHttpClientBuilder()
+        request.method(method, jsonBody == null
+                ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8));
+        HttpClient.Builder builder = ProxyConfiguration.newHttpClientBuilder()
                 .connectTimeout(Duration.ofSeconds(5))
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .build();
+                .followRedirects(HttpClient.Redirect.NEVER);
+        if (tls != null) {
+            builder.sslContext(tls);
+        }
+        HttpClient client = builder.build();
         // The request timeout ends when the headers arrive, so the body needs its own bound.
         CompletableFuture<HttpResponse<byte[]>> exchange =
-                client.sendAsync(request.GET().build(), info -> new CappedBody(MAX_RESPONSE_BYTES + 1));
+                client.sendAsync(request.build(), info -> new CappedBody(MAX_RESPONSE_BYTES + 1));
         try {
             HttpResponse<byte[]> response = exchange.get(ANSWER_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
             return new Answer(response.statusCode(), response.body());

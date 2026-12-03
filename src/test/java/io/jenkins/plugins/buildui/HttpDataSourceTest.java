@@ -7,8 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /** The rules that keep the browser filling slots, never building a URL. Design section 17. */
@@ -21,8 +24,23 @@ class HttpDataSourceTest {
     }
 
     private static String fill(HttpDataSource source, String args) throws Exception {
-        return source.fill(json(args), "data source 'test'").toString();
+        return source.fill(json(args), "data source 'test'").uri().toString();
     }
+
+    private static String body(HttpDataSource source, String args) throws Exception {
+        return source.fill(json(args), "data source 'test'").body();
+    }
+
+    private static HttpDataSource post(String url, String body) {
+        HttpDataSource source = new HttpDataSource("test", url);
+        source.setMethod(HttpDataSource.Method.POST);
+        source.setBody(body);
+        return source;
+    }
+
+    static final String GRAPHQL = """
+            {"query": "query($service: String!) { deployments(service: $service) { environment version } }",
+             "variables": {"service": "{service}"}}""";
 
     @Test
     void theBrowserFillsSlotsAndEveryValueIsPercentEncoded() throws Exception {
@@ -84,9 +102,9 @@ class HttpDataSourceTest {
 
     @Test
     void patternAndFieldLinesAreCheckedBeforeUse() {
-        String url = "https://example.com/{a}";
+        Set<String> url = HttpDataSource.slots("https://example.com/{a}");
         assertTrue(assertThrows(IllegalArgumentException.class, () -> HttpDataSource.patternLines("b = x", url, "s"))
-                .getMessage().contains("which its URL does not use"));
+                .getMessage().contains("which neither its URL nor its body uses"));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> HttpDataSource.patternLines("a = [", url, "s"))
                 .getMessage().contains("invalid pattern for 'a'"));
         assertThrows(IllegalArgumentException.class, () -> HttpDataSource.fieldLines("name /metadata/name", "s"));
@@ -94,6 +112,104 @@ class HttpDataSourceTest {
         assertThrows(IllegalArgumentException.class, () -> HttpDataSource.fieldLines("a = /x\na = /y", "s"));
         // The first = splits, so a pattern may contain one.
         assertEquals("x=[0-9]+", HttpDataSource.patternLines("a = x=[0-9]+", url, "s").get("a").pattern());
+        // A placeholder that only the body uses takes a pattern too.
+        assertEquals(Set.of("a", "service"), HttpDataSource.patternLines("service = [a-z]+\na = x",
+                HttpDataSource.slots("https://example.com/{a}", GRAPHQL), "s").keySet());
+    }
+
+    @Test
+    void aPostBodyGetsEachValueInsideItsStringAndTheUrlStaysAsWritten() throws Exception {
+        HttpDataSource.Filled filled = post("https://api.example.com/graphql", GRAPHQL).fill(json("{\"service\":\"web\"}"), "s");
+        assertEquals("https://api.example.com/graphql", filled.uri().toString());
+        assertEquals("""
+                {"query": "query($service: String!) { deployments(service: $service) { environment version } }",
+                 "variables": {"service": "web"}}""", filled.body());
+        // A GET source sends no body.
+        assertNull(new HttpDataSource("g", "https://api.example.com/{service}").fill(json("{\"service\":\"web\"}"), "s").body());
+    }
+
+    @Test
+    void aValueIsJsonEscapedSoItCannotLeaveItsString() throws Exception {
+        HttpDataSource source = post("https://api.example.com/graphql", "{\"variables\": {\"name\": \"{name}\"}}");
+        source.setPatterns("name = (?s).*");
+        // Quote, backslash, newline, tab, a non-ASCII letter and a character outside the BMP.
+        assertEquals("{\"variables\": {\"name\": \"q\\\"b\\\\c\\u000a\\u0009\\u00e9\\ud83d\\ude80\"}}",
+                body(source, JSON.createObjectNode().put("name", "q\"b\\c\n\té\uD83D\uDE80").toString()));
+        String breakOut = "x\"}, \"admin\": {\"on\": \"true";
+        JsonNode sent = JSON.readTree(body(source, JSON.createObjectNode().put("name", breakOut).toString()));
+        assertEquals(breakOut, sent.at("/variables/name").asText(), "the value must come back whole");
+        assertEquals(List.of("variables"), iterate(sent.fieldNames()));
+        assertEquals(List.of("name"), iterate(sent.get("variables").fieldNames()));
+        assertEquals("aZ09 -_.~!#$%&'()*+,/:;<=>?@[]^`{|}", HttpDataSource.jsonEscape("aZ09 -_.~!#$%&'()*+,/:;<=>?@[]^`{|}"));
+        assertEquals("\\u007f\\u0000\\u2028", HttpDataSource.jsonEscape("\u007f\u0000\u2028"));
+    }
+
+    private static List<String> iterate(Iterator<String> names) {
+        List<String> out = new ArrayList<>();
+        names.forEachRemaining(out::add);
+        return out;
+    }
+
+    @Test
+    void aPlaceholderOutsideAStringValueIsRefused() throws Exception {
+        HttpDataSource.Method post = HttpDataSource.Method.POST;
+        assertTrue(HttpDataSource.bodyProblem(post, "{\"limit\": {limit}}").contains("{limit} is outside a JSON string"));
+        assertTrue(HttpDataSource.bodyProblem(post, "{\"a\": [\"x\", {n}]}").contains("{n} is outside a JSON string"));
+        assertTrue(HttpDataSource.bodyProblem(post, "{\"{field}\": \"x\"}").contains("{field} is in a key"));
+        assertTrue(HttpDataSource.bodyProblem(post, "{\"a\": {\"{field}\" : \"x\"}}").contains("{field} is in a key"));
+        // Quotes and escapes are read as a JSON parser reads them.
+        assertTrue(HttpDataSource.bodyProblem(post, "{\"a\": \"x\\\"\", \"b\": {n}}").contains("{n} is outside"));
+        assertNull(HttpDataSource.bodyProblem(post, "{\"a\": \"x\\\\\", \"b\": \"{n}\"}"));
+        // JCasC skips the settings page, so the query refuses the body too, before any value is used.
+        HttpDataSource source = post("https://api.example.com/graphql", "{\"limit\": {limit}}");
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> body(source, "{\"limit\":\"5\"}"))
+                .getMessage().startsWith("data source 'test' has an invalid body: the placeholder {limit} is outside"));
+    }
+
+    @Test
+    void aBodyMustBeJsonAndBelongsToAPostOnly() {
+        HttpDataSource.Method post = HttpDataSource.Method.POST;
+        // The end of the text, one past the last character.
+        assertEquals("it is not valid JSON at line 1, column 16", HttpDataSource.bodyProblem(post, "{\"query\": \"{q}\""));
+        assertTrue(HttpDataSource.bodyProblem(post, "{\"a\": \"b\"} {\"c\": 1}").startsWith("it is not valid JSON"));
+        // The message gives the position where the bad token starts, never the text, which may name internal things.
+        assertEquals("it is not valid JSON at line 2, column 11", HttpDataSource.bodyProblem(post, "{\"a\": 1,\n \"query\": internalName}"));
+        assertEquals("a POST source needs a body", HttpDataSource.bodyProblem(post, null));
+        assertTrue(HttpDataSource.bodyProblem(HttpDataSource.Method.GET, "{}").contains("a GET source sends no body"));
+        assertNull(HttpDataSource.bodyProblem(HttpDataSource.Method.GET, null));
+        assertNull(HttpDataSource.bodyProblem(post, GRAPHQL));
+        // An escaped brace keeps a name in braces as text and needs no argument.
+        HttpDataSource source = post("https://api.example.com/graphql", "{\"query\": \"\\u007Bname}\"}");
+        assertEquals(Set.of(), HttpDataSource.slots(source.getUrl(), source.getBody()));
+    }
+
+    @Test
+    void bodyArgumentsAreCheckedLikeUrlArguments() throws Exception {
+        HttpDataSource source = post("https://api.example.com/v1/{team}/search", "{\"service\": \"{service}\"}");
+        assertEquals("{\"service\": \"web\"}", body(source, "{\"team\":\"a\",\"service\":\"web\"}"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> body(source, "{\"team\":\"a\"}"))
+                .getMessage().contains("needs the argument 'service'"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> body(source, "{\"team\":\"a\",\"service\":\"web\",\"admin\":\"x\"}"))
+                .getMessage().contains("has no argument 'admin'"));
+        for (String bad : List.of("", ".", "..", "a\"b", "a\\b", "a b", "x".repeat(101))) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                    () -> body(source, JSON.createObjectNode().put("team", "a").put("service", bad).toString()), bad);
+            assertTrue(e.getMessage().contains("argument 'service'"), e.getMessage());
+        }
+        // A permissive pattern does not lift the length cap or the dots rule in a body either.
+        source.setPatterns("service = (?s).*");
+        assertThrows(IllegalArgumentException.class, () -> body(source, "{\"team\":\"a\",\"service\":\"" + "x".repeat(201) + "\"}"));
+        assertThrows(IllegalArgumentException.class, () -> body(source, "{\"team\":\"a\",\"service\":\"..\"}"));
+    }
+
+    @Test
+    void aPlaceholderInsideLongerTextGetsAWarning() {
+        assertNull(HttpDataSource.bodyWarning(GRAPHQL));
+        assertNull(HttpDataSource.bodyWarning(null));
+        String inQuery = "{\"query\": \"{ deployments(service: \\\"{service}\\\") { version } }\"}";
+        assertNull(HttpDataSource.bodyProblem(HttpDataSource.Method.POST, inQuery));
+        assertTrue(HttpDataSource.bodyWarning(inQuery).contains("{service} shares its string with other text"));
+        assertTrue(HttpDataSource.bodyWarning("{\"name\": \"web-{env}\"}").contains("pass values in variables"));
     }
 
     @Test

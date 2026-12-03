@@ -10,12 +10,13 @@ import io.jenkins.plugins.casc.ConfiguratorRegistry;
 import io.jenkins.plugins.casc.model.CNode;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
-/** The YAML in the README must configure ArgoCD servers, and exporting must give it back. */
+/** The YAML in the README must configure ArgoCD servers and data sources, and exporting must give it back. */
 @WithJenkins
 class ConfigurationAsCodeTest {
 
@@ -62,6 +63,17 @@ class ConfigurationAsCodeTest {
                       images = /spec/containers/*/image
                     patterns: "namespace = [a-z0-9-]{1,63}"
                     cacheSeconds: 15
+                  - id: deployments
+                    url: https://api.example.com/graphql
+                    method: POST
+                    body: |
+                      {"query": "query($service: String!) { deployments(service: $service) { environment version } }",
+                       "variables": {"service": "{service}"}}
+                    credentialsId: api-user
+                    items: /data/deployments
+                    fields: |
+                      environment = /environment
+                      version = /version
             """;
 
     @Test
@@ -73,16 +85,33 @@ class ConfigurationAsCodeTest {
         HttpDataSource pods = BuildUiConfiguration.get().getDataSources().get(0);
         assertEquals("pods", pods.getId());
         assertEquals("https://k8s.example.com/api/v1/namespaces/{namespace}/pods?labelSelector=app%3D{app}", pods.getUrl());
+        assertEquals(HttpDataSource.Method.GET, pods.getMethod());
         assertEquals("k8s-token", pods.getCredentialsId());
         assertEquals("/items", pods.getItems());
         assertEquals("name = /metadata/name\nphase = /status/phase\nimages = /spec/containers/*/image", pods.getFields());
         assertEquals("namespace = [a-z0-9-]{1,63}", pods.getPatterns());
         assertEquals(15, pods.getCacheSeconds());
 
+        HttpDataSource deployments = BuildUiConfiguration.get().getDataSources().get(1);
+        assertEquals(HttpDataSource.Method.POST, deployments.getMethod());
+        assertEquals(HttpDataSourceTest.GRAPHQL, deployments.getBody());
+        assertEquals("api-user", deployments.getCredentialsId());
+        assertEquals("/data/deployments", deployments.getItems());
+        assertEquals(10, deployments.getCacheSeconds());
+
         ConfiguratorRegistry registry = ConfiguratorRegistry.get();
         CNode exported = registry.lookupOrFail(BuildUiConfiguration.class)
                 .describe(BuildUiConfiguration.get(), new ConfigurationContext(registry));
-        assertTrue(exported.toString().contains("k8s.example.com") && exported.toString().contains("cacheSeconds=15"), exported.toString());
+        String text = exported.toString();
+        assertTrue(text.contains("k8s.example.com") && text.contains("cacheSeconds=15") && text.contains("method=POST"), text);
+    }
+
+    @Test
+    void theReadmeShowsTheYamlTheseTestsApply() throws Exception {
+        String readme = Files.readString(Path.of("README.md"));
+        for (String yaml : List.of(YAML, DATA_SOURCES_YAML)) {
+            assertTrue(readme.contains("```yaml\n" + yaml + "```"), "README.md lacks this block:\n" + yaml);
+        }
     }
 
     @Test

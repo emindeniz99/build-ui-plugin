@@ -1,0 +1,14 @@
+<div>
+  <p>
+    <code>GET</code> by default. <code>POST</code> sends the <em>Body</em> as
+    <code>application/json</code>, for APIs that read over POST, such as
+    GraphQL.
+  </p>
+  <p>
+    A data source is for reads. Never point a <code>POST</code> source at a
+    mutation or any other call that changes something: anyone with
+    Overall/Read can query a source, every form they open can do it in their
+    name, and a link on another site can send their browser to the query URL.
+    Jenkins cannot tell a read from a write.
+  </p>
+</div>

@@ -391,9 +391,8 @@ JenkinsRule tests, 8 browser tests).
   only (section 16).
 - `uiPanel` keeps its old `html` rule: a `<script>` there is a checker error,
   and the controller does not split a panel's `html`.
-- Configured data sources over `POST`, Basic auth or client certificates
-  (section 17 » Limits). A configured source against a real Kubernetes or
-  Prometheus: the tests use a local HTTP server.
+- A configured source against a real Kubernetes, Prometheus or GraphQL
+  server: the tests use local HTTP and HTTPS servers (section 17).
 
 ## 11. Compatibility and upgrades (Policy)
 
@@ -1015,14 +1014,15 @@ quickly and shows them live, for example a cluster's state on a deploy form.
 
 | Topic | Decision | Reason |
 |---|---|---|
-| Configured sources | An admin adds HTTP JSON sources under *Manage Jenkins* » *System* » *Build UI*, or in JCasC: an ID, a URL template, a *Secret text* credential, argument patterns, an optional projection and a cache time. Forms call one with `ui.query('<id>', args)`, like any provider | Kubernetes, Prometheus, ArgoCD and internal APIs connect without a plugin release |
-| What the browser controls | Only the values of the template's `{placeholders}`. Scheme, host and port are literal text in the template, which the settings check. Each value must fully match its pattern (default `[A-Za-z0-9._-]{1,100}`), may not be empty or only dots (servers collapse an empty segment and resolve `..` upward), and is percent-encoded before it goes into the URL. An unknown or missing argument fails the query | Keeps the rule that no provider takes a URL from the browser: the browser fills slots and never builds a URL |
-| Method | `GET` only | A form cannot change anything through a data source |
-| Credential | *Secret text*, sent as `Authorization: Bearer <token>`, or as the bare value under a header the admin names | As with `argoCdApp`, the token stays on the controller |
+| Configured sources | An admin adds HTTP JSON sources under *Manage Jenkins* » *System* » *Build UI*, or in JCasC: an ID, a URL template, a method and, for `POST`, a body template, a credential, argument patterns, an optional projection and a cache time. Forms call one with `ui.query('<id>', args)`, like any provider | Kubernetes, Prometheus, ArgoCD, GraphQL and internal APIs connect without a plugin release |
+| What the browser controls | Only the values of the template's `{placeholders}`. Scheme, host and port are literal text in the template, which the settings check. Each value must fully match its pattern (default `[A-Za-z0-9._-]{1,100}`), may not be empty or only dots (servers collapse an empty segment and resolve `..` upward), and is percent-encoded before it goes into the URL. In a `POST` body the same values go only into JSON string values (row *Body*). An unknown or missing argument fails the query | Keeps the rule that no provider takes a URL from the browser: the browser fills slots and never builds a URL |
+| Method | `GET` by default, or `POST`. Sources are for reads. The settings page and the README tell admins never to point a `POST` source at a mutation | GraphQL and other query APIs read over `POST`. The plugin cannot tell a read from a write, and `/build-ui/query` answers a plain `GET` without a crumb: anyone with Overall/Read, every form they open and any page that sends them to that URL can trigger a source |
+| Body | JSON text the admin writes, sent with `Content-Type: application/json`. A placeholder may stand only inside a string value, never in a key or outside quotes. Each value passes the URL's checks and is then JSON-escaped, not percent-encoded: `"` and `\` get a backslash, and every character outside printable ASCII becomes `\uXXXX`. The settings page and every query refuse a body that is not JSON once each placeholder is a string, a placeholder outside a string value, a `GET` source with a body and a `POST` source without one. A placeholder that shares its string with other text gets a warning on the settings page. The filled body is part of the cache key | An escaped value cannot end its string, so it cannot add a key or change the JSON's shape. Inside a longer string the upstream reads the value as part of that text, for example a GraphQL query, where a value with a quote could change the query and with it what `fields` pick. The warning points to GraphQL `variables`; the default pattern lets no quote through |
+| Credential | *Secret text*, sent as `Authorization: Bearer <token>`, or as the bare value under a header the admin names. *Username with password*, sent as `Authorization: Basic`. *Certificate*, presented as the TLS client certificate through an `SSLContext` built for that query. One credential per source. A query refuses a header with a credential other than *Secret text*, a *Certificate* with an `http` URL, and a *Certificate* whose store holds no private key, which the credentials plugin accepts | As with `argoCdApp`, secrets stay on the controller. The JVM's trust store still decides which server certificates pass. `HttpJson` builds an HTTP client per exchange, so a connection that presented one source's certificate never carries another source's request |
 | Who may read | Anyone with Overall/Read, which the query endpoint already checks | A source is as visible as Jenkins itself. The settings page says so, and the projection is how an admin keeps fields out |
 | Projection | `items`: a JSON Pointer to a list; `fields`: lines of `name = /json/pointer`, where a `*` segment takes every element of an array. Without `fields` the whole answer goes back | Keeps fields such as a pod's environment out of the browser. Nothing is evaluated |
 | ID clashes | A provider's ID beats a configured source's, and the settings page flags the clash. Of two sources with one ID, the first answers | A source can never take over `jenkinsRuns` |
-| Shared plumbing | `HttpJson` (a 15 s bound on the whole exchange, a 2 MB cap, no redirects, Jenkins's proxy settings) and `AnswerCache` (time-limited, at most 1000 entries) serve `argoCdApp` and configured sources. Both stay package-private | One tested copy of the risky code. Not public API until another plugin needs it |
+| Shared plumbing | `HttpJson` (`GET` or `POST` with an optional JSON body and client certificate, a 15 s bound on the whole exchange, a 2 MB cap, no redirects, Jenkins's proxy settings) and `AnswerCache` (time-limited, at most 1000 entries) serve `argoCdApp` and configured sources. Both stay package-private | One tested copy of the risky code. Not public API until another plugin needs it |
 | Live data | `ui.watch(id, args, onAnswer, { every })` calls `onAnswer(answer, null)` or `onAnswer(undefined, error)` now and then every `every` ms (default 10 s, at least 5 s). It waits while the page is hidden, doubles the wait after each failure up to 5 minutes, and stops when its returned function runs or the form goes away. It is built on `ui.query`, in `host.js` and in the sandbox frame | Polling through Jenkins keeps the permission check and the cache, so many viewers cost the upstream one call per cache period. Server push (SSE, WebSocket) would hold a request thread per viewer |
 | Discovery | `ui.query('dataSources')` answers `{ providers, argoCdServers }`: the IDs a form can query and the names of the ArgoCD servers | A form shows live data where it is configured and stays quiet elsewhere |
 | Section 2's `subscribe` | Still not built | It was about value changes; `watch` is about data |
@@ -1057,12 +1057,41 @@ quickly and shows them live, for example a cluster's state on a deploy form.
   reached the open form within the test's 30 s limit (10 s cache plus 10 s
   period). Without a server the cards show no status and the form sends
   ArgoCD nothing.
+- `POST` bodies, Basic auth and client certificates. `HttpDataSourceTest`
+  (15 unit tests) adds body filling, JSON escaping of a quote, a backslash,
+  control characters and characters outside ASCII, a value that tries to
+  close its string and add a key, placeholders outside a string value or in
+  a key, refused body values and arguments, and the warning for a
+  placeholder inside longer text. An invalid body is reported by line and
+  column, never by its text. `DataSourcesTest` (15 JenkinsRule tests) adds:
+  a GraphQL-shaped `POST` arrives with its method, `Content-Type`, body and
+  Basic header, and only the listed fields come back; two bodies are cached
+  apart; a 401 names the source without the secret; refused body values and
+  a broken body never reach the upstream; a `BuildUiConfiguration.xml`
+  written before this change loads as `GET` with its *Secret text* sent as
+  before; the settings page round-trips a `POST` source.
+  `ClientCertificateTest` (2 JenkinsRule tests) makes its keys with
+  `keytool` and runs an HTTPS server that demands a client certificate: the
+  source with the *Certificate* credential gets through, the same source
+  without a credential or with a certificate the server does not trust
+  fails, and a certificate with an `http` URL, without a private key, or
+  with a header is refused before any request. Mutants that stopped
+  escaping quotes, stopped finding keys, or dropped the body from the cache
+  key each failed a test.
 
 ### Limits
 
-- *Secret text* only: no Basic auth, no client certificates, and the JVM's
-  trust store decides which TLS certificates pass.
-- No `POST`, so no GraphQL.
+- One credential per source, so a client certificate and a token cannot go
+  together. The JVM's trust store decides which server certificates pass; a
+  source cannot name its own certificate authority.
+- A `POST` body is JSON; form-encoded bodies are not built. Every filled
+  value is a JSON string, so a GraphQL variable of type `Int` or `Boolean`
+  cannot come from the browser.
+- The plugin cannot tell a read from a write. A `POST` source that points at
+  a mutation lets anyone with Overall/Read run it, and any page they open
+  can make their browser do so.
+- Body values pass the URL's checks, so a body refuses an empty value or one
+  of only dots too, where neither would harm.
 - Two forms on one page that watch the same query each poll; the cache
   keeps the upstream at one call per period.
 - Patterns are Java regular expressions the admin writes. Values are

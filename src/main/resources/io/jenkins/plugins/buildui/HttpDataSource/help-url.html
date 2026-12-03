@@ -13,7 +13,8 @@
     <li>A query that misses a placeholder, or passes an argument the URL does
       not have, fails.</li>
     <li>Write other braces as <code>%7B</code> and <code>%7D</code>.</li>
-    <li>Only <code>GET</code> requests are sent, redirects are not followed,
-      and Jenkins's proxy settings apply.</li>
+    <li>Jenkins sends <code>GET</code> unless <em>Method</em> says
+      <code>POST</code>, follows no redirect, and uses its proxy
+      settings.</li>
   </ul>
 </div>
