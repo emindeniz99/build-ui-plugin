@@ -63,6 +63,7 @@ async function start(init, port) {
         port.postMessage({ type: 'query', id, provider, args: JSON.parse(JSON.stringify(args)) });
       });
     },
+    watch: (id, args, onAnswer, options) => watch(ui.query, signal, id, args, onAnswer, options),
   };
 
   try {
@@ -102,4 +103,36 @@ async function start(init, port) {
   } catch (error) {
     port.postMessage({ type: 'error', message: error && error.message ? error.message : String(error) });
   }
+}
+
+// ui.watch, a copy of host.js's so the frame needs no extra file. e2e/watch.spec.mjs drives both.
+function watch(ask, signal, id, args, onAnswer, { every = 10_000 } = {}) {
+  const stop = new AbortController();
+  const s = stop.signal;
+  const done = () => stop.abort();
+  signal.addEventListener('abort', done, { once: true });
+  const period = Math.max(Number(every) || 0, 5_000);
+  let wait = period;
+  let timer;
+  const run = async () => {
+    if (document.hidden) {
+      document.addEventListener('visibilitychange', run, { once: true, signal: s });
+      return;
+    }
+    let answer;
+    let error = null;
+    try {
+      answer = await ask(id, args, { signal: s });
+      wait = period;
+    } catch (e) {
+      error = e;
+      wait = Math.min(wait * 2, 300_000);
+    }
+    if (s.aborted) return;
+    timer = setTimeout(run, wait);
+    onAnswer(answer, error);
+  };
+  s.addEventListener('abort', () => { clearTimeout(timer); signal.removeEventListener('abort', done); }, { once: true });
+  run();
+  return done;
 }

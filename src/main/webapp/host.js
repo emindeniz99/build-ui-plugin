@@ -53,7 +53,7 @@ function parseJson(text, fallback) {
 
 function makeUi(el, textarea, signal) {
   let value = parseJson(textarea.value, {});
-  return {
+  const ui = {
     name: el.dataset.name,
     job: el.dataset.job || '',
     schema: el.dataset.schema ? parseJson(el.dataset.schema, null) : null,
@@ -63,7 +63,42 @@ function makeUi(el, textarea, signal) {
       textarea.value = JSON.stringify(next, null, 2);
     },
     query: (id, args = {}, options = {}) => query(id, args, options.signal || signal),
+    watch: (id, args, onAnswer, options) => watch(ui.query, signal, id, args, onAnswer, options),
   };
+  return ui;
+}
+
+// ui.watch: query now, then every `every` ms (at least 5 s); wait while the page is hidden,
+// double the wait after a failure (up to 5 min), stop on the returned function or with the form.
+function watch(ask, signal, id, args, onAnswer, { every = 10_000 } = {}) {
+  const stop = new AbortController();
+  const s = stop.signal;
+  const done = () => stop.abort();
+  signal.addEventListener('abort', done, { once: true });
+  const period = Math.max(Number(every) || 0, 5_000);
+  let wait = period;
+  let timer;
+  const run = async () => {
+    if (document.hidden) {
+      document.addEventListener('visibilitychange', run, { once: true, signal: s });
+      return;
+    }
+    let answer;
+    let error = null;
+    try {
+      answer = await ask(id, args, { signal: s });
+      wait = period;
+    } catch (e) {
+      error = e;
+      wait = Math.min(wait * 2, 300_000);
+    }
+    if (s.aborted) return;
+    timer = setTimeout(run, wait);
+    onAnswer(answer, error);
+  };
+  s.addEventListener('abort', () => { clearTimeout(timer); signal.removeEventListener('abort', done); }, { once: true });
+  run();
+  return done;
 }
 
 async function query(id, args, signal) {
