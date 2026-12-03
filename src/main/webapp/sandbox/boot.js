@@ -41,7 +41,8 @@ async function start(init, port) {
     }
   };
 
-  for (const [name, v] of Object.entries(init.theme || {})) document.documentElement.style.setProperty(name, v);
+  // font-size goes on body: Jenkins leaves the root at the browser's size, so rem means the same here as on the page.
+  for (const [name, v] of Object.entries(init.theme || {})) (name === 'font-size' ? document.body : document.documentElement).style.setProperty(name, v);
 
   const ui = {
     name: init.name,
