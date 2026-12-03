@@ -94,7 +94,7 @@ run only in CI. Open items: `docs/design.md` section 10.
 
 ## Done
 
+- 2026-12-03: `examples/deploy-console.Jenkinsfile` showcase (owner asked for a top-designer demo inside Jenkins); dark screenshots used dark-theme 652 copied into work/plugins, the newest that runs on 2.541; 49 Chromium e2e tests pass locally
 - 2026-12-03: forms look like Jenkins (`jenkins-look.css`, `.field` grids in the examples); locally 48 Node, 3 preview and 46 Chromium e2e tests pass
 - 2026-10-27: Dependabot PR #1 landed by hand: Playwright 1.64.1, esbuild 0.28.2 (bundles unchanged byte for byte), browser job back on ubuntu-latest, 10-minute timeout on `playwright install`; branch run 40560018819 green (135 browser tests on 2.580.1, 45 on 2.541.1)
 - 2026-10-27: first three-engine CI run fixed: sandboxed forms in WebKit (srcdoc), report-only tests per engine, probes per engine in CI, traces on failure; branch run 40551802902 green (135 browser tests on 2.580.1, 45 on 2.541.1)
-- 2026-10-27: four review findings fixed (formFrom trust, single-file handler bypasses in Java and the checker, URL userinfo in gitRefs and formFrom errors, lab server bind); full `mvn verify` on 2.541.1 only
