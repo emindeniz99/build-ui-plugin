@@ -55,11 +55,10 @@ run only in CI. Open items: `docs/design.md` section 10.
 - 2026-10-27: review fixes: formFrom in a multibranch job reads the revision `getTrustedRevision` picks, as SCMBinder does for the Jenkinsfile; gitRefs drops `user:password@` from scheme URLs in answers, errors and globs (scp-like `git@host:x` stays); single-file html is read as the HTML tokenizer reads it and the markup left after the split is checked
 - 2026-10-27: sandboxed frame document goes in `srcdoc` (fetched from /build-ui/frame), not `src` — WebKit runs no script in a sandboxed frame under its own Jenkins policy; srcdoc inherits the page's policy. Rejected: a frame policy naming the origin, which replaces Jenkins's header
 - 2026-10-27: browser tests assert each engine's measured behaviour where engines differ (WebKit report-only silence, WebKit `document.cookie` = ""), so a change in an engine fails a test instead of passing silently
+- 2026-12-03: `jenkins-look.css` goes into every shadow root and the sandbox frame before the form's css, every selector in `:where()` — Jenkins's stylesheet stops at the shadow root; named apart from formFrom's `form.css`
 
 ## Learnings
 
-- 2026-10-23: Queue.schedule2 calls QueueDecisionHandler.shouldSchedule with the global queue lock held; do no network I/O there
-- 2026-10-23: XStream (config.xml, build.xml) sets fields without setters; validate in readResolve, and do not throw there (robust converters drop the element silently)
 - 2026-10-23: Stapler binds only keys a form sends; a GlobalConfiguration with a repeatable list must reset it in configure()
 - 2026-10-23: HttpRequest.timeout ends when headers arrive (JDK 17/21); bound the body with sendAsync().get(timeout)
 - 2026-10-23: sandboxed frame: Jenkins CSP applies to the frame document; page `default-src 'self'` stops the frame navigating to another host; Playwright reports CSP-blocked images as failed with "csp"
@@ -85,16 +84,17 @@ run only in CI. Open items: `docs/design.md` section 10.
 - 2026-10-27: WebKit ignores a report-only CSP without report-uri, and with one it still neither fires securitypolicyviolation nor reports evals; Firefox logs each report-only eval as a console error
 - 2026-10-27: WebKit sends SameSite=Lax cookies with no-CORS requests (images, classic scripts) from a sandboxed frame; Chromium and Firefox do not
 - 2026-10-27: WebKit raises an unhandled "TypeError: Load failed" for a fetch a page navigation cancels (Jenkins's buildHistory poll after Build), reported before Playwright sees the navigation; watch() drops it only when a main-frame commit follows within 2 s
-- 2026-10-27: `vendor:check` also enforces host.js's 4 KB gzip budget; long comments in host.js count. Run it after any host.js change
+- 2026-10-27: `vendor:check` also enforces host.js's gzip budget (4.5 KB since 2026-12-03); long comments in host.js count. Run it after any host.js change
 - 2026-10-27: CI uploads Playwright traces of failed tests (artifact `playwright-traces-<line>`); `actions_get download_workflow_run_artifact` gives a short-lived URL, and the pageError and network events sit in `*-trace.trace` / `*-trace.network`
 - 2026-10-27: WebKit 27.2 (Playwright 1.64.1) runs scripts in a sandboxed frame with its own `'self'` policy, which 26.0 refused; srcdoc works in both, so it stays (design.md section 13)
 - 2026-10-27: Playwright looks only for its own browser revision (1.64.1: chromium-1248) under PLAYWRIGHT_BROWSERS_PATH; an older build needs launchOptions.executablePath, which `CHROMIUM_EXECUTABLE_PATH` sets. Ubuntu 26.04 support starts at Playwright 1.61
 - 2026-10-27: on ubuntu-latest (26.04) `playwright install --with-deps` for three engines apt-installs ~185 packages: 3m20s normally, but the Azure apt mirror can crawl at a few kB/s (run 40563677204 attempt 1 hit the 10-minute step timeout); re-run the failed job
+- 2026-12-03: the sandbox frame set the theme's 14px `font-size` on its root, so `rem` was 14px and Jenkins's .625rem radius came out 8.75px; font-size goes on body now
+- 2026-12-03: the full Chrome behind `CHROMIUM_EXECUTABLE_PATH` requests /favicon.ico, and the preview's 404 failed both preview tests on main; the preview answers 204
 
 ## Done
 
+- 2026-12-03: forms look like Jenkins (`jenkins-look.css`, `.field` grids in the examples); locally 48 Node, 3 preview and 46 Chromium e2e tests pass
 - 2026-10-27: Dependabot PR #1 landed by hand: Playwright 1.64.1, esbuild 0.28.2 (bundles unchanged byte for byte), browser job back on ubuntu-latest, 10-minute timeout on `playwright install`; branch run 40560018819 green (135 browser tests on 2.580.1, 45 on 2.541.1)
 - 2026-10-27: first three-engine CI run fixed: sandboxed forms in WebKit (srcdoc), report-only tests per engine, probes per engine in CI, traces on failure; branch run 40551802902 green (135 browser tests on 2.580.1, 45 on 2.541.1)
 - 2026-10-27: four review findings fixed (formFrom trust, single-file handler bypasses in Java and the checker, URL userinfo in gitRefs and formFrom errors, lab server bind); full `mvn verify` on 2.541.1 only
-- 2026-10-27: local preview (`js/preview/`), module types and `typecheck`, `examples/preview-data.json`; 14 Node + 3 browser tests
-- 2026-10-27: Git Parameter parity for gitRefs and the integration matrix with Git Parameter, Active Choices, rename and folder move; fixed glob backtracking and stale formFrom reads after a rename (docs/design.md section 16). Ran on 2.541.1 only
