@@ -34,7 +34,7 @@ part of this repository. Where the two disagree, this document wins.
 | Sandbox for form code | Opt-in: `sandbox: true` on `uiParameter` and `uiPanel`, or the admin setting *Run all form code in a sandbox* (`sandboxAll`, JCasC). Off by default. The code renders in `<iframe sandbox="allow-scripts">` (owner, 2026-10-23: isolated iframe, not DOM mirroring). Section 12. | An opaque-origin frame has no cookies, no Jenkins API and no access to the page, and needs no change to Jenkins's CSP. Mirroring a worker's DOM into the page would need a renderer of our own and is not built. |
 | Surfaces, in order | Build with Parameters form, then the `input` step, then panels on the build page (`uiPanel` step). All three are built. | The `input` step is the same form problem; build-page panels are a different product. |
 | Declarative no-JS tier | Built as the `schema-form` runtime, which exports `mount` itself, so a job needs no module | It needs nothing from the core and proves the contract with a second consumer. |
-| Data providers | `DataProvider` extension point; ships `jenkinsRuns` (Item/Read), `gitRefs` (Item/Build, optional Git plugin) and `argoCdApp` (admin-configured servers) | No provider takes a URL from the browser: `gitRefs` takes a job, plus a glob that picks among that job's remotes (section 16); `argoCdApp` takes a server name and an app name matched against an admin glob. That rules out SSRF through providers, and credentials stay on the controller. |
+| Data providers | `DataProvider` extension point; ships `jenkinsRuns` (Item/Read), `gitRefs` (Item/Build, optional Git plugin) and `argoCdApp` (admin-configured servers) | No provider takes a URL from the browser: `gitRefs` takes a job, plus a glob that picks among that job's remotes (section 16); `argoCdApp` takes a server name and an app name matched against an admin glob. That rules out SSRF through providers, and credentials stay on the controller. Admin-configured HTTP sources, discovery and `ui.watch`: section 17. |
 | Git Parameter parity | `gitRefs` gains `repository`, `search`, `offset` and a `total` count; `x-git-repository` narrows `x-git-ref`. A JenkinsRule test compares both plugins' lists on one repository (section 16) | The RFC: "do not replace it until parity is demonstrated". |
 | Forms kept in the repository | `formFrom: '<folder>'` reads `form.mjs`, `form.html`, `form.css`, `schema.json` and `default.json` from the head of the job's branch through the SCM API (owner, 2026-10-27); section 14 | Jenkins stores parameter definitions in the job, so an inline form changes only after a build runs the new Jenkinsfile. Reading the branch head shows a push on the next page load. |
 | Single-file form | One `<script type="module">` and any `<style>` in `html` or `form.html` are split out on the controller (owner, 2026-10-27); section 14 | No browser loads HTML modules, and Jenkins's CSP blocks inline scripts. Design choice, not measured here. |
@@ -982,3 +982,48 @@ JenkinsRule, Jenkins 2.541.1, Git Parameter 462.463, Git plugin 5.10.1, git
 - An approval still pending when a job moves stays approvable: approval
   keys on the code's hash, and the test approves it after the move. Which
   job name the pending list shows after the move was not checked.
+
+## 17. Data sources and live data (Proposal)
+
+The owner asked on 2026-12-03 for a base that connects new data sources
+quickly and shows them live, for example a cluster's state on a deploy form.
+
+### Where it stood
+
+- `DataProvider` is the extension point: an ID and `query(args)`, run as
+  the viewer. Three providers ship. A new source meant a Java class in a
+  plugin and a release.
+- Each provider carried its own HTTP plumbing. `ArgoCdAppProvider` spends
+  about 120 of its 200 lines on timeouts, a capped body, a cache and error
+  messages, and its cache has no size bound.
+- A form that wanted fresh data ran its own `setInterval`: no pause in a
+  hidden tab, no back-off when the source fails.
+- A form could not tell which sources a Jenkins has. A form that reads
+  ArgoCD on a Jenkins without an ArgoCD server gets a 400 on every query,
+  and the browser logs each one.
+
+### Decisions
+
+| Topic | Decision | Reason |
+|---|---|---|
+| Configured sources | An admin adds HTTP JSON sources under *Manage Jenkins* » *System* » *Build UI*, or in JCasC: an ID, a URL template, a *Secret text* credential, argument patterns, an optional projection and a cache time. Forms call one with `ui.query('<id>', args)`, like any provider | Kubernetes, Prometheus, ArgoCD and internal APIs connect without a plugin release |
+| What the browser controls | Only the values of the template's `{placeholders}`. Scheme, host and port are literal text in the template, which the settings check. Each value must fully match its pattern (default `[A-Za-z0-9._-]{1,100}`), must not be `.` or `..`, and is percent-encoded before it goes into the URL. An unknown or missing argument fails the query | Keeps the rule that no provider takes a URL from the browser: the browser fills slots and never builds a URL |
+| Method | `GET` only | A form cannot change anything through a data source |
+| Credential | *Secret text*, sent as `Authorization: Bearer <token>`, or as the bare value under a header the admin names | As with `argoCdApp`, the token stays on the controller |
+| Who may read | Anyone with Overall/Read, which the query endpoint already checks | A source is as visible as Jenkins itself. The settings page says so, and the projection is how an admin keeps fields out |
+| Projection | `items`: a JSON Pointer to a list; `fields`: lines of `name = /json/pointer`, where a `*` segment takes every element of an array. Without `fields` the whole answer goes back | Keeps fields such as a pod's environment out of the browser. Nothing is evaluated |
+| ID clashes | A provider's ID beats a configured source's, and the settings page flags the clash | A source can never take over `jenkinsRuns` |
+| Shared plumbing | `HttpJson` (a 15 s bound on the whole exchange, a 2 MB cap, no redirects, Jenkins's proxy settings) and `AnswerCache` (time-limited, at most 1000 entries) serve `argoCdApp` and configured sources. Both stay package-private | One tested copy of the risky code. Not public API until another plugin needs it |
+| Live data | `ui.watch(id, args, onAnswer, { every })` calls `onAnswer(answer, null)` or `onAnswer(undefined, error)` now and then every `every` ms (default 10 s, at least 5 s). It waits while the page is hidden, doubles the wait after each failure up to 5 minutes, and stops when its returned function runs or the form goes away. It is built on `ui.query`, in `host.js` and in the sandbox frame | Polling through Jenkins keeps the permission check and the cache, so many viewers cost the upstream one call per cache period. Server push (SSE, WebSocket) would hold a request thread per viewer |
+| Discovery | `ui.query('dataSources')` answers `{ providers, argoCdServers }`: the IDs a form can query and the names of the ArgoCD servers | A form shows live data where it is configured and stays quiet elsewhere |
+| Section 2's `subscribe` | Still not built | It was about value changes; `watch` is about data |
+
+### Limits
+
+- *Secret text* only: no Basic auth, no client certificates, and the JVM's
+  trust store decides which TLS certificates pass.
+- No `POST`, so no GraphQL.
+- Two forms on one page that watch the same query each poll; the cache
+  keeps the upstream at one call per period.
+- Patterns are Java regular expressions the admin writes. Values are
+  capped at 200 characters before matching.
