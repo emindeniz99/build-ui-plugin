@@ -58,8 +58,11 @@ with requests made without CORS, such as images.
 | [`examples/release.Jenkinsfile`](./examples/release.Jenkinsfile) | Cut a release: branch and base tag from `gitRefs` (newest version first), patch, minor and major cards that each show the version they make, a special-version override, and `x-git-ref` so the controller rejects refs that do not exist |
 | [`examples/form-from/`](./examples/form-from) | A form kept in the repository with `formFrom`: one `form.html` with style, markup and module, plus `schema.json` and `default.json` |
 | [`examples/preview-data.json`](./examples/preview-data.json) | Answers to the examples' `ui.query` calls for the [local preview](#preview-a-form-locally) |
+| [`examples/jenkins-as-code/`](./examples/jenkins-as-code) | [Jenkins as code](#jenkins-as-code): a Job DSL seed script with a Pipeline job and a freestyle job, and one `jenkins.yaml` with credentials, build-ui's settings and a job whose form lives in its repository |
 
-The browser suite runs all five forms against a real Jenkins.
+The browser suite runs all five forms against a real Jenkins. `JobDslTest`
+creates the jobs of `jenkins-as-code/` and renders the seed's form pages
+without JavaScript; no browser test runs those forms.
 
 ## Use it
 
@@ -216,6 +219,65 @@ HTML, CSS or schema:
 | `defaultJson` | The value for builds that bring none (cron, `build` without parameters) |
 | `description` | Shown above the form |
 | `sandbox` | `true` runs the form's code in a sandboxed iframe ([below](#sandboxed-forms-optional)); default `false` |
+
+### Jenkins as code
+
+Three places can define a form, and each takes the fields above under the
+same names:
+
+| Where | How | The form changes when |
+|---|---|---|
+| Jenkinsfile | `parameters { uiParameter(name: 'X', ...) }` ([Use it](#use-it)) | a build runs the new Jenkinsfile |
+| Job DSL seed script | `parameters { uiParameter { name('X'); ... } }` in a job block | the seed job runs again |
+| Configuration as Code (JCasC), `jobs:` | the same Job DSL script inside `jenkins.yaml` | JCasC applies the file again |
+
+With `formFrom` in any of them, the form follows the branch head instead
+([above](#forms-in-the-repository-formfrom)).
+
+[`examples/jenkins-as-code/`](./examples/jenkins-as-code) holds
+`seed.groovy`, a seed script with a Pipeline job and a freestyle job, and
+`jenkins.yaml`, which sets up two credentials, an ArgoCD server, a data
+source and a job that reads its form from its repository. `JobDslTest` loads
+both files as they are. The YAML's job:
+
+```yaml
+jobs:
+  - script: |
+      pipelineJob('shop-deploy') {
+        parameters {
+          uiParameter {
+            name('DEPLOY')
+            formFrom('forms/deploy')
+          }
+        }
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote { url('https://git.example.com/shop.git') }
+                branch('*/main')
+              }
+            }
+            scriptPath('Jenkinsfile')
+            lightweight(true)
+          }
+        }
+      }
+```
+
+- A job from Job DSL or JCasC has its form before its first build.
+- The plugin checks each field when Job DSL sets it, as it does for a
+  Jenkinsfile. A schema it refuses fails the seed run with the reason.
+- Define each parameter in one place. A Jenkinsfile's `parameters` block
+  keeps the seed's other parameters, but replaces one with the same name
+  when a build runs it, and the next seed run puts the seed's back. A seed
+  run also drops the Jenkinsfile's parameters until the next build.
+- JCasC replaces every `${...}` in the file, scripts included, with the
+  variable of that name, and with an empty string when there is none. Inside `jobs:`,
+  write a module's `${x}` as `^${x}`, or keep the form in a seed script or
+  in `formFrom`. In a seed script, put the form in `'''` strings and Groovy
+  leaves `${...}` alone.
+- Job DSL's script security sandbox allows `uiParameter`.
 
 ### The module contract
 

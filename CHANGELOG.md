@@ -19,6 +19,11 @@ history.
 - Works in Pipeline and freestyle jobs, in `input` steps
   (`input parameters: [uiParameter(...)]`), and as panels on the build page
   (`uiPanel` step).
+- Job DSL and Configuration as Code: a seed script or JCasC's `jobs:`
+  section defines a `uiParameter` with the same fields
+  (`parameters { uiParameter { name('X'); ... } }`), and the job has its form
+  before its first build. `examples/jenkins-as-code/` holds a seed script and
+  one `jenkins.yaml` with credentials, build-ui's settings and a job (tested).
 - Two forms on one page share one download of their runtime.
 - Single-file forms: `html` may hold the whole form. The controller splits
   one `<script type="module">` into the module and every `<style>` into the
