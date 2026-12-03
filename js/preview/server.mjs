@@ -411,6 +411,9 @@ export async function startPreview({ target, param, data, port = 4380, root, run
         const rest = p.slice(PLUGIN_URL.length);
         if (rest === 'host.js' || RUNTIME_FILES.includes(rest)) file(res, path.join(WEBAPP, rest));
         else send(res, 404, 'text/plain', 'not found\n');
+      } else if (req.method === 'GET' && p === '/favicon.ico') {
+        // Chrome asks for one; a 404 would print a console error that looks like the form's.
+        send(res, 204, 'image/x-icon', '');
       } else if (req.method === 'GET' && p === '/_preview/preview.js') {
         file(res, path.join(HERE, 'client.js'));
       } else if (req.method === 'GET' && p === '/_preview/preview.css') {
