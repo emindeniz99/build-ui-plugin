@@ -18,7 +18,7 @@ final class AnswerCache {
     private final Map<String, Stored> entries = new LinkedHashMap<>() {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, Stored> eldest) {
-            return size() > MAX_ENTRIES;
+            return super.size() > MAX_ENTRIES;
         }
     };
 
