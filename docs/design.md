@@ -242,14 +242,15 @@ stricter one (`style-src 'self'`).
 
 | Result | Libraries |
 |---|---|
-| Pass | vanilla JS, vanilla custom element, Preact 11.0.1 + htm 3.1.1 (hooks and signals), lit-html 3.3.3, LitElement, Solid 2.0.0-rc.15 + `@solidjs/html`, uhtml 5.0.9, Arrow 1.0.6, VanJS 1.6.1, Mithril 2.3.8, `@alpinejs/csp` 3.17.4 |
-| Fail with `EvalError` | `solid-js/html` 1.9.17, Vue 3.5.44 runtime compiler, petite-vue 0.4.1, Alpine 3.17.4 |
+| Pass | vanilla JS, vanilla custom element, Preact 11.2.0 + htm 3.1.1 (hooks and signals), lit-html 3.3.3, LitElement, Solid 2.0.3 + `@solidjs/html` 2.0.1, uhtml 5.0.9, Arrow 1.0.6, VanJS 1.6.2, Mithril 2.3.8, `@alpinejs/csp` 3.17.5 |
+| Fail with `EvalError` | `solid-js/html` 1.9.17, Vue 3.5.46 runtime compiler, petite-vue 0.4.1, Alpine 3.17.5 |
 
 Versions are the ones in `js/pnpm-lock.yaml`, and `js/lab/run3.mjs` reproduces
 every row except `solid-js/html` 1.9.17. That row was measured outside the lab:
-the lab has no Solid 1.x page or dependency. An earlier draft of this table
-recorded Solid 2.0.0-rc.17 and Alpine 3.17.5; the lab pins rc.15 and 3.17.4, and
-no run on the newer versions is recorded.
+the lab has no Solid 1.x page or dependency. The table was first measured on
+Preact 11.0.1, Solid 2.0.0-rc.15, VanJS 1.6.1, Vue 3.5.44 and Alpine 3.17.4; on
+2026-12-03 `run3.mjs` gave the same rows on the versions above, in Chrome for
+Testing 158.
 
 Bundled with esbuild, minified, gzip: lit-html 3.5 KB, Preact + htm 6.5 KB,
 Preact + htm + signals 8.9 KB, Solid 2.0 RC + html 20.2 KB.
@@ -414,7 +415,8 @@ LTS line. Every raise goes in `CHANGELOG.md`.
 Size budgets (gzip): host 4.5 KB, sandbox boot script 2.5 KB, `preact11-htm3`
 8 KB, `schema-form` 9 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 68 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 4.4, 2.1, 6.7, 7.4, 23.3, 19.4 and 65.6 KB. The host
+taken in the commit that raises it. Today: 4.4, 2.1, 6.7, 7.4, 23.3, 19.5 and 66.7 KB
+(Vue 3.5.46 and Alpine 3.17.5). The host
 budget went from 3 to 4 KB with the sandbox, whose frame setup and message
 handling added 1 KB to `host.js`, and to 4.5 KB with `jenkins-look.css`,
 whose loading and wiring took `host.js` to 4217 bytes. `ui.watch` took

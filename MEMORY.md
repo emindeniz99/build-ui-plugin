@@ -20,10 +20,11 @@ tests with Git Parameter, Active Choices and job renames. `CI` and
 the run ids): the plugin on both lines, and the browser suite with
 Playwright 1.64.1 in Chromium on 2.541.1 and in Chromium, Firefox and
 WebKit on 2.580.1. Releases come from release-please's pull request; 0.1.0 is not cut yet (README »
-Release). Locally only Playwright 1.56.1's Chromium exists: run the browser
-suites with `CHROMIUM_EXECUTABLE_PATH` (CONTRIBUTING); Firefox and WebKit
-run only in CI; run `node --test` and `node node_modules/@playwright/test/cli.js`
-directly, since npm refuses Node 22. Open items: `docs/design.md` section 10.
+Release). Locally only an older Chromium exists (the cloud container's
+`/opt/pw-browsers/chromium`): run the browser suites with
+`CHROMIUM_EXECUTABLE_PATH` (CONTRIBUTING); Firefox and WebKit run only in
+CI. The container's Node 22 cannot run the scripts (Learnings). Open items:
+`docs/design.md` section 10.
 
 ## Decisions
 
@@ -63,9 +64,6 @@ directly, since npm refuses Node 22. Open items: `docs/design.md` section 10.
 
 ## Learnings
 
-- 2026-10-27: TypeScript 6 defaults to `strict`; in checkJs that types `useState([])` as `never[]` and flags every unannotated parameter
-- 2026-10-27: Node's `fetch` ignores a caller's Host header; test Host checks with `node:http`
-- 2026-10-27: a glob compiled to regex backtracks: `.*a.*a.*a.*a.*b` took 20 s on 200 `a`s (Java 21); Globs now matches without regex
 - 2026-10-27: a JenkinsRule parameter on both @BeforeEach and the test method starts two Jenkins; the second fails with "Failed to bind" and "theInstance was not cleared"
 - 2026-10-27: caches keyed by job full name need an ItemListener (onLocationChanged, onDeleted); fireLocationChange also visits every item inside a moved folder
 - 2026-10-27: a cold JenkinsRule form page took 7.6 s; a test that must stay inside a 10 s cache window warms the pages first and times itself
@@ -89,12 +87,14 @@ directly, since npm refuses Node 22. Open items: `docs/design.md` section 10.
 - 2026-12-03: jenkins-look's `:focus` glow also hits checkboxes, so a custom switch keeps a halo after a mouse click unless it resets `box-shadow` on `:focus` and draws its ring on `:focus-visible`
 - 2026-12-03: in Jelly `${%…}` text, parentheses are message arguments and `}` ends the expression: `ui.query('ID', args)` or `{service}` in a description made the whole settings page answer 500. Such text goes in help-<field>.html
 - 2026-12-03: a nested record named `Entry` inside an anonymous `LinkedHashMap` subclass resolves to `Map.Entry` there ("name clash … same erasure"); name it something else
-- 2026-12-03: npm 11 refuses to run scripts on Node 22 because `devEngines` asks for 24.22.1 (EBADDEVENGINES); this container has Node 22 only
+- 2026-12-03: npm 11 refuses to run scripts on Node 22 because `devEngines` asks for 24.22.1 (EBADDEVENGINES); Node 24.22.1 from nodejs.org (SHA-256 checked against SHASUMS256.txt) and `npm i -g --prefix <scratch> pnpm@12.14.0` run every script
 - 2026-12-03: Playwright's `page.clock` also fakes timers in the sandbox's srcdoc frame; a test that ticks one second at a time and checks gaps between answers stays exact to a second without waiting in real time
+- 2026-12-03: SpotBugs flags `size()` in an anonymous `LinkedHashMap` when the outer class also has `size()` (IA_AMBIGUOUS_INVOCATION); `this.size()` compiles the same and still fails, `super.size()` passes. Run `mvn verify`, not only the tests, before a push
+- 2026-12-03: Dependabot's JS group changes the vendored runtime bundles, which it cannot rebuild, so `vendor:check` fails on its pull request: rebuild with `pnpm vendor` on its branch, then merge. A bundle that conflicts with `main` is rebuilt from the merged sources, never merged by hand
 
 ## Done
 
+- 2026-12-03: Dependabot #2, #3, #5 and #6 merged with merge commits; bundles rebuilt for Vue 3.5.46, Alpine 3.17.5 and Preact 11.2.0; Playwright 1.65.1; locally 168 Java (1 skipped), 48 Node, 3 preview and 54 Chromium e2e tests pass
 - 2026-12-03: configured HTTP data sources, `dataSources` discovery, `ui.watch` and live ArgoCD health on the deploy console (owner); locally 168 Java (1 skipped), 48 Node, 3 preview and 54 Chromium e2e tests pass on 2.541.1
 - 2026-12-03: reference, release, parallel-envs and formFrom redesigned in the showcase's language (owner); reference stays plain because the ease test caps it at 60 lines (56 now); 48 Node, 3 preview and 49 Chromium e2e tests pass locally
 - 2026-12-03: `examples/deploy-console.Jenkinsfile` showcase (owner asked for a top-designer demo inside Jenkins); dark screenshots used dark-theme 652 copied into work/plugins, the newest that runs on 2.541; 49 Chromium e2e tests pass locally
-- 2026-12-03: forms look like Jenkins (`jenkins-look.css`, `.field` grids in the examples); locally 48 Node, 3 preview and 46 Chromium e2e tests pass
