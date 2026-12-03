@@ -59,7 +59,7 @@ pipeline {
         .now { display: grid; gap: .125rem; margin-top: .5rem; padding-top: .5rem; border-top: 1px solid var(--c-line); font-size: .75rem; overflow-wrap: anywhere; }
         .now .caption { color: var(--c-muted); font-family: var(--font-family-sans, system-ui); }
         .now .to { font-weight: 700; }
-        .cluster { display: flex; align-items: center; gap: .4rem; font-family: var(--font-family-sans, system-ui); }
+        .cluster { display: flex; align-items: baseline; gap: .4rem; font-family: var(--font-family-sans, system-ui); }
         .env { font-size: .9375rem; font-weight: 600; }
         .state { display: flex; align-items: center; gap: .4rem; margin-top: .25rem; font-size: .8125rem; }
         .dot { flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: var(--c-muted); }
