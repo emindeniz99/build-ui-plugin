@@ -9,7 +9,8 @@ Learnings entries; git history keeps them.
 
 Feature-complete for 0.1.0. On 2026-10-27 every test passed on 2.541.1 and
 2.580.1 (counts in README » Status): parameter, `input` step, `uiPanel`,
-`schema-form`, `jenkinsRuns`, `gitRefs`, `argoCdApp`, optional approval,
+`schema-form`, `jenkinsRuns`, `gitRefs`, `argoCdApp`, admin-configured
+HTTP data sources, `dataSources` discovery, `ui.watch`, optional approval,
 optional sandboxed forms, `formFrom` and single-file html, the checker,
 accessibility checks, `alpine3-csp`, and `alpine3`/`vue3` behind
 `allowEvalRuntimes`. Dev tooling: `pnpm preview`, `js/types/build-ui.d.ts`
@@ -21,7 +22,8 @@ Playwright 1.64.1 in Chromium on 2.541.1 and in Chromium, Firefox and
 WebKit on 2.580.1. Releases come from release-please's pull request; 0.1.0 is not cut yet (README »
 Release). Locally only Playwright 1.56.1's Chromium exists: run the browser
 suites with `CHROMIUM_EXECUTABLE_PATH` (CONTRIBUTING); Firefox and WebKit
-run only in CI. Open items: `docs/design.md` section 10.
+run only in CI; run `node --test` and `node node_modules/@playwright/test/cli.js`
+directly, since npm refuses Node 22. Open items: `docs/design.md` section 10.
 
 ## Decisions
 
@@ -55,17 +57,12 @@ run only in CI. Open items: `docs/design.md` section 10.
 - 2026-10-27: review fixes: formFrom in a multibranch job reads the revision `getTrustedRevision` picks, as SCMBinder does for the Jenkinsfile; gitRefs drops `user:password@` from scheme URLs in answers, errors and globs (scp-like `git@host:x` stays); single-file html is read as the HTML tokenizer reads it and the markup left after the split is checked
 - 2026-10-27: sandboxed frame document goes in `srcdoc` (fetched from /build-ui/frame), not `src` — WebKit runs no script in a sandboxed frame under its own Jenkins policy; srcdoc inherits the page's policy. Rejected: a frame policy naming the origin, which replaces Jenkins's header
 - 2026-10-27: browser tests assert each engine's measured behaviour where engines differ (WebKit report-only silence, WebKit `document.cookie` = ""), so a change in an engine fails a test instead of passing silently
+- 2026-12-03: data sources an admin configures (owner asked for a future-proof base): GET only, Secret text, the browser fills URL slots only, values matched and percent-encoded, provider IDs win; `ui.watch` polls through `ui.query` instead of SSE or WebSocket, so each poll keeps the permission check and the provider cache (design.md section 17)
+- 2026-12-03: the sandbox boot script holds a copy of `watch()` instead of importing a shared file, which would need another allowlisted sandbox path; `e2e/watch.spec.mjs` runs every test in the page and in the frame
 - 2026-12-03: `jenkins-look.css` goes into every shadow root and the sandbox frame before the form's css, every selector in `:where()` — Jenkins's stylesheet stops at the shadow root; named apart from formFrom's `form.css`
 
 ## Learnings
 
-- 2026-10-23: a `display: block` host lets child margins collapse out, so a ResizeObserver height is short; use `display: flow-root`
-- 2026-10-23: axe runs page-level rules (landmark-one-main, page-has-heading-one, region) on an iframe's document; prove axe reaches the frame with a deliberate violation
-- 2026-10-23: Stapler answers 500 for a decoded `..` path segment before plugin code runs
-- 2026-10-23: pnpm 12 installs before `pnpm run` (verify-deps-before-run) and reconciled a node_modules symlinked from another checkout ("Packages: -26"); pass --config.verify-deps-before-run=false or run `node scripts/...` directly
-- 2026-10-27: Pipeline `params` calls getDefaultParameterValue of every job parameter (ParamsVariable.getValue); a throwing default fails the build that defines it
-- 2026-10-27: SCMSource.SourceByItem and SCMHead.HeadByItem (scm-api) find a branch job's source and head; no branch-api dependency needed
-- 2026-10-27: Jelly escape-by-default turns `<` into `&lt;` but leaves `>` and `"` in text; assert on `&lt;script>`
 - 2026-10-27: TypeScript 6 defaults to `strict`; in checkJs that types `useState([])` as `never[]` and flags every unannotated parameter
 - 2026-10-27: Node's `fetch` ignores a caller's Host header; test Host checks with `node:http`
 - 2026-10-27: a glob compiled to regex backtracks: `.*a.*a.*a.*a.*b` took 20 s on 200 `a`s (Java 21); Globs now matches without regex
@@ -90,10 +87,14 @@ run only in CI. Open items: `docs/design.md` section 10.
 - 2026-12-03: the full Chrome behind `CHROMIUM_EXECUTABLE_PATH` requests /favicon.ico, and the preview's 404 failed both preview tests on main; the preview answers 204
 - 2026-12-03: a grid item's `display: inline-grid` computes to `grid` (grid items are blockified); a test that pins it asserts `grid`
 - 2026-12-03: jenkins-look's `:focus` glow also hits checkboxes, so a custom switch keeps a halo after a mouse click unless it resets `box-shadow` on `:focus` and draws its ring on `:focus-visible`
+- 2026-12-03: in Jelly `${%…}` text, parentheses are message arguments and `}` ends the expression: `ui.query('ID', args)` or `{service}` in a description made the whole settings page answer 500. Such text goes in help-<field>.html
+- 2026-12-03: a nested record named `Entry` inside an anonymous `LinkedHashMap` subclass resolves to `Map.Entry` there ("name clash … same erasure"); name it something else
+- 2026-12-03: npm 11 refuses to run scripts on Node 22 because `devEngines` asks for 24.22.1 (EBADDEVENGINES); this container has Node 22 only
+- 2026-12-03: Playwright's `page.clock` also fakes timers in the sandbox's srcdoc frame; a test that ticks one second at a time and checks gaps between answers stays exact to a second without waiting in real time
 
 ## Done
 
+- 2026-12-03: configured HTTP data sources, `dataSources` discovery, `ui.watch` and live ArgoCD health on the deploy console (owner); locally 168 Java (1 skipped), 48 Node, 3 preview and 54 Chromium e2e tests pass on 2.541.1
 - 2026-12-03: reference, release, parallel-envs and formFrom redesigned in the showcase's language (owner); reference stays plain because the ease test caps it at 60 lines (56 now); 48 Node, 3 preview and 49 Chromium e2e tests pass locally
 - 2026-12-03: `examples/deploy-console.Jenkinsfile` showcase (owner asked for a top-designer demo inside Jenkins); dark screenshots used dark-theme 652 copied into work/plugins, the newest that runs on 2.541; 49 Chromium e2e tests pass locally
 - 2026-12-03: forms look like Jenkins (`jenkins-look.css`, `.field` grids in the examples); locally 48 Node, 3 preview and 46 Chromium e2e tests pass
-- 2026-10-27: Dependabot PR #1 landed by hand: Playwright 1.64.1, esbuild 0.28.2 (bundles unchanged byte for byte), browser job back on ubuntu-latest, 10-minute timeout on `playwright install`; branch run 40560018819 green (135 browser tests on 2.580.1, 45 on 2.541.1)

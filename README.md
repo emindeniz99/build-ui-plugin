@@ -30,11 +30,11 @@ frontend build step.
 
 0.1.0 is ready to release (see [`CHANGELOG.md`](./CHANGELOG.md)) and has no
 tag yet; [Release](#release) lists the steps. Every test passed on Jenkins 2.541.1 and 2.580.1 on 2026-10-27.
-The project has 104 JenkinsRule
-tests, 33 plain unit tests, 45 browser tests under enforced CSP,
-48 Node tests of the checker, the preview and the types, and 3 browser tests
-of the preview (counted 2026-10-27). Maven reports 146 Java tests: our 137
-plus 9 that the plugin parent generates, one of them skipped. The reference
+On 2026-12-03 the project has 114 JenkinsRule tests, 44 plain unit tests,
+54 browser tests under enforced CSP, 48 Node tests of the checker, the
+preview and the types, and 3 browser tests of the preview; all passed on
+2.541.1, the browser tests in Chromium. Maven reports 168 Java tests: our
+158 plus 10 that the plugin parent generates, one of them skipped. The reference
 form is [`examples/reference.Jenkinsfile`](./examples/reference.Jenkinsfile)
 (56 lines). Design, measurements and open questions:
 [`docs/design.md`](./docs/design.md).
