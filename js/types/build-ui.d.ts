@@ -172,7 +172,7 @@ export interface Context<T> { Provider: FunctionComponent<{ value: T }>; Consume
 type StateUpdater<S> = (value: S | ((previous: S) => S)) => void;
 type Inputs = readonly unknown[];
 
-/** `preact11-htm3`: Preact 11.0.1 and htm 3.1.1. */
+/** `preact11-htm3`: Preact 11.2.0 and htm 3.1.1. */
 export interface Preact11Htm3 {
   html(strings: TemplateStringsArray, ...values: unknown[]): ComponentChild;
   h(type: string | FunctionComponent<any>, props?: { [key: string]: unknown } | null, ...children: ComponentChild[]): VNode;
@@ -197,7 +197,7 @@ export interface Preact11Htm3 {
   useId(): string;
 }
 
-/** Alpine 3.17.4's global object; only the parts forms use are typed. */
+/** Alpine 3.17.5's global object; only the parts forms use are typed. */
 export interface AlpineGlobal {
   data(name: string, factory: (...args: any[]) => object): void;
   store(name: string, value?: unknown): any;
