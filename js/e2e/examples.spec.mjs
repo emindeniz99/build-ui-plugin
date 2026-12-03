@@ -91,6 +91,8 @@ test('release: refs come from the job\'s repository, newest version first, and x
   await expect(page.locator('select[name="branch"] option')).toHaveText(['release/1.x', 'main']);
   await expect(page.locator('select[name="branch"]')).toHaveValue('main');
   await page.locator('select[name="baseTag"]').selectOption('v1.10.0');
+  // Each bump shows the version it would make before anyone picks it.
+  await expect(page.locator('[data-bump="major"] .next')).toHaveText('v2.0.0');
   await page.locator('input[name="bump"][value="minor"]').check();
   await expect(page.locator('[name="next-tag"]')).toHaveText('v1.11.0');
   await page.locator('input[name="override"]').fill('1.0.nightly-rc');
