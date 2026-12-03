@@ -40,7 +40,19 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
-          cache: maven
+      # One cache per job and line. setup-java's `cache: maven` keys on pom.xml
+      # alone, so the first job to finish saved its downloads for all four and
+      # the others fetched the rest from Maven Central on every run; on
+      # 2026-12-03 Central answered 429 and the 2.580 browser job could not
+      # start Jenkins.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-plugin-${{ matrix.line }}-${{ hashFiles('pom.xml') }}
+          # The second key warms a new cache from setup-java's old shared one.
+          restore-keys: |
+            maven-plugin-${{ matrix.line }}-
+            setup-java-Linux-x64-maven-
       - name: Build, test, SpotBugs
         run: |
           versions=()
@@ -98,7 +110,15 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-          cache: maven
+      # hpi:run needs more than verify does, so this job keeps its own cache.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-e2e-${{ matrix.line }}-${{ hashFiles('pom.xml') }}
+          # The second key warms a new cache from setup-java's old shared one.
+          restore-keys: |
+            maven-e2e-${{ matrix.line }}-
+            setup-java-Linux-x64-maven-
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: js/package.json
