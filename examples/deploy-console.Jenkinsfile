@@ -116,11 +116,11 @@ const STRATEGIES = [
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
 const and = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' })
 function ago(timestamp) {
-  const seconds = (timestamp - Date.now()) / 1000
-  for (const [unit, size] of [['day', 86400], ['hour', 3600], ['minute', 60]]) {
-    if (Math.abs(seconds) >= size) return relative.format(Math.round(seconds / size), unit)
-  }
-  return 'just now'
+  const minutes = (timestamp - Date.now()) / 60000
+  if (Math.abs(minutes) < 1) return 'just now'
+  if (Math.abs(minutes) < 60) return relative.format(Math.round(minutes), 'minute')
+  if (Math.abs(minutes) < 1440) return relative.format(Math.round(minutes / 60), 'hour')
+  return relative.format(Math.round(minutes / 1440), 'day')
 }
 const outcome = (run) => run.building ? ['run', 'started'] : run.result === 'SUCCESS' ? ['ok', 'succeeded'] : ['bad', 'failed']
 
