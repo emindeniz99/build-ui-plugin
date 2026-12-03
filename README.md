@@ -54,7 +54,7 @@ with requests made without CORS, such as images.
 |---|---|
 | [`examples/reference.Jenkinsfile`](./examples/reference.Jenkinsfile) | The ease test: conditional field, multi-select, server data and a reusable section in 56 lines |
 | [`examples/parallel-envs.Jenkinsfile`](./examples/parallel-envs.Jenkinsfile) | Build one branch for several test environments: each environment's card shows its last build (from `jenkinsRuns` history) and what the new build replaces, a filter with select and clear shown, service toggles, a deploy switch and a one-sentence review |
-| [`examples/deploy-console.Jenkinsfile`](./examples/deploy-console.Jenkinsfile) | The showcase: a three-step deploy console in Jenkins's design language, light and dark. What runs where comes from the job's own deploys (`jenkinsRuns`); production checks that the ref passed staging, and a review spells out the plan |
+| [`examples/deploy-console.Jenkinsfile`](./examples/deploy-console.Jenkinsfile) | The showcase: a three-step deploy console in Jenkins's design language, light and dark. What runs where comes from the job's own deploys (`jenkinsRuns`); production checks that the ref passed staging, and a review spells out the plan. With an ArgoCD server named `default`, each service card shows the live health and sync of `<service>-<environment>` through `ui.watch` |
 | [`examples/release.Jenkinsfile`](./examples/release.Jenkinsfile) | Cut a release: branch and base tag from `gitRefs` (newest version first), patch, minor and major cards that each show the version they make, a special-version override, and `x-git-ref` so the controller rejects refs that do not exist |
 | [`examples/form-from/`](./examples/form-from) | A form kept in the repository with `formFrom`: one `form.html` with style, markup and module, plus `schema.json` and `default.json` |
 | [`examples/preview-data.json`](./examples/preview-data.json) | Answers to the examples' `ui.query` calls for the [local preview](#preview-a-form-locally) |
@@ -231,6 +231,7 @@ export default async function mount({ root, ui, runtime, signal }) {
 | `root` | The element to draw into, inside a shadow root |
 | `ui.value` / `ui.setValue(next)` | The current JSON value; `setValue` changes what the form submits |
 | `ui.query(id, args)` | Calls a server-side data provider as the current user; returns parsed JSON |
+| `ui.watch(id, args, onAnswer, { every })` | Calls `ui.query` now and then every `every` ms; returns a function that stops it ([below](#live-data-uiwatch)) |
 | `ui.job`, `ui.name`, `ui.schema` | Full name of the job, the parameter name, the parsed schema |
 | `runtime` | The libraries of the chosen runtime; job code gets libraries only from here |
 | `signal` | An `AbortSignal` that fires when the form goes away |
@@ -242,6 +243,27 @@ still start. If your module renders custom elements, wait for them with
 Character keys typed in a field inside `root` stop at the form, so Jenkins's
 `/` and Ctrl+K shortcuts do not fire while someone types. Escape, the arrow
 keys, Enter and Tab reach `document` and `window` listeners as usual.
+
+#### Live data: `ui.watch`
+
+```js
+const stop = ui.watch('argoCdApp', { app: 'web-prod' }, (app, error) => {
+  status.textContent = app ? `${app.health}, ${app.sync}` : `Unknown: ${error.message}`
+}, { every: 10_000 })
+```
+
+`onAnswer` gets each answer, or `undefined` and the error when a query fails.
+The first query runs at once, the next ones every `every` ms: 10 seconds by
+default, at least 5. While the page is hidden nothing is asked, and the next
+query runs as soon as it shows again. After a failure the wait doubles, up to 5
+minutes, and the first answer brings back the normal period. The function
+`watch` returns stops it, and so does the form going away, so most forms never
+call it. It works the same in a [sandboxed form](#sandboxed-forms-optional).
+
+Every query goes through Jenkins, which checks the viewer's permissions each
+time. A provider's cache (10 seconds for `argoCdApp`, `cacheSeconds` for a
+configured source) means many open pages cost the upstream one call per
+period.
 
 ### Runtimes
 

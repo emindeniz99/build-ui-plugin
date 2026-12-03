@@ -389,6 +389,9 @@ JenkinsRule tests, 8 browser tests).
   only (section 16).
 - `uiPanel` keeps its old `html` rule: a `<script>` there is a checker error,
   and the controller does not split a panel's `html`.
+- Configured data sources over `POST`, Basic auth or client certificates
+  (section 17 » Limits). A configured source against a real Kubernetes or
+  Prometheus: the tests use a local HTTP server.
 
 ## 11. Compatibility and upgrades (Policy)
 
@@ -408,13 +411,16 @@ serving plugins for it (about a year back), or when a needed API is newer.
 Java follows the baseline. CI always tests the minimum line and the current
 LTS line. Every raise goes in `CHANGELOG.md`.
 
-Size budgets (gzip): host 4.5 KB, sandbox boot script 2 KB, `preact11-htm3`
+Size budgets (gzip): host 4.5 KB, sandbox boot script 2.5 KB, `preact11-htm3`
 8 KB, `schema-form` 9 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 68 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 4.1, 1.8, 6.7, 7.4, 23.3, 19.4 and 65.6 KB. The host
+taken in the commit that raises it. Today: 4.4, 2.1, 6.7, 7.4, 23.3, 19.4 and 65.6 KB. The host
 budget went from 3 to 4 KB with the sandbox, whose frame setup and message
 handling added 1 KB to `host.js`, and to 4.5 KB with `jenkins-look.css`,
-whose loading and wiring took `host.js` to 4217 bytes.
+whose loading and wiring took `host.js` to 4217 bytes. `ui.watch` took
+`host.js` to 4593 of its 4608 bytes and the boot script from 1838 to 2206
+bytes, past its 2 KB, so the boot budget went to 2.5 KB. The next change to
+`host.js` needs a decision on its budget.
 
 ## 12. Alpine and Vue runtimes (Tested)
 
@@ -983,7 +989,7 @@ JenkinsRule, Jenkins 2.541.1, Git Parameter 462.463, Git plugin 5.10.1, git
   keys on the code's hash, and the test approves it after the move. Which
   job name the pending list shows after the move was not checked.
 
-## 17. Data sources and live data (Proposal)
+## 17. Data sources and live data (Tested)
 
 The owner asked on 2026-12-03 for a base that connects new data sources
 quickly and shows them live, for example a cluster's state on a deploy form.
@@ -1017,6 +1023,37 @@ quickly and shows them live, for example a cluster's state on a deploy form.
 | Live data | `ui.watch(id, args, onAnswer, { every })` calls `onAnswer(answer, null)` or `onAnswer(undefined, error)` now and then every `every` ms (default 10 s, at least 5 s). It waits while the page is hidden, doubles the wait after each failure up to 5 minutes, and stops when its returned function runs or the form goes away. It is built on `ui.query`, in `host.js` and in the sandbox frame | Polling through Jenkins keeps the permission check and the cache, so many viewers cost the upstream one call per cache period. Server push (SSE, WebSocket) would hold a request thread per viewer |
 | Discovery | `ui.query('dataSources')` answers `{ providers, argoCdServers }`: the IDs a form can query and the names of the ArgoCD servers | A form shows live data where it is configured and stays quiet elsewhere |
 | Section 2's `subscribe` | Still not built | It was about value changes; `watch` is about data |
+
+### Built and measured (2026-12-03)
+
+- `HttpJson` and `AnswerCache` took `ArgoCdAppProvider` from 208 to 109
+  lines. `AnswerCacheTest` fills the cache 500 entries past its bound and
+  checks that the oldest go first.
+- `HttpDataSourceTest` (9 unit tests) covers slot filling and encoding,
+  refused values, templates that would let the browser pick the host,
+  pattern and field lines, and the projection. `DataSourcesTest` (9
+  JenkinsRule tests) drives `/build-ui/query` against a local HTTP server:
+  only the listed fields come back, the token reaches only the upstream,
+  three viewers cost one upstream call, refused arguments never reach the
+  upstream, a 302 is not followed, a provider beats a source with its ID,
+  discovery lists what a form can query, a viewer without Overall/Read gets
+  403, and the settings page round-trips and deletes. A mutation that
+  dropped the dots rule failed `HttpDataSourceTest`.
+- `ui.watch`: `e2e/watch.spec.mjs` runs each test in the page and in a
+  sandboxed frame. With the page's clock faked, answers came at gaps of 5,
+  5, 10, 20, 40 and 5 seconds around three failures; a hidden page asked
+  nothing for 30 seconds and asked as soon as it showed; the returned
+  function and the form's removal each stopped their watcher. In real time
+  a second build showed up in the open form without a reload. `host.js`
+  went from 4218 to 4593 gzip bytes and the boot script from 1838 to 2206
+  (section 11).
+- The deploy console asks `dataSources` once. With an ArgoCD server named
+  `default` it watches `argoCdApp` for `<service>-<environment>` on each
+  service card and restarts the watchers when the environment changes.
+  Against a fake ArgoCD in `e2e/examples.spec.mjs`, a change of health
+  reached the open form within the test's 30 s limit (10 s cache plus 10 s
+  period). Without a server the cards show no status and the form sends
+  ArgoCD nothing.
 
 ### Limits
 
