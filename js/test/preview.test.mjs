@@ -119,9 +119,9 @@ test('ui.query is answered from the data file, by provider and optionally by arg
     assert.equal((await query('gitRefs', { job: 'preview' })).body.tags[0].name, 'v1.4.0');
 
     // host.js turns { error } into the rejection the module sees, so the message must name the fix.
-    const missing = await query('argoCdApp', { app: 'web' });
+    const missing = await query('pods', { namespace: 'shop' });
     assert.equal(missing.status, 404);
-    assert.equal(missing.body.error, `preview: preview-data.json has no entry for data provider 'argoCdApp' (args {"app":"web"}); add "argoCdApp": <answer>`);
+    assert.equal(missing.body.error, `preview: preview-data.json has no entry for data provider 'pods' (args {"namespace":"shop"}); add "pods": <answer>`);
   });
   assert.match(answerQuery(null, 'gitRefs', {}).body.error, /no data file, so data provider 'gitRefs' has no answer; start the preview with --data/);
   const cases = { gitRefs: { $cases: [{ args: { tags: 'v*' }, answer: 1 }] } };

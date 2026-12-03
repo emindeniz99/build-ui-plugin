@@ -1,7 +1,9 @@
 // A deploy console: what ships, where it goes and how, then a review of the
 // plan. Every color, border and radius comes from Jenkins's theme variables,
 // so it follows the light and dark themes. The history on the cards is this
-// job's own deploys, read with jenkinsRuns.
+// job's own deploys, read with jenkinsRuns. Where Jenkins has an ArgoCD
+// server named default, each service card also shows the live health and sync
+// of the ArgoCD application <service>-<environment>, kept fresh by ui.watch.
 pipeline {
   agent none
   parameters {
@@ -57,6 +59,7 @@ pipeline {
         .now { display: grid; gap: .125rem; margin-top: .5rem; padding-top: .5rem; border-top: 1px solid var(--c-line); font-size: .75rem; overflow-wrap: anywhere; }
         .now .caption { color: var(--c-muted); font-family: var(--font-family-sans, system-ui); }
         .now .to { font-weight: 700; }
+        .cluster { display: flex; align-items: center; gap: .4rem; font-family: var(--font-family-sans, system-ui); }
         .env { font-size: .9375rem; font-weight: 600; }
         .state { display: flex; align-items: center; gap: .4rem; margin-top: .25rem; font-size: .8125rem; }
         .dot { flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: var(--c-muted); }
@@ -123,6 +126,13 @@ function ago(timestamp) {
   return relative.format(Math.round(minutes / 1440), 'day')
 }
 const outcome = (run) => run.building ? ['run', 'started'] : run.result === 'SUCCESS' ? ['ok', 'succeeded'] : ['bad', 'failed']
+// An argoCdApp answer as a dot and words; an error means ArgoCD has no such application or cannot be asked.
+function clusterState(app) {
+  if (!app) return ['', 'Checking the cluster…']
+  if (app.error) return ['', 'No live status']
+  const tone = app.health === 'Healthy' && app.sync === 'Synced' ? 'ok' : app.health === 'Degraded' || app.health === 'Missing' ? 'bad' : 'warn'
+  return [tone, `${app.health || 'Unknown'} · ${app.sync || 'Unknown'}`]
+}
 
 function plan(c, env) {
   const steps = {
@@ -140,9 +150,20 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
     const [c, setC] = useState(ui.value)
     const [runs, setRuns] = useState(null)
     const [error, setError] = useState(null)
+    const [argo, setArgo] = useState(false)
+    const [cluster, setCluster] = useState({})
     useEffect(() => {
       ui.query('jenkinsRuns', { job: ui.job, limit: 50, parameter: ui.name }).then(setRuns, (e) => { setRuns([]); setError(e.message) })
+      // Without an ArgoCD server the cards simply show no live status.
+      ui.query('dataSources').then((d) => setArgo(d.argoCdServers.includes('default')), () => {})
     }, [])
+    useEffect(() => {
+      if (!argo) return
+      setCluster({})
+      const stops = SERVICES.map((s) => ui.watch('argoCdApp', { app: `${s.id}-${c.env}` },
+        (app, e) => setCluster((was) => ({ ...was, [s.id]: app || { error: e.message } }))))
+      return () => stops.forEach((stop) => stop())
+    }, [argo, c.env])
     const set = (patch) => {
       const next = { ...c, ...patch }
       if (!next.note) delete next.note
@@ -174,6 +195,7 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
         <div class="tiles">${SERVICES.map((s) => {
           const live = liveIn(c.env, s.id)
           const on = c.services.includes(s.id)
+          const [tone, health] = clusterState(cluster[s.id])
           return html`<label key=${s.id} class="tile" data-service=${s.id}>
             <input type="checkbox" name=${'svc-' + s.id} checked=${on} onChange=${() => toggle(s.id)} />
             <span class="face"><${Tick} />
@@ -184,6 +206,8 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
                 ${live && html`<span class="ver">${on && live.config.ref !== c.ref
                   ? html`${live.config.ref} <span class="to">→ ${c.ref || '…'}</span>`
                   : `${live.config.ref} #${live.number}`}</span>`}
+                ${argo && html`<span class="cluster" title=${cluster[s.id]?.error || (cluster[s.id]?.images || []).join(', ')}>
+                  <span class=${'dot ' + tone} aria-hidden="true"></span>${health}</span>`}
               </span>
             </span>
           </label>`

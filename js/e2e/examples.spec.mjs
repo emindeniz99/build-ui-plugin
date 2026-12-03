@@ -3,11 +3,12 @@
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  pipelineJob, scmPipelineJob, build, buildWithParameters, waitForBuild, lastNumber, consoleText, watch,
+  pipelineJob, scmPipelineJob, build, buildWithParameters, waitForBuild, lastNumber, consoleText, watch, groovy,
 } from './jenkins.mjs';
 
 const example = (name) => readFileSync(new URL(`../../examples/${name}`, import.meta.url), 'utf8');
@@ -133,6 +134,8 @@ test('deploy-console: the job\'s own deploys drive the cards, the production che
   await expect(page.locator('[data-service="api"] .ver')).toHaveText('main #3');
   await expect(page.locator('[data-service="web"] .caption')).toHaveText('Not on Staging yet');
   await expect(page.locator('.chip')).toHaveText(['main', 'release/1.4']);
+  // Without an ArgoCD server the cards show no live status and the form asks ArgoCD nothing.
+  await expect(page.locator('.cluster')).toHaveCount(0);
 
   // Production warns about a ref that never passed staging and confirms one that did.
   await page.locator('label[data-env="prod"]').click();
@@ -154,6 +157,52 @@ test('deploy-console: the job\'s own deploys drive the cards, the production che
   expect(log).toContain('ROLLOUT={"ref":"main","services":["api","web"],"env":"prod","strategy":"canary","canaryPercent":25}');
   expect(log).toContain('Deploying [api, web] from main to prod, canary at 25%');
   expect(problems, problems.join('\n')).toEqual([]);
+});
+
+test('deploy-console: with an ArgoCD server, each service card shows live health and follows the cluster', async ({ page, request }) => {
+  // A fake ArgoCD: application <service>-<environment>, all healthy unless a test changes one.
+  const apps = new Map();
+  for (const service of ['api', 'web', 'worker', 'scheduler']) {
+    for (const env of ['dev', 'staging', 'prod']) apps.set(`${service}-${env}`, ['Healthy', 'Synced']);
+  }
+  apps.set('web-staging', ['Progressing', 'OutOfSync']);
+  const argo = createServer((req, res) => {
+    const name = decodeURIComponent(req.url.replace('/api/v1/applications/', ''));
+    const [health, sync] = apps.get(name) ?? [];
+    if (!health) { res.writeHead(404).end('{}'); return; }
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+      metadata: { name }, spec: { project: 'shop', destination: { namespace: name } },
+      status: { health: { status: health }, sync: { status: sync, revision: 'abc123' }, summary: { images: [`registry.example.com/${name}:1.4.2`] } },
+    }));
+  });
+  await new Promise((resolve) => argo.listen(0, '127.0.0.1', resolve));
+  const config = 'io.jenkins.plugins.buildui.BuildUiConfiguration.get()';
+  await groovy(request, `${config}.setArgoCdServers([new io.jenkins.plugins.buildui.ArgoCdServer('default', 'http://127.0.0.1:${argo.address().port}', null)])`);
+  try {
+    const job = 'deploy-console-live';
+    await pipelineJob(request, job, example('deploy-console.Jenkinsfile'));
+    await build(request, job);
+    const problems = await watch(page);
+    await page.goto(`job/${job}/build?delay=0sec`);
+    const api = page.locator('[data-service="api"] .cluster');
+    await expect(api).toHaveText('Healthy · Synced');
+    await expect(page.locator('[data-service="web"] .cluster')).toHaveText('Progressing · OutOfSync');
+
+    // Another environment means that environment's applications.
+    apps.set('api-prod', ['Degraded', 'Synced']);
+    await page.locator('label[data-env="prod"]').click();
+    await expect(api).toHaveText('Degraded · Synced');
+    await expect(api.locator('.dot')).toHaveClass(/\bbad\b/);
+
+    // A change in the cluster reaches the open form: at most ArgoCD's 10 s cache plus the 10 s period.
+    apps.set('api-prod', ['Healthy', 'Synced']);
+    await expect(api).toHaveText('Healthy · Synced', { timeout: 30_000 });
+    expect(problems, problems.join('\n')).toEqual([]);
+  } finally {
+    await groovy(request, `${config}.setArgoCdServers([])`);
+    argo.closeAllConnections();
+    argo.close();
+  }
 });
 
 test('deploy-console: the controller rejects an unknown strategy and too much canary traffic', async ({ request }) => {

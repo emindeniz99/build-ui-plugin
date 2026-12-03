@@ -34,5 +34,14 @@
       { "name": "v1.4.0", "sha": "9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c", "repository": "https://git.example.com/app.git" },
       { "name": "v1.3.2", "sha": "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b", "repository": "https://git.example.com/app.git" }
     ]
+  },
+  "dataSources": { "providers": ["jenkinsRuns", "gitRefs", "argoCdApp", "dataSources"], "argoCdServers": ["default"] },
+  "argoCdApp": {
+    "$cases": [
+      { "args": { "app": "api-staging" }, "answer": {"name": "api-staging", "project": "shop", "namespace": "api-staging", "health": "Healthy", "sync": "Synced", "revision": "4c1e9a0", "operation": "Succeeded", "reconciledAt": "2026-12-03T09:00:00Z", "images": ["registry.example.com/api:1.4.2"]} },
+      { "args": { "app": "web-staging" }, "answer": {"name": "web-staging", "project": "shop", "namespace": "web-staging", "health": "Progressing", "sync": "OutOfSync", "revision": "4c1e9a0", "operation": "Succeeded", "reconciledAt": "2026-12-03T09:00:00Z", "images": ["registry.example.com/web:1.4.2"]} },
+      { "args": { "app": "worker-staging" }, "answer": {"name": "worker-staging", "project": "shop", "namespace": "worker-staging", "health": "Degraded", "sync": "Synced", "revision": "4c1e9a0", "operation": "Succeeded", "reconciledAt": "2026-12-03T09:00:00Z", "images": ["registry.example.com/worker:1.4.1"]} },
+      { "answer": {"name": "app", "project": "shop", "namespace": "app", "health": "Healthy", "sync": "Synced", "revision": "4c1e9a0", "operation": "Succeeded", "reconciledAt": "2026-12-03T09:00:00Z", "images": ["registry.example.com/app:1.4.0"]} }
+    ]
   }
 }
