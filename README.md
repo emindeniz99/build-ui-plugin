@@ -36,7 +36,7 @@ tests, 33 plain unit tests, 45 browser tests under enforced CSP,
 of the preview (counted 2026-10-27). Maven reports 146 Java tests: our 137
 plus 9 that the plugin parent generates, one of them skipped. The reference
 form is [`examples/reference.Jenkinsfile`](./examples/reference.Jenkinsfile)
-(53 lines). Design, measurements and open questions:
+(56 lines). Design, measurements and open questions:
 [`docs/design.md`](./docs/design.md).
 
 Browser support: the 45 browser tests pass in CI in Chromium on 2.541.1 and
@@ -52,7 +52,7 @@ with requests made without CORS, such as images.
 
 | File | What it shows |
 |---|---|
-| [`examples/reference.Jenkinsfile`](./examples/reference.Jenkinsfile) | The ease test: conditional field, multi-select, server data and a reusable section in 53 lines |
+| [`examples/reference.Jenkinsfile`](./examples/reference.Jenkinsfile) | The ease test: conditional field, multi-select, server data and a reusable section in 56 lines |
 | [`examples/parallel-envs.Jenkinsfile`](./examples/parallel-envs.Jenkinsfile) | Build one branch for several test environments: each environment's card shows its last build (from `jenkinsRuns` history) and what the new build replaces, a filter with select and clear shown, service toggles, a deploy switch and a one-sentence review |
 | [`examples/deploy-console.Jenkinsfile`](./examples/deploy-console.Jenkinsfile) | The showcase: a three-step deploy console in Jenkins's design language, light and dark. What runs where comes from the job's own deploys (`jenkinsRuns`); production checks that the ref passed staging, and a review spells out the plan |
 | [`examples/release.Jenkinsfile`](./examples/release.Jenkinsfile) | Cut a release: branch and base tag from `gitRefs` (newest version first), patch, minor and major cards that each show the version they make, a special-version override, and `x-git-ref` so the controller rejects refs that do not exist |

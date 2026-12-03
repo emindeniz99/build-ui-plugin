@@ -8,7 +8,10 @@ pipeline {
           "services": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["api", "worker", "web"] } },
           "deploy": { "type": "boolean" }, "env": { "enum": ["dev", "staging", "prod"] } } }''',
       defaultJson: '{ "branch": "main", "services": ["api"], "deploy": false }',
-      css: '.field { display: grid; gap: .5rem; max-width: 32rem; margin-top: .75rem } .choice { margin-right: 1.25rem }',
+      css: '''.field { display: grid; gap: .5rem; max-width: 32rem; margin-top: .75rem } .choice { margin-right: 1.25rem }
+        .runs { display: grid; gap: .375rem; margin: 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums }
+        .runs li::before { content: ""; display: inline-block; width: .5rem; height: .5rem; margin-right: .5rem; border-radius: 50%;
+          background: var(--accent-color, #1f6feb) } .runs .ok::before { background: var(--success-color, #1a7f37) } .runs .bad::before { background: var(--error-color, #cf222e) }''',
       module: '''
 export default function mount({ root, ui, runtime: { html, render, useState, useEffect } }) {
   const Section = ({ title, children }) => html`<fieldset><legend>${title}</legend>${children}</fieldset>`
@@ -38,7 +41,7 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
           ${['dev', 'staging', 'prod'].map((e) => html`<option>${e}</option>`)}</select></label>`}
       <//>
       <${Section} title="Recent builds">
-        <ul class="runs">${runs.map((r) => html`<li>#${r.number} ${r.result || 'running'}</li>`)}</ul>
+        <ul class="runs">${runs.map((r) => html`<li class=${r.result === 'SUCCESS' ? 'ok' : r.result ? 'bad' : ''}>#${r.number} ${r.result || 'running'}</li>`)}</ul>
       <//>`
   }
   render(html`<${App} />`, root)
