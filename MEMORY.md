@@ -61,6 +61,7 @@ CI. The container's Node 22 cannot run the scripts (Learnings). Open items:
 - 2026-12-03: data sources an admin configures (owner asked for a future-proof base): GET only, Secret text, the browser fills URL slots only, values matched and percent-encoded, provider IDs win; `ui.watch` polls through `ui.query` instead of SSE or WebSocket, so each poll keeps the permission check and the provider cache (design.md section 17)
 - 2026-12-03: the sandbox boot script holds a copy of `watch()` instead of importing a shared file, which would need another allowlisted sandbox path; `e2e/watch.spec.mjs` runs every test in the page and in the frame
 - 2026-12-03: `jenkins-look.css` goes into every shadow root and the sandbox frame before the form's css, every selector in `:where()` — Jenkins's stylesheet stops at the shadow root; named apart from formFrom's `form.css`
+- 2026-12-03: data sources take `POST` with a JSON body (placeholders only inside string values, JSON-escaped), Basic auth and Certificate credentials (TLS client auth); one credential per source, picked by its kind; sources stay reads because `/build-ui/query` answers GET without a crumb (design.md section 17)
 
 ## Learnings
 
@@ -91,6 +92,8 @@ CI. The container's Node 22 cannot run the scripts (Learnings). Open items:
 - 2026-12-03: SpotBugs flags `size()` in an anonymous `LinkedHashMap` when the outer class also has `size()` (IA_AMBIGUOUS_INVOCATION); `this.size()` compiles the same and still fails, `super.size()` passes. Run `mvn verify`, not only the tests, before a push
 - 2026-12-03: Dependabot's JS group changes the vendored runtime bundles, which it cannot rebuild, so `vendor:check` fails on its pull request: rebuild with `pnpm vendor` on its branch, then merge. A bundle that conflicts with `main` is rebuilt from the merged sources, never merged by hand
 - 2026-12-03: Firefox 159 (Playwright 1.65.1) also reports a fetch that navigation cancels (Jenkins's buildHistory poll, `NS_BINDING_ABORTED`) as an unhandled "NetworkError when attempting to fetch resource."; watch() drops it like WebKit's. One of 54 Firefox tests hit it (CI run 47143372847); the trace artifact's `*-trace.network` named the aborted request
+- 2026-12-03: the JVM's default TrustManagerFactory reads `javax.net.ssl.trustStore` again on each init, so ClientCertificateTest points it at a keytool-made store per test and restores it. A client certificate the server refuses reaches Java's HttpClient (JDK 21.0.13, TLS 1.3) as an IOException ("header parser received no bytes"), not an SSLHandshakeException
+- 2026-12-03: credentials 1511's CertificateCredentialsImpl constructor refuses a wrong password ("KeyStore is not valid.") but accepts a store with certificates only; HttpDataSource refuses such a store itself
 
 ## Done
 

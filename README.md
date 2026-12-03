@@ -456,7 +456,11 @@ form reads the source like a provider:
 ```js
 const pods = await ui.query('pods', { namespace: 'shop', app: 'web' })
 // [{ name: 'web-1', phase: 'Running', images: ['registry.example/web:1.4'] }]
+const deployments = await ui.query('deployments', { service: 'web' })
+// [{ environment: 'prod', version: '1.4' }]
 ```
+
+The second source is a GraphQL API, read with `POST`:
 
 ```yaml
 unclassified:
@@ -472,29 +476,60 @@ unclassified:
           images = /spec/containers/*/image
         patterns: "namespace = [a-z0-9-]{1,63}"
         cacheSeconds: 15
+      - id: deployments
+        url: https://api.example.com/graphql
+        method: POST
+        body: |
+          {"query": "query($service: String!) { deployments(service: $service) { environment version } }",
+           "variables": {"service": "{service}"}}
+        credentialsId: api-user
+        items: /data/deployments
+        fields: |
+          environment = /environment
+          version = /version
 ```
 
 | Setting | Meaning |
 |---|---|
 | `id` | What forms pass to `ui.query`. A provider with the same ID answers instead, and the settings page flags the clash. Of two sources with one ID, the first answers |
 | `url` | The URL, with `{placeholders}` the form fills. Scheme, host and port are fixed text. Write other braces as `%7B` and `%7D` |
-| `credentialsId` | Optional *Secret text*, sent as `Authorization: Bearer <token>` |
-| `header` | Optional. Sends the credential's bare value under this header instead, for example `X-Api-Key` |
+| `method` | `GET` (default) or `POST`. `POST` sends `body` as `application/json` |
+| `body` | For `POST` only: JSON with `{placeholders}` inside string values. Write an opening brace that is not a placeholder as `{` |
+| `credentialsId` | Optional. A *Secret text*, *Username with password* or *Certificate* credential; the list below says how each is sent |
+| `header` | Optional. Sends a *Secret text* credential's bare value under this header instead, for example `X-Api-Key` |
 | `items` | Optional JSON Pointer to the list in the answer |
 | `fields` | `name = /json/pointer` lines, read from each list element or, without `items`, from the answer. A `*` segment takes every element of an array; `~1` stands for a `/` inside a key. Without `fields` the whole answer goes back |
 | `patterns` | `name = regular expression` lines. A placeholder without a line accepts `[A-Za-z0-9._-]{1,100}` |
 | `cacheSeconds` | How long every viewer gets the same answer. Default 10; `0` asks the source on every query |
 
+How Jenkins sends each kind of credential:
+
+- *Secret text*: `Authorization: Bearer <token>`, or the bare value under
+  `header`.
+- *Username with password*: `Authorization: Basic`.
+- *Certificate*: the TLS client certificate, for an `https` URL only. The
+  JVM's trust store still decides which server certificates Jenkins accepts.
+
 The browser controls only the placeholder values. Each value must match its
-pattern in full, may not be empty or only dots, has at most 200 characters,
-and is percent-encoded, so it cannot add a `/`, `?`, `#` or `@`. A missing
-placeholder or an extra argument fails the query with 400. Jenkins sends only
-`GET`, follows no redirect, uses its proxy settings, waits at most 15 seconds
-and reads at most 2 MB. Errors name the source, never its URL or credential.
+pattern in full, may not be empty or only dots, and has at most 200
+characters. In the URL it is percent-encoded, so it cannot add a `/`, `?`,
+`#` or `@`. In a body a placeholder may stand only inside a string value, and
+its value is JSON-escaped, so it cannot end the string; every value arrives
+as a JSON string. For GraphQL, pass values in `variables` as above: inside
+the query text, a value with a quote could change the query, and the settings
+page warns about a placeholder there. A missing placeholder or an extra
+argument fails the query with 400. Jenkins follows no redirect, uses its
+proxy settings, waits at most 15 seconds and reads at most 2 MB. Errors name
+the source, never its URL or credential.
 
 Anyone with Overall/Read can query a source, as with the other providers.
 `fields` is how an admin keeps the rest of an answer, such as a pod's
 environment, out of the browser.
+
+A source is for reads. Never point a `POST` source at a mutation or another
+call that changes something: every form a viewer opens can query it in their
+name, and a link on another site can send their browser to the query URL.
+Jenkins cannot tell a read from a write.
 
 Type a source's answer at the call: `ui.query<Pod[]>('pods', args)`.
 
