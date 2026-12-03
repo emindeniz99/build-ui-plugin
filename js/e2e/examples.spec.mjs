@@ -100,6 +100,63 @@ test('release: refs come from the job\'s repository, newest version first, and x
   expect(await bad.text()).toContain("/baseTag: 'v9.9.9' is not a tag of release's repository");
 });
 
+test('deploy-console: the job\'s own deploys drive the cards, the production check and the plan', async ({ page, request }) => {
+  const job = 'deploy-console';
+  await pipelineJob(request, job, example('deploy-console.Jenkinsfile'));
+  await build(request, job); // #1 registers the parameter
+  const deploy = async (value) => {
+    const next = (await lastNumber(request, job)) + 1;
+    expect((await buildWithParameters(request, job, { ROLLOUT: JSON.stringify(value) })).status()).toBe(201);
+    await waitForBuild(request, job, next);
+  };
+  await deploy({ ref: 'release/1.4', services: ['api', 'web'], env: 'prod', strategy: 'rolling', canaryPercent: 10 }); // #2
+  await deploy({ ref: 'main', services: ['api'], env: 'staging', strategy: 'rolling', canaryPercent: 10 }); // #3
+
+  const problems = await watch(page);
+  await page.goto(`job/${job}/build?delay=0sec`);
+  // Each environment shows its last deploy, so nobody has to open old builds to see what runs where.
+  await expect(page.locator('[data-env="staging"] .when')).toHaveText(/^#3 succeeded /);
+  await expect(page.locator('[data-env="prod"] .state')).toHaveText('release/1.4');
+  await expect(page.locator('[data-env="dev"] .state')).toHaveText('Nothing deployed yet');
+  // A service card says what runs on the chosen environment (staging by default).
+  await expect(page.locator('[data-service="api"] .ver')).toHaveText('main #3');
+  await expect(page.locator('[data-service="web"] .caption')).toHaveText('Not on Staging yet');
+  await expect(page.locator('.chip')).toHaveText(['main', 'release/1.4']);
+
+  // Production warns about a ref that never passed staging and confirms one that did.
+  await page.locator('label[data-env="prod"]').click();
+  await page.locator('[data-ref="release/1.4"]').click();
+  await expect(page.locator('.note')).toHaveText('release/1.4 has not passed staging yet. Production serves customers.');
+  await page.locator('[data-ref="main"]').click();
+  await expect(page.locator('.note')).toHaveText('main passed staging in #3.');
+  // A selected service that runs another ref there shows the change.
+  await expect(page.locator('[data-service="api"] .ver')).toHaveText('release/1.4 → main');
+
+  await page.locator('label[data-service="web"]').click();
+  await page.locator('label[data-strategy="canary"]').click();
+  await page.locator('input[name="canaryPercent"]').fill('25');
+  await expect(page.locator('.pct')).toHaveText('25%');
+  await expect(page.locator('.headline')).toHaveText('Canary api and web from main to Production.');
+  await expect(page.locator('.plan li').nth(1)).toHaveText('Send 25% of Production traffic to the new version');
+
+  const log = await submit(page, request, job);
+  expect(log).toContain('ROLLOUT={"ref":"main","services":["api","web"],"env":"prod","strategy":"canary","canaryPercent":25}');
+  expect(log).toContain('Deploying [api, web] from main to prod, canary at 25%');
+  expect(problems, problems.join('\n')).toEqual([]);
+});
+
+test('deploy-console: the controller rejects an unknown strategy and too much canary traffic', async ({ request }) => {
+  await pipelineJob(request, 'deploy-console-strict', example('deploy-console.Jenkinsfile'));
+  await build(request, 'deploy-console-strict');
+  const res = await buildWithParameters(request, 'deploy-console-strict', {
+    ROLLOUT: JSON.stringify({ ref: 'main', services: ['api'], env: 'prod', strategy: 'all-at-once', canaryPercent: 80 }),
+  });
+  expect(res.status()).toBe(400);
+  const body = await res.text();
+  expect(body).toContain('/strategy: must be one of');
+  expect(body).toMatch(/\/canaryPercent: must be (<|&lt;)= 50/);
+});
+
 test('two forms on one page share one download of their runtime', async ({ page, request }) => {
   await pipelineJob(request, 'two-forms', `
     pipeline { agent none

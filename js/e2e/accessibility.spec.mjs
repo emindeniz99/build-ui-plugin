@@ -31,6 +31,17 @@ test.describe('accessibility', () => {
     expect(await axe(page)).toEqual([]);
   });
 
+  test('the deploy console has no axe violations, production note and canary slider shown', async ({ page, request }) => {
+    await pipelineJob(request, 'a11y-console', example('deploy-console.Jenkinsfile'));
+    await build(request, 'a11y-console');
+    await page.goto('job/a11y-console/build?delay=0sec');
+    await page.locator('label[data-env="prod"]').click();
+    await page.locator('label[data-strategy="canary"]').click();
+    await expect(page.locator('.note')).toBeVisible();
+    await expect(page.locator('input[name="canaryPercent"]')).toBeVisible();
+    expect(await axe(page)).toEqual([]);
+  });
+
   test('the schema-form runtime produces an accessible form', async ({ page, request }) => {
     await pipelineJob(request, 'a11y-schema', `
       pipeline { agent none
