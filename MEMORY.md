@@ -61,6 +61,7 @@ CI. The container's Node 22 cannot run the scripts (Learnings). Open items:
 - 2026-12-03: data sources an admin configures (owner asked for a future-proof base): GET only, Secret text, the browser fills URL slots only, values matched and percent-encoded, provider IDs win; `ui.watch` polls through `ui.query` instead of SSE or WebSocket, so each poll keeps the permission check and the provider cache (design.md section 17)
 - 2026-12-03: the sandbox boot script holds a copy of `watch()` instead of importing a shared file, which would need another allowlisted sandbox path; `e2e/watch.spec.mjs` runs every test in the page and in the frame
 - 2026-12-03: `jenkins-look.css` goes into every shadow root and the sandbox frame before the form's css, every selector in `:where()` — Jenkins's stylesheet stops at the shadow root; named apart from formFrom's `form.css`
+- 2026-12-03: Job DSL and JCasC `jobs:` need no plugin code: Job DSL's dynamic DSL reads uiParameter's constructor, setters and symbol; `job-dsl` is test scope; `JobDslTest` loads `examples/jenkins-as-code/` as shipped (design.md section 18)
 
 ## Learnings
 
@@ -91,9 +92,13 @@ CI. The container's Node 22 cannot run the scripts (Learnings). Open items:
 - 2026-12-03: SpotBugs flags `size()` in an anonymous `LinkedHashMap` when the outer class also has `size()` (IA_AMBIGUOUS_INVOCATION); `this.size()` compiles the same and still fails, `super.size()` passes. Run `mvn verify`, not only the tests, before a push
 - 2026-12-03: Dependabot's JS group changes the vendored runtime bundles, which it cannot rebuild, so `vendor:check` fails on its pull request: rebuild with `pnpm vendor` on its branch, then merge. A bundle that conflicts with `main` is rebuilt from the merged sources, never merged by hand
 - 2026-12-03: Firefox 159 (Playwright 1.65.1) also reports a fetch that navigation cancels (Jenkins's buildHistory poll, `NS_BINDING_ABORTED`) as an unhandled "NetworkError when attempting to fetch resource."; watch() drops it like WebKit's. One of 54 Firefox tests hit it (CI run 47143372847); the trace artifact's `*-trace.network` named the aborted request
+- 2026-12-03: JCasC replaces every `${...}` in its YAML, `jobs:` scripts included; an unknown one becomes "" with only a WARNING, so a form module there needs `^${`. Its env secret source reads a system property before the env var, so tests set secrets with System.setProperty
+- 2026-12-03: HtmlUnit throws on GET `job/X/build`, which Jenkins answers with 405 and the form; read it with `withThrowExceptionOnFailingStatusCode(false)`
+- 2026-12-03: in a Job DSL script, a closure variable called `name` hides `name(...)`: "No signature of method: java.lang.String.call()"
 
 ## Done
 
+- 2026-12-03: Jenkins as code: `examples/jenkins-as-code/` (seed.groovy, jenkins.yaml), README section, design.md section 18; JobDslTest (7) and ConfigurationAsCodeTest (5) pass on 2.541.1; the full suite and a browser run of these forms were not done
 - 2026-12-03: Dependabot #2, #3, #5 and #6 merged with merge commits; bundles rebuilt for Vue 3.5.46, Alpine 3.17.5 and Preact 11.2.0; Playwright 1.65.1; locally 168 Java (1 skipped), 48 Node, 3 preview and 54 Chromium e2e tests pass
 - 2026-12-03: configured HTTP data sources, `dataSources` discovery, `ui.watch` and live ArgoCD health on the deploy console (owner); locally 168 Java (1 skipped), 48 Node, 3 preview and 54 Chromium e2e tests pass on 2.541.1
 - 2026-12-03: reference, release, parallel-envs and formFrom redesigned in the showcase's language (owner); reference stays plain because the ease test caps it at 60 lines (56 now); 48 Node, 3 preview and 49 Chromium e2e tests pass locally
