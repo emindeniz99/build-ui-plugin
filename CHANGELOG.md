@@ -55,6 +55,9 @@ history.
   » Build UI or with Configuration as Code (`unclassified.buildUi`).
 - No provider accepts a URL from the browser, and credentials stay on the
   controller.
+- Other plugins can add providers and a `formFrom` reader, and serve
+  libraries that forms on the page import:
+  [`docs/extending.md`](./docs/extending.md).
 
 #### Safety and quality
 

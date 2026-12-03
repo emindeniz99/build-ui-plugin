@@ -509,7 +509,9 @@ if (argoCdServers.includes('default')) {
 }
 ```
 
-Other plugins can add providers by extending `io.jenkins.plugins.buildui.DataProvider`.
+Another plugin can add providers of its own, and serve a library that forms
+on the page import. [`docs/extending.md`](./docs/extending.md) shows how,
+and what a provider must check itself, since Jenkins checks only Overall/Read.
 
 #### Coming from Git Parameter
 
