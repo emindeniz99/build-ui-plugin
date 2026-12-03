@@ -93,9 +93,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Every engine on the current LTS line; Chromium alone on the minimum
-          # line, which builds on pom.xml's versions as in the plugin job.
-          - { line: "2.541", browsers: "chromium" }
+          # Every engine on both lines. The minimum line builds on pom.xml's
+          # versions as in the plugin job.
+          - { line: "2.541", browsers: "chromium,firefox,webkit" }
           - { line: "2.580", version: "2.580.1", bom: "7237.v5071b_f4589f1", browsers: "chromium,firefox,webkit" }
     env:
       JENKINS_LINE: ${{ matrix.line }}
