@@ -38,6 +38,29 @@ test('a module typed with build-ui.d.ts checks clean, and the usual mistakes are
   ]);
 });
 
+test('another plugin types its providers by augmenting Providers, and a form needs a reference to its file', () => {
+  // docs/extending.md: the plugin ships a .d.ts with `declare module` next to build-ui.d.ts.
+  assert.deepEqual(typecheck([at('fixtures/typed-provider-form.mjs')]), []);
+  const augmentation = at('fixtures/example-providers.d.ts').replaceAll('\\', '/');
+  const form = (reference) => `// @ts-check
+${reference ? `/// <reference path="${augmentation}" />` : ''}
+/** @type {import('${types}').MountFor<'none'>} */
+export default async function mount({ root, ui }) {
+  const last = await ui.query('lastSuccess', { job: ui.job })
+  root.textContent = String(last.numbr)
+  ui.query('lastSuccess', {})
+  ui.watch('lastSuccess', { jobs: ui.job }, () => {})
+}
+`;
+  assert.deepEqual(messages(checkText({ 'form.mjs': form(true) })), [
+    "6: Property 'numbr' does not exist on type 'LastSuccess'. Did you mean 'number'?",
+    '7: No overload matches this call.',
+    '8: No overload matches this call.',
+  ]);
+  // Without the reference, 'lastSuccess' is just another id: the answer is any and nothing is checked.
+  assert.deepEqual(checkText({ 'form.mjs': form(false) }), []);
+});
+
 test('the types know every runtime id in contract.json, and no other', () => {
   const ids = Object.fromEntries(contract.runtimes.map((id) => [id, true]));
   // An object literal assigned to a Record must have every key and no extra one.

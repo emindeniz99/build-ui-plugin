@@ -62,11 +62,10 @@ CI. The container's Node 22 cannot run the scripts (Learnings). Open items:
 - 2026-12-03: the sandbox boot script holds a copy of `watch()` instead of importing a shared file, which would need another allowlisted sandbox path; `e2e/watch.spec.mjs` runs every test in the page and in the frame
 - 2026-12-03: `jenkins-look.css` goes into every shadow root and the sandbox frame before the form's css, every selector in `:where()` — Jenkins's stylesheet stops at the shadow root; named apart from formFrom's `form.css`
 - 2026-12-03: Job DSL and JCasC `jobs:` need no plugin code: Job DSL's dynamic DSL reads uiParameter's constructor, setters and symbol; `job-dsl` is test scope; `JobDslTest` loads `examples/jenkins-as-code/` as shipped (design.md section 18)
+- 2026-12-03: another plugin extends build-ui through `DataProvider`, `FormFrom.Reader`/`Files` and the d.ts `Providers` interface only; every other class is internal (design.md section 19, docs/extending.md). A library from another plugin is imported with `import()` of a URL built from `import.meta.url`, on the page only: the sandbox frame's CORS-mode import fails, because Jenkins serves plugin files without Access-Control-Allow-Origin
 
 ## Learnings
 
-- 2026-10-27: caches keyed by job full name need an ItemListener (onLocationChanged, onDeleted); fireLocationChange also visits every item inside a moved folder
-- 2026-10-27: a cold JenkinsRule form page took 7.6 s; a test that must stay inside a 10 s cache window warms the pages first and times itself
 - 2026-10-27: `git commit --only` refuses untracked and new files (`pathspec did not match`); stage them with git add
 - 2026-10-27: scm-api's tests jar (BOM classifier `tests`) has MockSCMSource but no SCMFileSystem builder for it; FormFromTest adds one with @TestExtension. Trust needs `MockRepositoryFlags.TRUST_AWARE` on the repository and `MockChangeRequestFlags.UNTRUSTED` on the change request
 - 2026-10-27: browsers end a comment at `<!-->`, `<!--->` and `--!>`, split attributes at `/` and after a closing quote, and count only tab, LF, FF, CR and space as space (checked with innerHTML in Chromium)
@@ -95,11 +94,12 @@ CI. The container's Node 22 cannot run the scripts (Learnings). Open items:
 - 2026-12-03: JCasC replaces every `${...}` in its YAML, `jobs:` scripts included; an unknown one becomes "" with only a WARNING, so a form module there needs `^${`. Its env secret source reads a system property before the env var, so tests set secrets with System.setProperty
 - 2026-12-03: HtmlUnit throws on GET `job/X/build`, which Jenkins answers with 405 and the form; read it with `withThrowExceptionOnFailingStatusCode(false)`
 - 2026-12-03: in a Job DSL script, a closure variable called `name` hides `name(...)`: "No signature of method: java.lang.String.call()"
+- 2026-12-03: JenkinsRule sets `jenkins.model.Jenkins.SHOW_STACK_TRACE=true`, so a 500 page in a test carries the exception's message, which a default Jenkins hides; `Jenkins.shouldShowStackTrace()` reads the property on each request, so a test can switch it
+- 2026-12-03: `@TestExtension` always registers at ordinal 0, and equal ordinals sort by class name (`ExtensionComponent.compareTo`), so `ExtendingTest$StoreReader` comes before `ScmFormReader` without removing it. check.mjs reports `import` statements and `import('literal')`, not `import()` of a URL built at run time
 
 ## Done
 
 - 2026-12-03: Jenkins as code: `examples/jenkins-as-code/` (seed.groovy, jenkins.yaml), README section, design.md section 18; JobDslTest (7) and ConfigurationAsCodeTest (5) pass on 2.541.1; the full suite and a browser run of these forms were not done
+- 2026-12-03: docs/extending.md and design.md section 19 for plugin authors; `ExtendingTest` (5 tests), a type test of `Providers` augmentation and `e2e/plugin-library.spec.mjs` (2 tests); locally those pass (the browser tests in Chromium only), all 49 Node tests pass, and SpotBugs finds nothing; the full Java and browser suites were not run
 - 2026-12-03: Dependabot #2, #3, #5 and #6 merged with merge commits; bundles rebuilt for Vue 3.5.46, Alpine 3.17.5 and Preact 11.2.0; Playwright 1.65.1; locally 168 Java (1 skipped), 48 Node, 3 preview and 54 Chromium e2e tests pass
 - 2026-12-03: configured HTTP data sources, `dataSources` discovery, `ui.watch` and live ArgoCD health on the deploy console (owner); locally 168 Java (1 skipped), 48 Node, 3 preview and 54 Chromium e2e tests pass on 2.541.1
-- 2026-12-03: reference, release, parallel-envs and formFrom redesigned in the showcase's language (owner); reference stays plain because the ease test caps it at 60 lines (56 now); 48 Node, 3 preview and 49 Chromium e2e tests pass locally
-- 2026-12-03: `examples/deploy-console.Jenkinsfile` showcase (owner asked for a top-designer demo inside Jenkins); dark screenshots used dark-theme 652 copied into work/plugins, the newest that runs on 2.541; 49 Chromium e2e tests pass locally
