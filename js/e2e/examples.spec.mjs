@@ -34,16 +34,25 @@ test('parallel-envs: cards show each environment\'s last build from structured h
 
   const problems = await watch(page);
   await page.goto('job/parallel-envs/build?delay=0sec');
-  await expect(page.locator('[data-env="env-2"] .last')).toHaveText('#3 SUCCESS · feature/a');
-  await expect(page.locator('[data-env="env-1"] .last')).toHaveText('#2 SUCCESS · main');
-  await expect(page.locator('[data-env="env-6"] .last')).toHaveText('no build yet');
+  await expect(page.locator('[data-env="env-2"] .state')).toHaveText('feature/a');
+  await expect(page.locator('[data-env="env-2"] .when')).toHaveText(/^#3 succeeded /);
+  await expect(page.locator('[data-env="env-1"] .state')).toHaveText('main');
+  await expect(page.locator('[data-env="env-1"] .when')).toHaveText(/^#2 succeeded /);
+  await expect(page.locator('[data-env="env-6"] .state')).toHaveText('Nothing built yet');
+  // The branches this job built are one click away, newest first.
+  await expect(page.locator('.chip')).toHaveText(['feature/a', 'main']);
 
   await page.locator('input[name="search"]').fill('stress');
   await expect(page.locator('[data-env]')).toHaveCount(1);
   await page.locator('button[name="select-all"]').click();
   await page.locator('input[name="search"]').fill('');
   await page.locator('input[name="svc-worker"]').check();
-  await expect(page.locator('.summary')).toHaveText('2 service(s) from main to 2 environment(s)');
+  // Picking an environment that runs another branch shows what the build replaces.
+  await page.locator('label[data-env="env-2"]').click();
+  await expect(page.locator('[data-env="env-2"] .change')).toHaveText('→ main');
+  await page.locator('label[data-env="env-2"]').click();
+  await expect(page.locator('.count')).toHaveText('2 of 8 selected');
+  await expect(page.locator('.headline')).toHaveText('Build api and worker from main, then deploy to env-1 and stress-test.');
 
   const log = await submit(page, request, 'parallel-envs');
   expect(log).toContain('DEPLOY={"branch":"main","envs":["env-1","stress-test"],"services":["api","worker"],"autoDeploy":true}');
