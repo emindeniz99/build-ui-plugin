@@ -27,25 +27,25 @@
     "e2e": "playwright test"
   },
   "devDependencies": {
-    "@alpinejs/csp": "^3.17.0",
+    "@alpinejs/csp": "^3.17.5",
     "@arrow-js/core": "^1.0.6",
-    "@awesome.me/webawesome": "^3.14.0",
+    "@awesome.me/webawesome": "^3.15.0",
     "@axe-core/playwright": "^4.14.0",
-    "@playwright/test": "1.64.1",
-    "@preact/signals": "^2.11.0",
-    "@solidjs/html": "2.0.0-rc.15",
-    "@solidjs/web": "2.0.0-rc.15",
-    "alpinejs": "^3.17.0",
+    "@playwright/test": "1.65.1",
+    "@preact/signals": "^2.11.4",
+    "@solidjs/html": "2.0.1",
+    "@solidjs/web": "2.0.3",
+    "alpinejs": "^3.17.5",
     "esbuild": "^0.28.2",
     "htm": "3.1.1",
     "lit": "^3.3.0",
     "mithril": "^2.3.8",
     "petite-vue": "0.4.1",
-    "preact": "11.0.1",
-    "solid-js": "2.0.0-rc.15",
+    "preact": "11.2.0",
+    "solid-js": "2.0.3",
     "typescript": "6.0.3",
     "uhtml": "^5.0.9",
-    "vanjs-core": "^1.6.1",
-    "vue": "^3.5.0"
+    "vanjs-core": "^1.6.2",
+    "vue": "^3.5.46"
   }
 }
