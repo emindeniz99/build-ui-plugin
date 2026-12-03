@@ -425,6 +425,68 @@ unclassified:
         apps: "web-*"
 ```
 
+#### Data sources an admin configures
+
+An admin connects an HTTP JSON API without writing a plugin: under
+*Manage Jenkins* » *System* » *Build UI* » *Data sources*, or in JCasC. A
+form reads the source like a provider:
+
+```js
+const pods = await ui.query('pods', { namespace: 'shop', app: 'web' })
+// [{ name: 'web-1', phase: 'Running', images: ['registry.example/web:1.4'] }]
+```
+
+```yaml
+unclassified:
+  buildUi:
+    dataSources:
+      - id: pods
+        url: "https://k8s.example.com/api/v1/namespaces/{namespace}/pods?labelSelector=app%3D{app}"
+        credentialsId: k8s-token
+        items: /items
+        fields: |
+          name = /metadata/name
+          phase = /status/phase
+          images = /spec/containers/*/image
+        patterns: "namespace = [a-z0-9-]{1,63}"
+        cacheSeconds: 15
+```
+
+| Setting | Meaning |
+|---|---|
+| `id` | What forms pass to `ui.query`. A provider with the same ID answers instead, and the settings page flags the clash. Of two sources with one ID, the first answers |
+| `url` | The URL, with `{placeholders}` the form fills. Scheme, host and port are fixed text. Write other braces as `%7B` and `%7D` |
+| `credentialsId` | Optional *Secret text*, sent as `Authorization: Bearer <token>` |
+| `header` | Optional. Sends the credential's bare value under this header instead, for example `X-Api-Key` |
+| `items` | Optional JSON Pointer to the list in the answer |
+| `fields` | `name = /json/pointer` lines, read from each list element or, without `items`, from the answer. A `*` segment takes every element of an array; `~1` stands for a `/` inside a key. Without `fields` the whole answer goes back |
+| `patterns` | `name = regular expression` lines. A placeholder without a line accepts `[A-Za-z0-9._-]{1,100}` |
+| `cacheSeconds` | How long every viewer gets the same answer. Default 10; `0` asks the source on every query |
+
+The browser controls only the placeholder values. Each value must match its
+pattern in full, may not be empty or only dots, has at most 200 characters,
+and is percent-encoded, so it cannot add a `/`, `?`, `#` or `@`. A missing
+placeholder or an extra argument fails the query with 400. Jenkins sends only
+`GET`, follows no redirect, uses its proxy settings, waits at most 15 seconds
+and reads at most 2 MB. Errors name the source, never its URL or credential.
+
+Anyone with Overall/Read can query a source, as with the other providers.
+`fields` is how an admin keeps the rest of an answer, such as a pod's
+environment, out of the browser.
+
+Type a source's answer at the call: `ui.query<Pod[]>('pods', args)`.
+
+`ui.query('dataSources')` returns `{ providers, argoCdServers }`: the IDs this
+Jenkins answers and the names of its ArgoCD servers. A form can show live data
+where a source exists and stay quiet where none does:
+
+```js
+const { argoCdServers } = await ui.query('dataSources')
+if (argoCdServers.includes('default')) {
+  // read argoCdApp
+}
+```
+
 Other plugins can add providers by extending `io.jenkins.plugins.buildui.DataProvider`.
 
 #### Coming from Git Parameter
