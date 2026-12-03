@@ -1066,3 +1066,113 @@ quickly and shows them live, for example a cluster's state on a deploy form.
   keeps the upstream at one call per period.
 - Patterns are Java regular expressions the admin writes. Values are
   capped at 200 characters before matching.
+
+## 19. Extending build-ui from another plugin (Policy)
+
+Another plugin can add data providers that forms query, and a reader that
+loads `formFrom` folders. Until 2026-12-03 the README said only that other
+plugins can extend `DataProvider`. Nothing said which classes are API, what
+stays stable, or what a provider must check itself. This section is the
+contract; [`extending.md`](./extending.md) is the guide for plugin authors.
+
+### Public API
+
+| API | What another plugin does | Within a major version (section 11) |
+|---|---|---|
+| `DataProvider`: `getId()`, `query(JsonNode args)` | Extends it and registers it with `@Extension` | Both methods keep their signatures. `/build-ui/query/<id>?args=<json>` keeps its rules: Overall/Read, 400 with `{"error": "<message>"}` for an `IllegalArgumentException`, 404 for an unknown ID, the answer written as JSON with `Cache-Control: no-store` |
+| `FormFrom.Reader`: `read(Job, String)` | Implements it for a store that `ScmFormReader` cannot read | The method keeps its signature, and the caller keeps the rules below |
+| `FormFrom.Files` | Builds one per read | Frozen. A new component changes the record's constructor and breaks every reader, so components change only in a major version |
+| `Providers` in `js/types/build-ui.d.ts` | Adds its providers' arguments and answers with `declare module` | The shipped providers' entries change as section 11 allows for their answers |
+
+The answers of the shipped providers follow section 11: fields are added,
+never renamed or removed. A provider from another plugin belongs to that
+plugin, and so does its answer's compatibility; the guide recommends the
+same rule.
+
+Everything else in `io.jenkins.plugins.buildui` and
+`io.jenkins.plugins.buildui.json` is internal, public or not. Jenkins needs
+many classes public (extensions, Stapler actions, Jelly views, JCasC), and
+that does not make them API: `BuildUiAction`, `SandboxAction`,
+`ContentStore`, `Json`, `Schema`, `RefLookup`, the shipped providers'
+classes and the rest may change in any release. `HttpJson` and
+`AnswerCache` stay package-private (section 17). `RefLookup` is public but
+not an extension point: the first provider that implements it answers every
+`x-git-ref` check, so a plugin that implements it takes those checks over.
+
+Proposal, not built: mark the internal public classes
+`@Restricted(NoExternalUse.class)`, so that Jenkins's access-modifier
+checker fails another plugin's build when it uses them.
+
+### What the endpoint does, and what a provider does itself
+
+Fact, read in `BuildUiAction` and `DataProvider.find`:
+
+- Jenkins checks Overall/Read for every request to `/build-ui/`. That is the
+  only check before `query` runs.
+- `query` runs on the request thread, as the viewer.
+- Provider IDs share one namespace. Of two providers with one ID, the one
+  first in Jenkins's extension list answers: the higher `ordinal`, and for
+  equal ordinals the class name that sorts first (Fact:
+  `ExtensionComponent.compareTo`, jenkins-core 2.541.1 bytecode). Any
+  provider beats a configured data source with its ID (section 17).
+- `IllegalArgumentException` becomes 400 with its message. Any other
+  exception leaves the action, and Jenkins answers it with its own error
+  page.
+- The endpoint does not cap, cache or filter the answer.
+
+So each provider does these itself:
+
+1. **Permissions on what it reads.** For a job,
+   `Jenkins.get().getItemByFullName(name, Job.class)` returns null when the
+   viewer cannot read it. Answer that with an `IllegalArgumentException`
+   that does not tell a hidden job from a missing one, as `jenkinsRuns`
+   does. A provider that needs more than Read checks it, as `gitRefs` checks
+   Item/Build with `job.checkPermission`. Data that belongs to no item needs
+   a permission of its own, or the provider says that Overall/Read is
+   enough.
+2. **Arguments.** `args` is whatever JSON the browser sent, within the
+   limits of section 5. Check every argument, and throw
+   `IllegalArgumentException` with a message the viewer can act on. The
+   message reaches the browser as written, so it never quotes a URL, a token
+   or data the viewer may not read.
+3. **No URL from the browser, no credential to it** (CONTRIBUTING » Project
+   rules). The browser names a job, a configured server or an object; the
+   provider contacts only what a job or an admin configured.
+4. **Answer size.** Bound every list (`jenkinsRuns` takes at most 100 runs,
+   `gitRefs` 1000 refs per list) and leave out what forms do not need.
+5. **Time.** A slow upstream holds a request thread, and `ui.watch` asks
+   again every 10 seconds by default. Bound each call to another system, as
+   `HttpJson` does with 15 seconds.
+6. **Caching.** Cache answers from other systems, with a size bound. Check
+   permissions before the cache lookup, so a cached answer never skips a
+   check, and key the cache on everything the answer depends on.
+
+### The reader contract
+
+Fact, read in `FormFrom` and `ScmFormReader`:
+
+- Only the first reader in the extension list runs: `FormFrom` calls
+  `readers.get(0)`. `ScmFormReader` has ordinal 0, so a reader with a
+  higher `ordinal` replaces it for every job. A reader that handles only
+  some jobs hands the others to the next reader in the list itself.
+- `FormFrom` checks the path before a reader sees it: relative,
+  segments of `[A-Za-z0-9._-]`, no `.` or `..`, at most 200 characters.
+- The read runs as SYSTEM, on Jenkins's remoting thread pool, never on the
+  request thread. The caller waits 20 seconds; a read that takes longer
+  goes on and fills the cache.
+- One read per job and folder is cached for 10 seconds, failures included,
+  at most 256 entries. The page, the submit check and `RefGuard` share it.
+- A read returns `Files`: the revision it read, for the log, and the text of
+  `form.mjs`, `form.html`, `form.css`, `schema.json` and `default.json`,
+  null for a file that does not exist. build-ui parses the JSON files with
+  their 256 KiB limit but does not measure the code files: the reader
+  enforces 512 KiB per code file, as `ScmFormReader` does.
+- An `IllegalArgumentException` whose message starts with `formFrom`
+  reaches the page and the 400 answer as written. Any other exception is
+  logged, and the viewer sees only `formFrom: could not read '<path>' from
+  the repository of <job> (<exception class>); the controller log has the
+  details` (Tested, `FormFromTest`): SCM code puts URLs with tokens into its
+  messages.
+- The reader decides which revision it trusts. `ScmFormReader` reads the
+  revision that a change request's Jenkinsfile comes from (section 14); a
+  reader for another store needs the same care.
