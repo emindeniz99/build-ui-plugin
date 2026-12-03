@@ -31,7 +31,7 @@ test('formFrom: a pushed form.html shows up on the next page load without a buil
   await expect(page.locator('.title')).toHaveText('Deploy');
   await expect(page.locator('.summary')).toHaveText('Dry run for dev');
   // The <style> of the single file reached the form.
-  await expect(page.locator('label.field').first()).toHaveCSS('display', 'grid');
+  await expect(page.locator('.segments')).toHaveCSS('display', 'grid');
 
   const form = path.join(repo, 'forms/deploy/form.html');
   writeFileSync(form, readFileSync(form, 'utf8').replace('<strong>Deploy</strong>', '<strong>Deploy, pushed</strong>'));
@@ -43,7 +43,7 @@ test('formFrom: a pushed form.html shows up on the next page load without a buil
   }, { timeout: 40_000, intervals: [2_000] }).toBe('Deploy, pushed');
   expect(await lastNumber(request, 'form-from'), 'no build may have run').toBe(1);
 
-  await page.locator('select[name="env"]').selectOption('staging');
+  await page.locator('input[name="env"][value="staging"]').check();
   await page.locator('input[name="dryRun"]').uncheck();
   await expect(page.locator('.summary')).toHaveText('Deploy to staging');
   const log = await submit(page, request, 'form-from');

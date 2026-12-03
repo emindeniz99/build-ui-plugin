@@ -1,24 +1,66 @@
 <style>
-  .field { display: grid; gap: 0.5rem; max-width: 32rem; margin-bottom: 1rem; }
+  .deploy { display: grid; gap: 1.25rem; max-width: 36rem;
+    --c-accent: var(--accent-color, #1f6feb); --c-text: var(--text-color, #1d2330); --c-card: var(--card-background, #fff);
+    --c-muted: color-mix(in oklch, var(--text-color-secondary, #667085) 70%, var(--c-text));
+    --c-line: var(--card-border-color, #e3e6ee); --c-ok: var(--success-color, #1a7f37); --c-warn: var(--warning-color, #bf8700);
+    --c-tint: color-mix(in oklch, var(--c-text) 5%, var(--c-card));
+    --r: var(--table-border-radius, .75rem); --t: var(--standard-transition, .25s ease); }
+  .title { margin: 0; font-size: 1.0625rem; }
+  .source { margin: -1rem 0 0; color: var(--c-muted); font-size: .8125rem; }
+  .source code { font-family: var(--font-family-mono, ui-monospace, monospace); }
+  .app { display: grid; gap: 1.25rem; }
+  .group { display: grid; gap: .5rem; margin: 0; padding: 0; border: 0; }
+  .group > legend { margin-bottom: .5rem; padding: 0; }
+  .segments { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .25rem; justify-self: start;
+    padding: .25rem; background: var(--c-tint); border-radius: calc(var(--r) + .25rem); }
+  .seg { position: relative; display: block; font-weight: inherit; }
+  .seg > input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .seg .face { display: block; padding: .5rem 1.5rem; border-radius: var(--r); text-align: center; font-size: .875rem;
+    transition: background-color var(--t), box-shadow var(--t); }
+  .seg input:checked + .face { background: var(--c-card); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / .12), 0 0 0 1px var(--c-line); }
+  .seg input:focus-visible + .face { box-shadow: 0 0 0 .2rem var(--c-accent); }
+  .switch { display: flex; align-items: center; gap: .875rem; justify-self: start; cursor: pointer; }
+  .switch input { appearance: none; position: relative; flex: none; width: 2.5rem; height: 1.5rem; margin: 0; border-radius: 1rem;
+    background: color-mix(in oklch, var(--c-text) 22%, transparent); cursor: pointer; transition: background-color var(--t); }
+  .switch input::before { content: ""; position: absolute; top: .1875rem; left: .1875rem; width: 1.125rem; height: 1.125rem; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .3); transition: transform var(--t); }
+  .switch input:checked { background: var(--c-accent); }
+  .switch input:checked::before { transform: translateX(1rem); }
+  .switch input:focus { box-shadow: none; }
+  .switch input:focus-visible { outline: none; box-shadow: 0 0 0 .25rem var(--focus-input-glow, #1f6feb26); }
+  .result { display: flex; align-items: center; gap: .625rem; margin: 0; padding: .75rem 1rem; border-radius: var(--r);
+    background: var(--c-tint); font-size: .875rem; }
+  .result.live { background: color-mix(in oklch, var(--c-ok) 12%, var(--c-card)); }
+  .result.live.prod { background: color-mix(in oklch, var(--c-warn) 14%, var(--c-card)); }
+  .dot { flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: var(--c-muted); }
+  .live .dot { background: var(--c-ok); } .live.prod .dot { background: var(--c-warn); }
+  @media (prefers-reduced-motion: reduce) { .deploy * { transition: none; } }
 </style>
-<p class="title"><strong>Deploy</strong></p>
-<div class="app"></div>
+<div class="deploy">
+  <p class="title"><strong>Deploy</strong></p>
+  <p class="source">Kept in <code>forms/deploy/</code> of this repository.</p>
+  <div class="app"></div>
+</div>
 <script type="module">
+const ENVS = ['dev', 'staging', 'prod']
+
 export default function mount({ root, ui, runtime: { html, render, useState } }) {
   function App() {
     const [v, setV] = useState(ui.value)
-    const set = (next) => { setV(next); ui.setValue(next) }
+    const set = (patch) => { const next = { ...v, ...patch }; setV(next); ui.setValue(next) }
+    const kind = v.dryRun ? 'result' : v.env === 'prod' ? 'result live prod' : 'result live'
     return html`
-      <label class="field">Environment
-        <select name="env" value=${v.env} onChange=${(e) => set({ ...v, env: e.currentTarget.value })}>
-          ${['dev', 'staging', 'prod'].map((env) => html`<option value=${env}>${env}</option>`)}
-        </select>
-      </label>
-      <label>
-        <input type="checkbox" name="dryRun" checked=${v.dryRun} onChange=${(e) => set({ ...v, dryRun: e.currentTarget.checked })} />
+      <fieldset class="group">
+        <legend>Environment</legend>
+        <div class="segments">${ENVS.map((env) => html`<label key=${env} class="seg" data-env=${env}>
+          <input type="radio" name="env" value=${env} checked=${v.env === env} onChange=${() => set({ env })} />
+          <span class="face">${env}</span></label>`)}</div>
+      </fieldset>
+      <label class="switch">
+        <input type="checkbox" role="switch" name="dryRun" checked=${v.dryRun} onChange=${(e) => set({ dryRun: e.currentTarget.checked })} />
         Dry run
       </label>
-      <p class="summary">${v.dryRun ? 'Dry run for' : 'Deploy to'} ${v.env}</p>`
+      <p class=${kind}><span class="dot" aria-hidden="true"></span><span class="summary">${v.dryRun ? 'Dry run for' : 'Deploy to'} ${v.env}</span></p>`
   }
   const app = root.querySelector('.app')
   render(html`<${App} />`, app)
