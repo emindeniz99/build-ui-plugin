@@ -329,11 +329,11 @@ period.
 
 ### Runtimes
 
-- `preact11-htm3`: Preact 11.0.1 and htm 3.1.1. `runtime` holds `html`, `h`,
+- `preact11-htm3`: Preact 11.2.0 and htm 3.1.1. `runtime` holds `html`, `h`,
   `render`, `Fragment`, `createContext`, `createRef`, `cloneElement`,
   `toChildArray` and the hooks `useState`, `useEffect`, `useLayoutEffect`,
   `useMemo`, `useCallback`, `useRef`, `useReducer`, `useContext`, `useId`.
-  6.8 KB gzipped.
+  6.7 KB gzipped.
 - `none`: `runtime` is `{}`; write plain DOM code.
 - `schema-form`: needs no module. It draws the form from `schema`: `enum` as a
   select, `boolean` as a checkbox, numbers as number inputs, strings as text
@@ -342,7 +342,7 @@ period.
   `"x-show-if": { "deploy": true }` appears only while its sibling matches, and
   its value is dropped while hidden, from the initial value too. A boolean
   nobody touched is `false`, as its unchecked box shows.
-- `alpine3-csp`: Alpine 3.17.4, CSP build. `runtime` holds `Alpine` and
+- `alpine3-csp`: Alpine 3.17.5, CSP build. `runtime` holds `Alpine` and
   `start(root)`, which starts Alpine inside the form and returns the cleanup.
   23.3 KB gzipped. Expressions in `html` are property paths and simple calls,
   without eval; the logic lives in components the module registers with
@@ -379,8 +379,8 @@ the page, so give each form its own names, for example after the parameter.
 
 ### Runtimes that need eval (off by default)
 
-`alpine3` (Alpine 3.17.4, 19.4 KB gzipped, same `runtime` as `alpine3-csp`)
-and `vue3` (Vue 3.5.44 with its template compiler, 65.6 KB gzipped, `runtime`
+`alpine3` (Alpine 3.17.5, 19.5 KB gzipped, same `runtime` as `alpine3-csp`)
+and `vue3` (Vue 3.5.46 with its template compiler, 66.7 KB gzipped, `runtime`
 holds Vue's whole API) turn templates into code with eval. Jenkins's Content
 Security Policy forbids eval. Jenkins sends that policy in report-only mode
 unless an admin enforces it, so these runtimes work today and stop working the

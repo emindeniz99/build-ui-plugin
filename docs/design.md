@@ -430,9 +430,9 @@ Three runtimes, bundled from `js/runtimes/<id>.mjs` like the others:
 
 | ID | Library | `runtime` holds | Needs eval |
 |---|---|---|---|
-| `alpine3-csp` | `@alpinejs/csp` 3.17.4 | `Alpine`, `start(root)` | no |
-| `alpine3` | `alpinejs` 3.17.4 | `Alpine`, `start(root)` | yes |
-| `vue3` | Vue 3.5.44, `vue.esm-browser.prod.js` (template compiler included) | Vue's whole API | yes |
+| `alpine3-csp` | `@alpinejs/csp` 3.17.5 | `Alpine`, `start(root)` | no |
+| `alpine3` | `alpinejs` 3.17.5 | `Alpine`, `start(root)` | yes |
+| `vue3` | Vue 3.5.46, `vue.esm-browser.prod.js` (template compiler included) | Vue's whole API | yes |
 
 `contract.json` lists the eval runtimes under `evalRuntimes`. `Runtimes`
 reads it on the controller and `check.mjs` reads it in the checker, which
