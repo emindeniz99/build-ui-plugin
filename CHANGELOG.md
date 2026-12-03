@@ -12,9 +12,9 @@ history.
   module with HTML and CSS. The value is one JSON string in `params.NAME`,
   validated on the controller against a JSON Schema subset on every path: the
   form, `buildWithParameters`, the Pipeline `build` step and the build queue.
-- Runtimes: `preact11-htm3` (Preact 11.0.1, htm 3.1.1), `none` (plain DOM),
+- Runtimes: `preact11-htm3` (Preact 11.2.0, htm 3.1.1), `none` (plain DOM),
   `schema-form` (a form drawn from the schema alone, with `x-show-if`) and
-  `alpine3-csp` (Alpine 3.17.4, CSP build). Alpine starts only inside the
+  `alpine3-csp` (Alpine 3.17.5, CSP build). Alpine starts only inside the
   form; `Alpine.start()` throws.
 - Works in Pipeline and freestyle jobs, in `input` steps
   (`input parameters: [uiParameter(...)]`), and as panels on the build page
@@ -58,6 +58,18 @@ history.
 - `argoCdApp`: health, sync state, revision and images of an ArgoCD
   application, from servers an admin configures under Manage Jenkins » System
   » Build UI or with Configuration as Code (`unclassified.buildUi`).
+- HTTP data sources an admin configures under the same settings or in
+  JCasC: a URL template whose `{placeholders}` the form fills, `GET` or a
+  JSON `POST` body (for GraphQL), a *Secret text*, *Username with password*
+  or *Certificate* credential, argument patterns, and a projection that
+  keeps only the listed fields. Kubernetes, Prometheus or an internal API
+  connect without a plugin release.
+- `ui.query('dataSources')` lists what a form can query, so a form shows
+  live data where it is configured and stays quiet elsewhere.
+- `ui.watch(id, args, onAnswer)` polls a provider (every 10 s by default, 5 s
+  at least), waits while the page is hidden, backs off after failures and
+  stops with the form. The deploy console example shows each service's live
+  ArgoCD health with it.
 - No provider accepts a URL from the browser, and credentials stay on the
   controller.
 - Other plugins can add providers and a `formFrom` reader, and serve
@@ -87,7 +99,7 @@ history.
 
 #### Runtimes that need eval (optional)
 
-- `alpine3` (Alpine 3.17.4) and `vue3` (Vue 3.5.44 with its template
+- `alpine3` (Alpine 3.17.5) and `vue3` (Vue 3.5.46 with its template
   compiler), off by default. An admin allows them with *Allow runtimes that
   need eval* or `unclassified.buildUi.allowEvalRuntimes`. They work only
   while Jenkins sends CSP in report-only mode.
