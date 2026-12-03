@@ -59,9 +59,6 @@ run only in CI. Open items: `docs/design.md` section 10.
 
 ## Learnings
 
-- 2026-10-23: Stapler binds only keys a form sends; a GlobalConfiguration with a repeatable list must reset it in configure()
-- 2026-10-23: HttpRequest.timeout ends when headers arrive (JDK 17/21); bound the body with sendAsync().get(timeout)
-- 2026-10-23: sandboxed frame: Jenkins CSP applies to the frame document; page `default-src 'self'` stops the frame navigating to another host; Playwright reports CSP-blocked images as failed with "csp"
 - 2026-10-23: a `display: block` host lets child margins collapse out, so a ResizeObserver height is short; use `display: flow-root`
 - 2026-10-23: axe runs page-level rules (landmark-one-main, page-has-heading-one, region) on an iframe's document; prove axe reaches the frame with a deliberate violation
 - 2026-10-23: Stapler answers 500 for a decoded `..` path segment before plugin code runs
@@ -91,10 +88,12 @@ run only in CI. Open items: `docs/design.md` section 10.
 - 2026-10-27: on ubuntu-latest (26.04) `playwright install --with-deps` for three engines apt-installs ~185 packages: 3m20s normally, but the Azure apt mirror can crawl at a few kB/s (run 40563677204 attempt 1 hit the 10-minute step timeout); re-run the failed job
 - 2026-12-03: the sandbox frame set the theme's 14px `font-size` on its root, so `rem` was 14px and Jenkins's .625rem radius came out 8.75px; font-size goes on body now
 - 2026-12-03: the full Chrome behind `CHROMIUM_EXECUTABLE_PATH` requests /favicon.ico, and the preview's 404 failed both preview tests on main; the preview answers 204
+- 2026-12-03: a grid item's `display: inline-grid` computes to `grid` (grid items are blockified); a test that pins it asserts `grid`
+- 2026-12-03: jenkins-look's `:focus` glow also hits checkboxes, so a custom switch keeps a halo after a mouse click unless it resets `box-shadow` on `:focus` and draws its ring on `:focus-visible`
 
 ## Done
 
+- 2026-12-03: reference, release, parallel-envs and formFrom redesigned in the showcase's language (owner); reference stays plain because the ease test caps it at 60 lines (56 now); 48 Node, 3 preview and 49 Chromium e2e tests pass locally
 - 2026-12-03: `examples/deploy-console.Jenkinsfile` showcase (owner asked for a top-designer demo inside Jenkins); dark screenshots used dark-theme 652 copied into work/plugins, the newest that runs on 2.541; 49 Chromium e2e tests pass locally
 - 2026-12-03: forms look like Jenkins (`jenkins-look.css`, `.field` grids in the examples); locally 48 Node, 3 preview and 46 Chromium e2e tests pass
 - 2026-10-27: Dependabot PR #1 landed by hand: Playwright 1.64.1, esbuild 0.28.2 (bundles unchanged byte for byte), browser job back on ubuntu-latest, 10-minute timeout on `playwright install`; branch run 40560018819 green (135 browser tests on 2.580.1, 45 on 2.541.1)
-- 2026-10-27: first three-engine CI run fixed: sandboxed forms in WebKit (srcdoc), report-only tests per engine, probes per engine in CI, traces on failure; branch run 40551802902 green (135 browser tests on 2.580.1, 45 on 2.541.1)
