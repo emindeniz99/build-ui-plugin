@@ -8,7 +8,7 @@ pipeline {
           "services": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["api", "worker", "web"] } },
           "deploy": { "type": "boolean" }, "env": { "enum": ["dev", "staging", "prod"] } } }''',
       defaultJson: '{ "branch": "main", "services": ["api"], "deploy": false }',
-      css: 'fieldset { border: 1px solid var(--input-border, #ccc); border-radius: 6px; margin: 0 0 8px; }',
+      css: '.field { display: grid; gap: .5rem; max-width: 32rem; margin-top: .75rem } .choice { margin-right: 1.25rem }',
       module: '''
 export default function mount({ root, ui, runtime: { html, render, useState, useEffect } }) {
   const Section = ({ title, children }) => html`<fieldset><legend>${title}</legend>${children}</fieldset>`
@@ -26,15 +26,15 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
     const toggle = (s) => set({ services: c.services.includes(s) ? c.services.filter((x) => x !== s) : [...c.services, s] })
     return html`
       <${Section} title="Source">
-        <label>Branch <input name="branch" value=${c.branch} onInput=${(e) => set({ branch: e.currentTarget.value })} /></label>
+        <label class="field">Branch <input name="branch" value=${c.branch} onInput=${(e) => set({ branch: e.currentTarget.value })} /></label>
       <//>
       <${Section} title="Services">
-        ${['api', 'worker', 'web'].map((s) => html`<label><input type="checkbox" name=${s}
+        ${['api', 'worker', 'web'].map((s) => html`<label class="choice"><input type="checkbox" name=${s}
           checked=${c.services.includes(s)} onChange=${() => toggle(s)} /> ${s}</label>`)}
       <//>
       <${Section} title="Deploy">
         <label><input type="checkbox" name="deploy" checked=${c.deploy} onChange=${(e) => set({ deploy: e.currentTarget.checked })} /> Deploy</label>
-        ${c.deploy && html`<label>Environment <select name="env" value=${c.env} onChange=${(e) => set({ env: e.currentTarget.value })}>
+        ${c.deploy && html`<label class="field">Environment <select name="env" value=${c.env} onChange=${(e) => set({ env: e.currentTarget.value })}>
           ${['dev', 'staging', 'prod'].map((e) => html`<option>${e}</option>`)}</select></label>`}
       <//>
       <${Section} title="Recent builds">

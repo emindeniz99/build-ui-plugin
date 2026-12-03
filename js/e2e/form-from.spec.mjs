@@ -31,7 +31,7 @@ test('formFrom: a pushed form.html shows up on the next page load without a buil
   await expect(page.locator('.title')).toHaveText('Deploy');
   await expect(page.locator('.summary')).toHaveText('Dry run for dev');
   // The <style> of the single file reached the form.
-  await expect(page.locator('label.row').first()).toHaveCSS('display', 'flex');
+  await expect(page.locator('label.field').first()).toHaveCSS('display', 'grid');
 
   const form = path.join(repo, 'forms/deploy/form.html');
   writeFileSync(form, readFileSync(form, 'utf8').replace('<strong>Deploy</strong>', '<strong>Deploy, pushed</strong>'));

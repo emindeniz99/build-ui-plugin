@@ -13,6 +13,7 @@ pipeline {
           "bump": { "enum": ["patch", "minor", "major"] },
           "override": { "type": "string", "pattern": "^[0-9A-Za-z.+-]{1,40}$" } } }''',
       defaultJson: '{ "branch": "main", "baseTag": "v1.0.0", "bump": "patch" }',
+      css: '.field { display: grid; gap: .5rem; max-width: 32rem; margin-bottom: 1rem } .choice { margin-right: 1.25rem }',
       module: '''
 const next = (tag, bump) => {
   const m = /^v?(\\d+)\\.(\\d+)\\.(\\d+)$/.exec(tag)
@@ -40,13 +41,13 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
     const preview = c.override || next(c.baseTag, c.bump)
     return html`
       ${error && html`<p role="alert">${error}</p>`}
-      <label>Branch <select name="branch" value=${c.branch} onChange=${(e) => set({ branch: e.currentTarget.value })}>
+      <label class="field">Branch <select name="branch" value=${c.branch} onChange=${(e) => set({ branch: e.currentTarget.value })}>
         ${refs.branches.map((b) => html`<option>${b.name}</option>`)}</select></label>
-      <label>Count from <select name="baseTag" value=${c.baseTag} onChange=${(e) => set({ baseTag: e.currentTarget.value })}>
+      <label class="field">Count from <select name="baseTag" value=${c.baseTag} onChange=${(e) => set({ baseTag: e.currentTarget.value })}>
         ${refs.tags.map((t) => html`<option>${t.name}</option>`)}</select></label>
-      <fieldset><legend>Bump</legend>${['patch', 'minor', 'major'].map((b) => html`<label>
+      <fieldset><legend>Bump</legend>${['patch', 'minor', 'major'].map((b) => html`<label class="choice">
         <input type="radio" name="bump" value=${b} checked=${c.bump === b} onChange=${() => set({ bump: b })} /> ${b}</label>`)}</fieldset>
-      <label>Special version <input name="override" placeholder="for example 1.0.nightly-rc" value=${c.override || ''}
+      <label class="field">Special version <input name="override" placeholder="for example 1.0.nightly-rc" value=${c.override || ''}
         onInput=${(e) => set({ override: e.currentTarget.value.trim() })} /></label>
       <p class="preview">Builds <strong>${c.branch}</strong> and tags it <strong name="next-tag">${preview || '(base tag is not vX.Y.Z)'}</strong></p>`
   }

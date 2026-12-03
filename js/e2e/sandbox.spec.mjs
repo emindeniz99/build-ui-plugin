@@ -48,8 +48,11 @@ test('a sandboxed form runs in an opaque-origin frame under Jenkins CSP and its 
   const f = frameOf(page);
   // jenkinsRuns answered through the host, with the viewer's session.
   await expect(f.locator('.runs li').first()).toHaveText('#1 SUCCESS');
-  // The form's CSS reached the frame's shadow root.
-  expect(await f.locator('fieldset').first().evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe('6px');
+  // The form's CSS reached the frame's shadow root, and so did jenkins-look.css with the page's theme.
+  await expect(f.locator('label.field').first()).toHaveCSS('display', 'grid');
+  // 10px is .625rem on the page's 16px root; the text keeps the page's 14px.
+  await expect(f.locator('input[name="branch"]')).toHaveCSS('border-top-left-radius', '10px');
+  await expect(f.locator('label.field').first()).toHaveCSS('font-size', '14px');
   await f.locator('input[name="branch"]').fill('release/1.2');
   await f.locator('input[name="worker"]').check();
   await f.locator('input[name="deploy"]').check();

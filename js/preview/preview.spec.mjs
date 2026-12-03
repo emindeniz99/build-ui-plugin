@@ -86,7 +86,9 @@ test('formFrom folder: form.html renders split under CSP, and an edit reloads th
   try {
     await expect(page.locator('.title')).toHaveText('Deploy');
     // The <style> of the single file reached the form's shadow root.
-    await expect(page.locator('label.row').first()).toHaveCSS('display', 'flex');
+    await expect(page.locator('label.field').first()).toHaveCSS('display', 'grid');
+    // jenkins-look.css reached it too: Jenkins's 2px field border, not the browser's default.
+    await expect(page.locator('select[name="env"]')).toHaveCSS('border-top-width', '2px');
     await page.locator('select[name="env"]').selectOption('staging');
     await page.locator('input[name="dryRun"]').uncheck();
     await expect(page.locator('.summary')).toHaveText('Deploy to staging');

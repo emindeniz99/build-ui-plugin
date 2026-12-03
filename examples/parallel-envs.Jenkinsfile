@@ -14,11 +14,14 @@ pipeline {
           "autoDeploy": { "type": "boolean" } } }''',
       defaultJson: '{ "branch": "main", "envs": ["env-1"], "services": ["api"], "autoDeploy": true }',
       css: '''
-        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .5rem; }
-        .card { border: 1px solid var(--input-border, #ccc); border-radius: .4rem; padding: .5rem; }
-        .card.on { border-color: var(--accent-color, #0b6aa2); box-shadow: 0 0 0 1px var(--accent-color, #0b6aa2); }
-        .last { color: color-mix(in oklch, var(--text-color-secondary) 60%, var(--text-color)); font-size: .85em; }
-        .row { display: flex; gap: .75rem; align-items: center; margin: .5rem 0; flex-wrap: wrap; }''',
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .75rem; margin: 1rem 0; }
+        .card { border: var(--jenkins-border-width, 2px) solid var(--input-border, #ccc); border-radius: var(--form-input-border-radius, .625rem);
+          padding: .625rem .75rem; cursor: pointer; transition: border-color var(--standard-transition, .25s ease); }
+        .card:hover { border-color: var(--input-border-hover, #999); }
+        .card.on { border-color: var(--focus-input-border, #0b6aa2); box-shadow: var(--form-input-glow--focus, 0 0 0 1px #0b6aa2); }
+        .last { color: color-mix(in oklch, var(--text-color-secondary) 60%, var(--text-color)); font-size: .85em; margin-top: .25rem; }
+        .row { display: flex; gap: .75rem 1.25rem; align-items: end; margin: .75rem 0; flex-wrap: wrap; }
+        .field { display: grid; gap: .5rem; }''',
       module: '''
 const ENVS = ['env-1', 'env-2', 'env-3', 'env-4', 'env-5', 'env-6', 'stress-test', 'nightly']
 const SERVICES = ['api', 'worker', 'web']
@@ -44,8 +47,8 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
 
     return html`
       <div class="row">
-        <label>Branch <input name="branch" value=${c.branch} onInput=${(e) => set({ branch: e.currentTarget.value })} /></label>
-        <label>Filter <input name="search" type="search" value=${search} onInput=${(e) => setSearch(e.currentTarget.value)} /></label>
+        <label class="field">Branch <input name="branch" value=${c.branch} onInput=${(e) => set({ branch: e.currentTarget.value })} /></label>
+        <label class="field">Filter <input name="search" type="search" value=${search} onInput=${(e) => setSearch(e.currentTarget.value)} /></label>
         <button type="button" name="select-all" onClick=${() => set({ envs: [...new Set([...c.envs, ...shown])] })}>Select shown</button>
         <button type="button" name="select-none" onClick=${() => set({ envs: c.envs.filter((e) => !shown.includes(e)) })}>Clear shown</button>
       </div>
@@ -60,8 +63,8 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
       })}</div>
       <div class="row">Services ${SERVICES.map((s) => html`<label><input type="checkbox" name=${'svc-' + s}
         checked=${c.services.includes(s)} onChange=${() => set({ services: toggle(c.services, s) })} /> ${s}</label>`)}</div>
-      <label class="row"><input type="checkbox" name="autoDeploy" checked=${c.autoDeploy}
-        onChange=${(e) => set({ autoDeploy: e.currentTarget.checked })} /> Deploy after the build</label>
+      <p><label><input type="checkbox" name="autoDeploy" checked=${c.autoDeploy}
+        onChange=${(e) => set({ autoDeploy: e.currentTarget.checked })} /> Deploy after the build</label></p>
       <p class="summary">${c.services.length} service(s) from ${c.branch} to ${c.envs.length} environment(s)</p>`
   }
 
