@@ -1070,7 +1070,8 @@ quickly and shows them live, for example a cluster's state on a deploy form.
 ## 19. Extending build-ui from another plugin (Policy)
 
 Another plugin can add data providers that forms query, and a reader that
-loads `formFrom` folders. Until 2026-12-03 the README said only that other
+loads `formFrom` folders. It can also serve a library that forms on the page
+import (below). Until 2026-12-03 the README said only that other
 plugins can extend `DataProvider`. Nothing said which classes are API, what
 stays stable, or what a provider must check itself. This section is the
 contract; [`extending.md`](./extending.md) is the guide for plugin authors.
@@ -1082,7 +1083,7 @@ contract; [`extending.md`](./extending.md) is the guide for plugin authors.
 | `DataProvider`: `getId()`, `query(JsonNode args)` | Extends it and registers it with `@Extension` | Both methods keep their signatures. `/build-ui/query/<id>?args=<json>` keeps its rules: Overall/Read, 400 with `{"error": "<message>"}` for an `IllegalArgumentException`, 404 for an unknown ID, the answer written as JSON with `Cache-Control: no-store` |
 | `FormFrom.Reader`: `read(Job, String)` | Implements it for a store that `ScmFormReader` cannot read | The method keeps its signature, and the caller keeps the rules below |
 | `FormFrom.Files` | Builds one per read | Frozen. A new component changes the record's constructor and breaks every reader, so components change only in a major version |
-| `Providers` in `js/types/build-ui.d.ts` | Adds its providers' arguments and answers with `declare module` | The shipped providers' entries change as section 11 allows for their answers |
+| `Providers` in `js/types/build-ui.d.ts` | Adds its providers' arguments and answers with `declare module` in a `.d.ts` next to `build-ui.d.ts`; a form pulls that file in with `/// <reference path>` (Tested, `js/test/typecheck.test.mjs`) | The shipped providers' entries change as section 11 allows for their answers |
 
 The answers of the shipped providers follow section 11: fields are added,
 never renamed or removed. A provider from another plugin belongs to that
@@ -1105,19 +1106,28 @@ checker fails another plugin's build when it uses them.
 
 ### What the endpoint does, and what a provider does itself
 
-Fact, read in `BuildUiAction` and `DataProvider.find`:
+Read in `BuildUiAction` and `DataProvider.find`. `ExtendingTest`
+(JenkinsRule, 2.541.1) registers the guide's example provider and two more
+with `@TestExtension` and calls them over HTTP:
 
 - Jenkins checks Overall/Read for every request to `/build-ui/`. That is the
-  only check before `query` runs.
-- `query` runs on the request thread, as the viewer.
+  only check before `query` runs (Tested: 403, and `query` never runs).
+- `query` runs on the request thread, as the viewer (Tested:
+  `Jenkins.getAuthentication2()` names the user who asked).
 - Provider IDs share one namespace. Of two providers with one ID, the one
   first in Jenkins's extension list answers: the higher `ordinal`, and for
   equal ordinals the class name that sorts first (Fact:
   `ExtensionComponent.compareTo`, jenkins-core 2.541.1 bytecode). Any
-  provider beats a configured data source with its ID (section 17).
-- `IllegalArgumentException` becomes 400 with its message. Any other
-  exception leaves the action, and Jenkins answers it with its own error
-  page.
+  provider beats a configured data source with its ID (section 17), and
+  `dataSources` lists another plugin's ID (Tested).
+- `IllegalArgumentException` becomes 400 with its message (Tested). An
+  `AccessDeniedException` becomes 403: from `checkPermission`, and from
+  `getItemByFullName` for a job the viewer may discover but not read
+  (Tested). Any other exception becomes 500 with Jenkins's error page
+  (Tested). That page carries the exception's message only while
+  `jenkins.model.Jenkins.SHOW_STACK_TRACE` is on, which JenkinsRule turns on
+  (Tested; Fact: `Jenkins.shouldShowStackTrace()` reads the property on
+  each request, off by default).
 - The endpoint does not cap, cache or filter the answer.
 
 So each provider does these itself:
@@ -1149,17 +1159,20 @@ So each provider does these itself:
 
 ### The reader contract
 
-Fact, read in `FormFrom` and `ScmFormReader`:
+Read in `FormFrom` and `ScmFormReader`:
 
 - Only the first reader in the extension list runs: `FormFrom` calls
   `readers.get(0)`. `ScmFormReader` has ordinal 0, so a reader with a
   higher `ordinal` replaces it for every job. A reader that handles only
-  some jobs hands the others to the next reader in the list itself.
+  some jobs hands the others to the next reader in the list itself (Tested,
+  `ExtendingTest`: a `@TestExtension` reader, ordinal 0, sorts before
+  `ScmFormReader` by class name, serves its own job and hands a freestyle
+  job to `ScmFormReader`, whose reason reaches the page).
 - `FormFrom` checks the path before a reader sees it: relative,
   segments of `[A-Za-z0-9._-]`, no `.` or `..`, at most 200 characters.
-- The read runs as SYSTEM, on Jenkins's remoting thread pool, never on the
-  request thread. The caller waits 20 seconds; a read that takes longer
-  goes on and fills the cache.
+- The read runs as SYSTEM (Tested, `ExtendingTest`), on Jenkins's remoting
+  thread pool, never on the request thread. The caller waits 20 seconds; a
+  read that takes longer goes on and fills the cache.
 - One read per job and folder is cached for 10 seconds, failures included,
   at most 256 entries. The page, the submit check and `RefGuard` share it.
 - A read returns `Files`: the revision it read, for the log, and the text of
@@ -1176,3 +1189,65 @@ Fact, read in `FormFrom` and `ScmFormReader`:
 - The reader decides which revision it trusts. `ScmFormReader` reads the
   revision that a change request's Jenkinsfile comes from (section 14); a
   reader for another store needs the same care.
+
+### A library from another plugin (Measured)
+
+The question: can a form module import an ES module that another plugin
+serves from its `src/main/webapp`, which Jenkins serves at
+`<jenkins>/plugin/<shortName>/`, under enforced CSP?
+
+Mechanism, read in `host.js` and `sandbox/boot.js`: on the page, `host.js`
+imports the form module from `<jenkins>/build-ui/<sha256>.mjs`, so a path
+relative to `import.meta.url` such as `../plugin/<shortName>/lib.js`
+reaches the plugin's folder under any context path. In the sandboxed frame,
+`boot.js` imports it from `<jenkins>/build-ui-sandbox/module/<token>.mjs`.
+
+Measured on 2026-12-03, Chromium 158.0.8127.36 (`/opt/pw-browsers/chromium`,
+Playwright 1.65.1), `hpi:run` on Jenkins 2.541.1 with its CSP enforced. The
+"other plugin's file" was `plugin/build-ui/runtimes/preact11-htm3.js`, the
+same path shape and server code, so no public file was added:
+
+- Jenkins served the file as `text/javascript`, without
+  `Access-Control-Allow-Origin`. Jetty in winstone maps both `.js` and
+  `.mjs` to `text/javascript` (Fact: `mime.properties` in the 2.541.1 war's
+  `winstone.jar`).
+- On the page, `import()` of the URL built from `import.meta.url` loaded,
+  and so did a static `import` of the relative path. The request went to the
+  page's origin with the viewer's cookie; the browser reported no CSP
+  violation. `import()` of a plugin that is not installed failed with a
+  `TypeError` that the module caught.
+- In the frame, the import failed with "Access to script at
+  'http://127.0.0.1:8081/jenkins/plugin/build-ui/runtimes/preact11-htm3.js'
+  from origin 'null' has been blocked by CORS policy: No
+  'Access-Control-Allow-Origin' header is present on the requested
+  resource." No CSP violation. The same bundle from
+  `build-ui-sandbox/runtimes/`, which sends `Access-Control-Allow-Origin:
+  *`, loaded in the same frame, so the missing header is the cause, as
+  section 13 measured for module scripts in every engine. A static import in
+  the frame failed the whole form, and its error named the form's module,
+  not the library.
+- `js/e2e/plugin-library.spec.mjs` pins both results (2 tests, Chromium
+  locally; Firefox and WebKit run them only in CI, which has not run them
+  yet). Changing the page test's path to `../../plugin/` made it fail.
+
+Decision: the guide documents `import()` of a URL built from
+`import.meta.url` as the way a plugin supplies a library to forms on the
+page, wrapped in `try` so a form can say which plugin it needs. Sandboxed
+forms get libraries only through `runtime`.
+
+Limits:
+
+- `pnpm check` reports an `import` statement or `import()` of a string
+  literal as an error (section 2); a URL built at run time passes it
+  (Measured with check.mjs on 2026-12-03). The guide's way works around the
+  checker's dependency policy. Open: whether the checker should accept
+  relative imports under `../plugin/`, which need no import map.
+- Approval (section 3) covers the form's text, not the library. The library
+  belongs to a plugin an admin installed.
+- The form gets the version of the library that the installed plugin ships;
+  the URL carries none.
+- The local preview serves no other plugin's files (Fact:
+  `js/preview/server.mjs`).
+- With security on, whether Jenkins asks for Overall/Read on
+  `/plugin/<shortName>/` was not checked: `hpi:run` runs without security.
+  The page's request carries the viewer's session either way.
