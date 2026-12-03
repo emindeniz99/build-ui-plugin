@@ -90,11 +90,15 @@ export interface ArgoCdApp {
   images: string[];
 }
 
-/** The providers the plugin ships; other plugins add their own ids. */
+/** What this Jenkins offers: every id `ui.query` answers, and the configured ArgoCD servers. */
+export interface DataSources { providers: string[]; argoCdServers: string[] }
+
+/** The providers the plugin ships; other plugins and configured sources add their own ids. */
 export interface Providers {
   jenkinsRuns: { args: JenkinsRunsArgs; answer: JenkinsRun[] };
   gitRefs: { args: GitRefsArgs; answer: GitRefs };
   argoCdApp: { args: ArgoCdAppArgs; answer: ArgoCdApp };
+  dataSources: { args: Record<string, never>; answer: DataSources };
 }
 
 export interface QueryOptions { signal?: AbortSignal }
@@ -108,7 +112,9 @@ export interface Ui<V = any> {
   /** Replaces the value the form submits. */
   setValue(next: V): void;
   /** Calls a data provider on the controller as the current user; rejects with the provider's error message. */
-  query<P extends keyof Providers>(provider: P, args: Providers[P]['args'], options?: QueryOptions): Promise<Providers[P]['answer']>;
+  query<P extends keyof Providers>(provider: P, ...rest: {} extends Providers[P]['args']
+    ? [args?: Providers[P]['args'], options?: QueryOptions]
+    : [args: Providers[P]['args'], options?: QueryOptions]): Promise<Providers[P]['answer']>;
   /** Any other provider id; a shipped id never falls through to this, so its arguments stay checked. */
   query<T = any, P extends string = string>(provider: P & (P extends keyof Providers ? never : unknown),
     args?: { [key: string]: Json | undefined }, options?: QueryOptions): Promise<T>;

@@ -11,6 +11,8 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
     useEffect(() => {
       ui.query('gitRefs', { job: ui.job, tags: 'v*', sort: 'version-desc' }, { signal })
         .then((refs) => setTags(refs.tags.map((t) => t.name)), () => {})
+      // Discovery takes no arguments.
+      ui.query('dataSources').then(({ argoCdServers }) => argoCdServers.includes('default'), () => {})
     }, [])
     const set = (/** @type {Partial<Config>} */ patch) => {
       const next = { ...config, ...patch }
