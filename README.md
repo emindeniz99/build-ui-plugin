@@ -39,7 +39,7 @@ form is [`examples/reference.Jenkinsfile`](./examples/reference.Jenkinsfile)
 (56 lines). Design, measurements and open questions:
 [`docs/design.md`](./docs/design.md).
 
-Browser support: the 45 browser tests pass in CI in Chromium on 2.541.1 and
+Browser support: the 54 browser tests pass in CI in Chromium on 2.541.1 and
 in Chromium, Firefox and WebKit on 2.580.1. CI uses Playwright 1.64.1's
 builds (Chromium 156, Firefox 157, WebKit 27.2); they passed with 1.56.1's
 builds (Chromium 141, Firefox 142, WebKit 26.0) too. Nobody has tested Safari itself or
