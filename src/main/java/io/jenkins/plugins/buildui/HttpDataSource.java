@@ -2,8 +2,16 @@ package io.jenkins.plugins.buildui;
 
 import com.cloudbees.plugins.credentials.CredentialsMatchers;
 import com.cloudbees.plugins.credentials.CredentialsProvider;
+import com.cloudbees.plugins.credentials.common.StandardCertificateCredentials;
+import com.cloudbees.plugins.credentials.common.StandardCredentials;
 import com.cloudbees.plugins.credentials.common.StandardListBoxModel;
+import com.cloudbees.plugins.credentials.common.StandardUsernamePasswordCredentials;
+import com.fasterxml.jackson.core.JsonLocation;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.NullNode;
@@ -20,15 +28,24 @@ import hudson.util.ListBoxModel;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
 import jenkins.model.Jenkins;
 import org.jenkinsci.plugins.plaincredentials.StringCredentials;
 import org.kohsuke.stapler.DataBoundConstructor;
@@ -38,10 +55,11 @@ import org.kohsuke.stapler.verb.POST;
 
 /**
  * An HTTP JSON source an admin configured; forms read it with
- * {@code ui.query('<id>', args)}. The browser fills only the URL template's
- * {@code {placeholders}}: scheme, host and port are literal, each value must
- * match its pattern and is percent-encoded, and the credential stays on the
- * controller. See design section 17.
+ * {@code ui.query('<id>', args)}. The browser fills only the
+ * {@code {placeholders}} of the URL template and, for POST, of the JSON body
+ * template: scheme, host and port are literal, each value must match its
+ * pattern and is percent-encoded in the URL or JSON-escaped inside a body
+ * string, and the credential stays on the controller. See design section 17.
  */
 public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
 
@@ -52,9 +70,19 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
     private static final Pattern HEADER = Pattern.compile("[A-Za-z0-9-]{1,64}");
     private static final Pattern NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,63}");
     private static final AnswerCache CACHE = new AnswerCache();
+    private static final ObjectMapper BODY = JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
+
+    /** Sources are reads; POST is there for query APIs such as GraphQL. */
+    public enum Method {
+        GET,
+        POST
+    }
 
     private final String id;
     private final String url;
+    /** Null in settings saved before POST existed, which read as GET. */
+    private Method method;
+    private String body;
     private String credentialsId;
     private String header;
     private String patterns;
@@ -77,6 +105,26 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
         return url;
     }
 
+    public Method getMethod() {
+        return method == null ? Method.GET : method;
+    }
+
+    @DataBoundSetter
+    public void setMethod(Method method) {
+        this.method = method;
+    }
+
+    /** The JSON a POST sends, for example {@code {"variables": {"service": "{service}"}}}. */
+    public String getBody() {
+        return body;
+    }
+
+    @DataBoundSetter
+    public void setBody(String body) {
+        this.body = Util.fixEmptyAndTrim(body);
+    }
+
+    /** A Secret text, Username with password or Certificate credential. */
     public String getCredentialsId() {
         return credentialsId;
     }
@@ -151,18 +199,19 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
 
     JsonNode query(JsonNode args) {
         String who = "data source '" + id + "'";
-        URI uri = fill(args, who);
+        Filled filled = fill(args, who);
         Map<String, String> wanted = fieldLines(fields, who);
         if (items != null && !items.startsWith("/")) {
             throw new IllegalArgumentException(who + " has a list pointer that does not start with /");
         }
         // Everything that changes the answer is in the key, so an edit in the settings never serves old answers.
-        String key = id + "\n" + uri + "\n" + credentialsId + "\n" + header + "\n" + items + "\n" + fields;
+        String key = id + "\n" + getMethod() + "\n" + filled.uri() + "\n" + filled.body() + "\n" + credentialsId + "\n" + header + "\n" + items + "\n" + fields;
         JsonNode cached = CACHE.get(key, cacheSeconds * 1000L);
         if (cached != null) {
             return cached;
         }
-        HttpJson.Answer answer = HttpJson.get(uri, credentialHeader(who), who);
+        Auth auth = auth(who);
+        HttpJson.Answer answer = HttpJson.send(getMethod().name(), filled.uri(), filled.body(), auth.headers(), auth.tls(), who);
         if (answer.status() == 401 || answer.status() == 403) {
             throw new IllegalArgumentException(who + " refused the credential (HTTP " + answer.status() + ")");
         }
@@ -176,64 +225,231 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
         return result;
     }
 
-    /** The template with each placeholder replaced by its checked, percent-encoded value. */
-    URI fill(JsonNode args, String who) {
+    /** The URL, and the body a POST sends (null for GET). */
+    record Filled(URI uri, String body) {}
+
+    /** The templates with each placeholder replaced by its checked value, percent-encoded in the URL and JSON-escaped in the body. */
+    Filled fill(JsonNode args, String who) {
         String problem = templateProblem(url);
         if (problem != null) {
             throw new IllegalArgumentException(who + " has an invalid URL template: " + problem);
         }
-        Map<String, Pattern> allowed = patternLines(patterns, url, who);
+        String template = Util.fixEmptyAndTrim(body);
+        problem = bodyProblem(getMethod(), template);
+        if (problem != null) {
+            throw new IllegalArgumentException(who + " has an invalid body: " + problem);
+        }
+        Set<String> slots = slots(url, template);
+        Map<String, Pattern> allowed = patternLines(patterns, slots, who);
         if (!args.isObject()) {
             throw new IllegalArgumentException(who + " takes its arguments as an object");
         }
-        Set<String> slots = slots(url);
         for (Iterator<String> names = args.fieldNames(); names.hasNext(); ) {
             String name = names.next();
             if (!slots.contains(name)) {
                 throw new IllegalArgumentException(who + " has no argument '" + name + "'");
             }
         }
-        Matcher m = PLACEHOLDER.matcher(url);
-        StringBuilder out = new StringBuilder();
-        while (m.find()) {
-            String name = m.group(1);
-            JsonNode node = args.get(name);
-            if (node == null || !(node.isTextual() || node.isNumber())) {
-                throw new IllegalArgumentException(who + " needs the argument '" + name + "' as a string");
-            }
-            String value = node.asText();
-            if (value.length() > MAX_VALUE_LENGTH) {
-                throw new IllegalArgumentException("argument '" + name + "' of " + who + " is longer than " + MAX_VALUE_LENGTH + " characters");
-            }
-            // An empty or all-dot value is a path segment that servers collapse or resolve upward.
-            if (value.chars().allMatch(c -> c == '.')) {
-                throw new IllegalArgumentException("argument '" + name + "' of " + who + " is empty or only dots");
-            }
-            if (!allowed.getOrDefault(name, Pattern.compile(DEFAULT_PATTERN)).matcher(value).matches()) {
-                throw new IllegalArgumentException("argument '" + name + "' of " + who + " does not match its pattern");
-            }
-            m.appendReplacement(out, Matcher.quoteReplacement(encode(value)));
-        }
-        m.appendTail(out);
+        String filledUrl = replace(url, args, allowed, HttpDataSource::encode, who);
+        String filledBody = template == null ? null : replace(template, args, allowed, HttpDataSource::jsonEscape, who);
         try {
-            return new URI(out.toString());
+            return new Filled(new URI(filledUrl), filledBody);
         } catch (URISyntaxException e) {
             throw new IllegalArgumentException(who + " made an invalid URL", e);
         }
     }
 
-    private Map<String, String> credentialHeader(String who) {
-        if (credentialsId == null) {
-            return Map.of();
+    private static String replace(String template, JsonNode args, Map<String, Pattern> allowed, UnaryOperator<String> encoding, String who) {
+        Matcher m = PLACEHOLDER.matcher(template);
+        StringBuilder out = new StringBuilder();
+        while (m.find()) {
+            m.appendReplacement(out, Matcher.quoteReplacement(encoding.apply(value(m.group(1), args, allowed, who))));
         }
-        StringCredentials credentials = CredentialsMatchers.firstOrNull(
-                CredentialsProvider.lookupCredentialsInItemGroup(StringCredentials.class, Jenkins.get(), ACL.SYSTEM2, List.of()),
-                CredentialsMatchers.withId(credentialsId));
+        m.appendTail(out);
+        return out.toString();
+    }
+
+    /** The argument's value once it passed every check; the same checks hold in the URL and in the body. */
+    private static String value(String name, JsonNode args, Map<String, Pattern> allowed, String who) {
+        JsonNode node = args.get(name);
+        if (node == null || !(node.isTextual() || node.isNumber())) {
+            throw new IllegalArgumentException(who + " needs the argument '" + name + "' as a string");
+        }
+        String value = node.asText();
+        if (value.length() > MAX_VALUE_LENGTH) {
+            throw new IllegalArgumentException("argument '" + name + "' of " + who + " is longer than " + MAX_VALUE_LENGTH + " characters");
+        }
+        // An empty or all-dot value is a path segment that servers collapse or resolve upward.
+        if (value.chars().allMatch(c -> c == '.')) {
+            throw new IllegalArgumentException("argument '" + name + "' of " + who + " is empty or only dots");
+        }
+        if (!allowed.getOrDefault(name, Pattern.compile(DEFAULT_PATTERN)).matcher(value).matches()) {
+            throw new IllegalArgumentException("argument '" + name + "' of " + who + " does not match its pattern");
+        }
+        return value;
+    }
+
+    /** What the credential adds to a request: headers, or a TLS context with a client certificate. */
+    private record Auth(Map<String, String> headers, SSLContext tls) {}
+
+    private Auth auth(String who) {
+        if (credentialsId == null) {
+            return new Auth(Map.of(), null);
+        }
+        StandardCredentials credentials = credential(credentialsId);
         if (credentials == null) {
             throw new IllegalArgumentException("the credential of " + who + " is missing");
         }
-        String secret = credentials.getSecret().getPlainText();
-        return header == null ? Map.of("Authorization", "Bearer " + secret) : Map.of(header, secret);
+        if (credentials instanceof StringCredentials token) {
+            String secret = token.getSecret().getPlainText();
+            return new Auth(header == null ? Map.of("Authorization", "Bearer " + secret) : Map.of(header, secret), null);
+        }
+        if (header != null) {
+            throw new IllegalArgumentException(who + " names a header, which only a Secret text credential uses");
+        }
+        if (credentials instanceof StandardUsernamePasswordCredentials user) {
+            byte[] pair = (user.getUsername() + ":" + user.getPassword().getPlainText()).getBytes(StandardCharsets.UTF_8);
+            return new Auth(Map.of("Authorization", "Basic " + Base64.getEncoder().encodeToString(pair)), null);
+        }
+        if (credentials instanceof StandardCertificateCredentials certificate) {
+            if (!url.startsWith("https:")) {
+                throw new IllegalArgumentException(who + " has a client certificate, which only an https URL can present");
+            }
+            return new Auth(Map.of(), tls(certificate, who));
+        }
+        throw new IllegalArgumentException("the credential of " + who + " is of a kind it cannot send; use Secret text, Username with password or Certificate");
+    }
+
+    private static StandardCredentials credential(String credentialsId) {
+        return CredentialsMatchers.firstOrNull(
+                CredentialsProvider.lookupCredentialsInItemGroup(StandardCredentials.class, Jenkins.get(), ACL.SYSTEM2, List.of()),
+                CredentialsMatchers.withId(credentialsId));
+    }
+
+    /** A TLS context that presents the credential's key. It has no trust managers of its own, so the JVM's trust store still decides which servers pass. */
+    private static SSLContext tls(StandardCertificateCredentials certificate, String who) {
+        try {
+            KeyStore keys = certificate.getKeyStore();
+            boolean hasKey = false;
+            for (String alias : Collections.list(keys.aliases())) {
+                hasKey |= keys.isKeyEntry(alias);
+            }
+            // The credentials plugin accepts a store of certificates only, such as a trust store; it would present nothing.
+            if (!hasKey) {
+                throw new IllegalArgumentException("the certificate credential of " + who + " holds no private key");
+            }
+            KeyManagerFactory factory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+            factory.init(keys, certificate.getPassword().getPlainText().toCharArray());
+            SSLContext tls = SSLContext.getInstance("TLS");
+            tls.init(factory.getKeyManagers(), null, null);
+            return tls;
+        } catch (GeneralSecurityException e) {
+            throw new IllegalArgumentException(who + " could not use its client certificate (" + e.getClass().getSimpleName() + ")", e);
+        }
+    }
+
+    /** Why the method and the body do not fit together, or null. Messages never quote the body. */
+    static String bodyProblem(Method method, String body) {
+        if (method == Method.GET) {
+            return body == null ? null : "a GET source sends no body; choose POST or clear the body";
+        }
+        if (body == null) {
+            return "a POST source needs a body";
+        }
+        List<int[]> strings = strings(body);
+        Matcher m = PLACEHOLDER.matcher(body);
+        while (m.find()) {
+            int[] string = around(strings, m.start(), m.end());
+            if (string == null) {
+                return "the placeholder " + m.group() + " is outside a JSON string; put it inside quotes";
+            }
+            if (isKey(body, string[1])) {
+                return "the placeholder " + m.group() + " is in a key; put it in a value";
+            }
+        }
+        try {
+            // Samples as long as their placeholders keep the line and column true to the admin's text.
+            BODY.readTree(PLACEHOLDER.matcher(body).replaceAll(r -> "x".repeat(r.group().length())));
+        } catch (JsonProcessingException e) {
+            JsonLocation at = e.getLocation();
+            return "it is not valid JSON" + (at == null ? "" : " at line " + at.getLineNr() + ", column " + at.getColumnNr());
+        }
+        return null;
+    }
+
+    /** A note for the settings page when a placeholder shares its string with other text, or null. */
+    static String bodyWarning(String body) {
+        if (body == null) {
+            return null;
+        }
+        List<int[]> strings = strings(body);
+        Matcher m = PLACEHOLDER.matcher(body);
+        while (m.find()) {
+            int[] string = around(strings, m.start(), m.end());
+            if (string != null && (string[0] != m.start() || string[1] != m.end())) {
+                return "The placeholder " + m.group() + " shares its string with other text, so the upstream reads the value"
+                        + " as part of that text. In a GraphQL query a value with a quote could change the query: pass values in variables";
+            }
+        }
+        return null;
+    }
+
+    /** The start and end of each string's content, read the way a JSON parser reads quotes and escapes. */
+    private static List<int[]> strings(String json) {
+        List<int[]> out = new ArrayList<>();
+        int start = -1;
+        for (int i = 0; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (start < 0) {
+                if (c == '"') {
+                    start = i + 1;
+                }
+            } else if (c == '\\') {
+                i++;
+            } else if (c == '"') {
+                out.add(new int[] {start, i});
+                start = -1;
+            }
+        }
+        return out;
+    }
+
+    private static int[] around(List<int[]> strings, int start, int end) {
+        for (int[] string : strings) {
+            if (string[0] <= start && end <= string[1]) {
+                return string;
+            }
+        }
+        return null;
+    }
+
+    /** Whether the string whose closing quote is at {@code quote} is an object key: a colon follows it. */
+    private static boolean isKey(String json, int quote) {
+        int i = quote + 1;
+        while (i < json.length() && " \t\r\n".indexOf(json.charAt(i)) >= 0) {
+            i++;
+        }
+        return i < json.length() && json.charAt(i) == ':';
+    }
+
+    /**
+     * The content of a JSON string that holds {@code value}: a quote and a
+     * backslash get a backslash, and every other character outside printable
+     * ASCII becomes a six-character Unicode escape.
+     */
+    static String jsonEscape(String value) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c == '"' || c == '\\') {
+                out.append('\\').append(c);
+            } else if (c >= 0x20 && c < 0x7f) {
+                out.append(c);
+            } else {
+                out.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
+            }
+        }
+        return out.toString();
     }
 
     /** Why the template cannot be used, or null. Messages name parts of the URL, never the URL. */
@@ -273,21 +489,23 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
         return null;
     }
 
-    static Set<String> slots(String template) {
+    /** The placeholder names in the templates; a null template has none. */
+    static Set<String> slots(String... templates) {
         Set<String> names = new LinkedHashSet<>();
-        Matcher m = PLACEHOLDER.matcher(template);
-        while (m.find()) {
-            names.add(m.group(1));
+        for (String template : templates) {
+            Matcher m = PLACEHOLDER.matcher(Util.fixNull(template));
+            while (m.find()) {
+                names.add(m.group(1));
+            }
         }
         return names;
     }
 
-    static Map<String, Pattern> patternLines(String text, String template, String who) {
+    static Map<String, Pattern> patternLines(String text, Set<String> slots, String who) {
         Map<String, Pattern> out = new LinkedHashMap<>();
-        Set<String> slots = slots(template);
         for (Map.Entry<String, String> line : lines(text, "patterns", who).entrySet()) {
             if (!slots.contains(line.getKey())) {
-                throw new IllegalArgumentException(who + " has a pattern for '" + line.getKey() + "', which its URL does not use");
+                throw new IllegalArgumentException(who + " has a pattern for '" + line.getKey() + "', which neither its URL nor its body uses");
             }
             try {
                 out.put(line.getKey(), Pattern.compile(line.getValue()));
@@ -432,9 +650,21 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
         }
 
         @POST
-        public FormValidation doCheckPatterns(@QueryParameter String value, @QueryParameter String url) {
+        public FormValidation doCheckPatterns(@QueryParameter String value, @QueryParameter String url, @QueryParameter String body) {
             Jenkins.get().checkPermission(Jenkins.ADMINISTER);
-            return check(() -> patternLines(Util.fixEmptyAndTrim(value), Util.fixNull(url).trim(), "this source"));
+            return check(() -> patternLines(Util.fixEmptyAndTrim(value), slots(url, body), "this source"));
+        }
+
+        @POST
+        public FormValidation doCheckBody(@QueryParameter String value, @QueryParameter String method) {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+            String body = Util.fixEmptyAndTrim(value);
+            String problem = bodyProblem(Method.POST.name().equals(method) ? Method.POST : Method.GET, body);
+            if (problem != null) {
+                return FormValidation.error("Cannot use this body: " + problem);
+            }
+            String warning = bodyWarning(body);
+            return warning == null ? FormValidation.ok() : FormValidation.warning(warning);
         }
 
         @POST
@@ -454,12 +684,19 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
         }
 
         @POST
-        public FormValidation doCheckHeader(@QueryParameter String value) {
+        public FormValidation doCheckHeader(@QueryParameter String value, @QueryParameter String credentialsId) {
             Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             String header = Util.fixNull(value).trim();
-            return header.isEmpty() || HEADER.matcher(header).matches()
+            if (header.isEmpty()) {
+                return FormValidation.ok();
+            }
+            if (!HEADER.matcher(header).matches()) {
+                return FormValidation.error("A header name has letters, digits and - only");
+            }
+            StandardCredentials credentials = Util.fixEmptyAndTrim(credentialsId) == null ? null : credential(credentialsId.trim());
+            return credentials == null || credentials instanceof StringCredentials
                     ? FormValidation.ok()
-                    : FormValidation.error("A header name has letters, digits and - only");
+                    : FormValidation.error("Only a Secret text credential goes under a header");
         }
 
         @POST
@@ -469,7 +706,10 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
             }
             return new StandardListBoxModel()
                     .includeEmptyValue()
-                    .includeMatchingAs(ACL.SYSTEM2, Jenkins.get(), StringCredentials.class, List.of(), CredentialsMatchers.always())
+                    .includeMatchingAs(ACL.SYSTEM2, Jenkins.get(), StandardCredentials.class, List.of(), CredentialsMatchers.anyOf(
+                            CredentialsMatchers.instanceOf(StringCredentials.class),
+                            CredentialsMatchers.instanceOf(StandardUsernamePasswordCredentials.class),
+                            CredentialsMatchers.instanceOf(StandardCertificateCredentials.class)))
                     .includeCurrentValue(credentialsId);
         }
 

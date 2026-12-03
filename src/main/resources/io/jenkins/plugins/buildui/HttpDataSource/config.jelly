@@ -6,7 +6,7 @@
   <f:entry title="${%URL}" field="url" description="${%Forms fill only the placeholders in braces. See the help for the rules.}">
     <f:textbox checkMethod="post"/>
   </f:entry>
-  <f:entry title="${%Credential}" field="credentialsId" description="${%Optional. A Secret text credential, sent as Authorization: Bearer unless a header is named under Advanced. It never reaches the browser.}">
+  <f:entry title="${%Credential}" field="credentialsId" description="${%Optional. Secret text, Username with password or Certificate; see the help for how each is sent. It never reaches the browser.}">
     <c:select/>
   </f:entry>
   <f:entry title="${%List}" field="items" description="${%Optional. A JSON Pointer to the list in the answer, for example /items.}">
@@ -16,10 +16,16 @@
     <f:textarea checkMethod="post"/>
   </f:entry>
   <f:advanced>
+    <f:entry title="${%Method}" field="method" description="${%POST sends the body below. Point it only at reads: anyone who can open a form can make it run.}">
+      <f:enum default="GET">${it.name()}</f:enum>
+    </f:entry>
+    <f:entry title="${%Body}" field="body" description="${%The JSON a POST sends. Placeholders go only inside string values. See the help for GraphQL.}">
+      <f:textarea checkMethod="post"/>
+    </f:entry>
     <f:entry title="${%Argument patterns}" field="patterns" description="${%One name = regular expression per line. See the help for the default.}">
       <f:textarea checkMethod="post"/>
     </f:entry>
-    <f:entry title="${%Header}" field="header" description="${%Send the credential's bare value under this header instead of Authorization: Bearer.}">
+    <f:entry title="${%Header}" field="header" description="${%Send a Secret text credential's bare value under this header instead of Authorization: Bearer.}">
       <f:textbox checkMethod="post"/>
     </f:entry>
     <f:entry title="${%Cache seconds}" field="cacheSeconds" description="${%How long every viewer gets the same answer. 0 asks the source on every query.}">

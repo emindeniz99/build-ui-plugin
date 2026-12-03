@@ -1,0 +1,23 @@
+<div>
+  <p>
+    The JSON a <code>POST</code> source sends, with placeholders in braces
+    that a form fills. For GraphQL, put the values in <code>variables</code>:
+  </p>
+  <pre>{"query": "query($service: String!) { deployments(service: $service) { environment version } }",
+ "variables": {"service": "{service}"}}</pre>
+  <ul>
+    <li>A placeholder may stand only inside a string value: not in a key and
+      not outside quotes. Every value reaches the upstream as a JSON
+      string.</li>
+    <li>Each value passes the same checks as in the URL (its pattern, at most
+      200 characters, not empty or only dots) and is then escaped, so it
+      cannot end its string.</li>
+    <li>A placeholder inside a longer string, such as a GraphQL query, gets
+      a warning: the upstream reads the value as part of that text, and a
+      value with a quote could change the query. The default pattern lets no
+      quote through.</li>
+    <li>To keep a name in braces as text, write the opening brace as
+      <code>{</code>.</li>
+    <li>A <code>GET</code> source has no body.</li>
+  </ul>
+</div>

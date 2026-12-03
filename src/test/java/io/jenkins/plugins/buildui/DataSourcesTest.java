@@ -2,19 +2,25 @@ package io.jenkins.plugins.buildui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.cloudbees.plugins.credentials.CredentialsScope;
 import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
+import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl;
 import com.sun.net.httpserver.HttpServer;
 import hudson.util.FormValidation;
 import hudson.util.Secret;
 import java.net.InetSocketAddress;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Base64;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
+import java.util.stream.Collectors;
 import jenkins.model.Jenkins;
 import org.htmlunit.Page;
 import org.htmlunit.html.DomElement;
@@ -38,8 +44,15 @@ class DataSourcesTest {
               {"metadata":{"name":"web-1"},"status":{"phase":"Running"},
                "spec":{"containers":[{"image":"registry.example/web:1.4","env":[{"name":"DB_PASSWORD","value":"hunter2"}]}]}}]}""";
 
+    static final String DEPLOYMENTS = """
+            {"data":{"deployments":[{"environment":"prod","version":"1.4","deployedBy":"someone","token":"hunter2"}]}}""";
+    static final String BASIC = "Basic " + Base64.getEncoder().encodeToString("deployer:pa55word".getBytes(StandardCharsets.UTF_8));
+
     private HttpServer upstream;
     private final List<String> requests = new CopyOnWriteArrayList<>();
+    private final List<String> methods = new CopyOnWriteArrayList<>();
+    private final List<String> contentTypes = new CopyOnWriteArrayList<>();
+    private final List<String> bodies = new CopyOnWriteArrayList<>();
     private final List<String> authorizations = new CopyOnWriteArrayList<>();
     private final List<String> apiKeys = new CopyOnWriteArrayList<>();
     private String base;
@@ -53,6 +66,9 @@ class DataSourcesTest {
         upstream.createContext("/", exchange -> {
             requests.add(exchange.getRequestURI().getRawPath()
                     + (exchange.getRequestURI().getRawQuery() == null ? "" : "?" + exchange.getRequestURI().getRawQuery()));
+            methods.add(exchange.getRequestMethod());
+            contentTypes.add(String.valueOf(exchange.getRequestHeaders().getFirst("Content-Type")));
+            bodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             authorizations.add(String.valueOf(exchange.getRequestHeaders().getFirst("Authorization")));
             apiKeys.add(String.valueOf(exchange.getRequestHeaders().getFirst("X-Api-Key")));
             String path = exchange.getRequestURI().getRawPath();
@@ -62,7 +78,7 @@ class DataSourcesTest {
             } else if (path.startsWith("/locked")) {
                 exchange.sendResponseHeaders(401, -1);
             } else {
-                byte[] body = PODS.getBytes(StandardCharsets.UTF_8);
+                byte[] body = (path.startsWith("/graphql") ? DEPLOYMENTS : PODS).getBytes(StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(200, body.length);
                 exchange.getResponseBody().write(body);
             }
@@ -72,6 +88,8 @@ class DataSourcesTest {
         base = "http://127.0.0.1:" + upstream.getAddress().getPort();
         SystemCredentialsProvider.getInstance().getCredentials().add(
                 new StringCredentialsImpl(CredentialsScope.GLOBAL, "k8s-token", "", Secret.fromString("t0ken")));
+        SystemCredentialsProvider.getInstance().getCredentials().add(
+                new UsernamePasswordCredentialsImpl(CredentialsScope.GLOBAL, "api-user", "", "deployer", "pa55word"));
         HttpDataSource pods = new HttpDataSource("pods", base + "/api/v1/namespaces/{namespace}/pods?labelSelector=app%3D{app}");
         pods.setCredentialsId("k8s-token");
         pods.setItems("/items");
@@ -81,8 +99,23 @@ class DataSourcesTest {
         keyed.setHeader("X-Api-Key");
         keyed.setCacheSeconds(0);
         HttpDataSource clash = new HttpDataSource("jenkinsRuns", base + "/clash");
+        HttpDataSource deployments = new HttpDataSource("deployments", base + "/graphql");
+        deployments.setMethod(HttpDataSource.Method.POST);
+        deployments.setBody(HttpDataSourceTest.GRAPHQL);
+        deployments.setCredentialsId("api-user");
+        deployments.setItems("/data/deployments");
+        deployments.setFields("environment = /environment\nversion = /version");
+        HttpDataSource lockedPost = new HttpDataSource("lockedPost", base + "/locked");
+        lockedPost.setMethod(HttpDataSource.Method.POST);
+        lockedPost.setBody("{\"query\": \"{ me { name } }\"}");
+        lockedPost.setCredentialsId("api-user");
+        // As JCasC could set it: the settings page would refuse this body.
+        HttpDataSource badBody = new HttpDataSource("badBody", base + "/graphql");
+        badBody.setMethod(HttpDataSource.Method.POST);
+        badBody.setBody("{\"limit\": {limit}}");
         BuildUiConfiguration.get().setDataSources(List.of(pods, keyed, clash,
-                new HttpDataSource("moved", base + "/moved/{x}"), new HttpDataSource("locked", base + "/locked")));
+                new HttpDataSource("moved", base + "/moved/{x}"), new HttpDataSource("locked", base + "/locked"),
+                deployments, lockedPost, badBody));
     }
 
     @AfterEach
@@ -172,6 +205,127 @@ class DataSourcesTest {
             assertTrue(text.contains("\"" + id + "\""), id + " missing from " + text);
         }
         assertEquals(text.indexOf("\"jenkinsRuns\""), text.lastIndexOf("\"jenkinsRuns\""), "a clashing ID is listed once");
+    }
+
+    @Test
+    void aPostSourceSendsItsJsonBodyWithBasicAuthAndGetsOnlyTheListedFields() throws Exception {
+        Page page = query("deployments", "{\"service\":\"web\"}");
+        assertEquals(200, page.getWebResponse().getStatusCode(), body(page));
+        assertEquals("[{\"environment\":\"prod\",\"version\":\"1.4\"}]", body(page));
+        assertEquals(List.of("/graphql"), requests);
+        assertEquals(List.of("POST"), methods);
+        assertEquals(List.of("application/json"), contentTypes);
+        assertEquals(List.of(HttpDataSourceTest.GRAPHQL.replace("{service}", "web")), bodies);
+        assertEquals(List.of(BASIC), authorizations);
+        for (String secret : List.of("pa55word", BASIC.substring("Basic ".length()), "hunter2", "deployedBy")) {
+            assertFalse(body(page).contains(secret), secret + " reached the browser");
+        }
+    }
+
+    @Test
+    void twoBodiesAreCachedApartAndOneBodyCostsOneCall() throws Exception {
+        for (int i = 0; i < 3; i++) {
+            assertEquals(200, query("deployments", "{\"service\":\"web\"}").getWebResponse().getStatusCode());
+        }
+        assertEquals(200, query("deployments", "{\"service\":\"api\"}").getWebResponse().getStatusCode());
+        assertEquals(List.of(HttpDataSourceTest.GRAPHQL.replace("{service}", "web"), HttpDataSourceTest.GRAPHQL.replace("{service}", "api")),
+                bodies, "the same URL with another body is another answer");
+    }
+
+    @Test
+    void aRefusedBasicCredentialIsNamedWithoutTheSecretOrTheUrl() throws Exception {
+        Page page = query("lockedPost", "{}");
+        assertEquals(400, page.getWebResponse().getStatusCode());
+        assertEquals("{\"error\":\"data source 'lockedPost' refused the credential (HTTP 401)\"}", body(page));
+        assertEquals(List.of(BASIC), authorizations);
+        assertEquals(List.of("POST"), methods);
+    }
+
+    @Test
+    void refusedBodyArgumentsAndABrokenBodyNeverReachTheUpstream() throws Exception {
+        for (String args : List.of("{\"service\":\"a\\\"b\"}", "{\"service\":\"..\"}", "{}", "{\"service\":\"web\",\"query\":\"mutation\"}")) {
+            Page page = query("deployments", args);
+            assertEquals(400, page.getWebResponse().getStatusCode(), args);
+            assertTrue(body(page).startsWith("{\"error\":\"") && body(page).contains("data source 'deployments'"), body(page));
+        }
+        Page broken = query("badBody", "{\"limit\":\"5\"}");
+        assertEquals(400, broken.getWebResponse().getStatusCode());
+        assertEquals("{\"error\":\"data source 'badBody' has an invalid body: the placeholder {limit} is outside a JSON string; put it inside quotes\"}",
+                body(broken));
+        assertEquals(List.of(), requests);
+    }
+
+    @Test
+    void settingsSavedBeforePostExistedLoadAsGetWithTheirOldCredentialBehaviour() throws Exception {
+        // BuildUiConfiguration.xml as the plugin wrote it before sources had a method and a body.
+        Files.writeString(j.jenkins.getRootDir().toPath().resolve(BuildUiConfiguration.class.getName() + ".xml"), """
+                <?xml version='1.1' encoding='UTF-8'?>
+                <io.jenkins.plugins.buildui.BuildUiConfiguration plugin="build-ui@0.1.0-SNAPSHOT">
+                  <argoCdServers/>
+                  <dataSources>
+                    <io.jenkins.plugins.buildui.HttpDataSource>
+                      <id>bearer</id>
+                      <url>%1$s/status/{service}</url>
+                      <credentialsId>k8s-token</credentialsId>
+                      <cacheSeconds>0</cacheSeconds>
+                    </io.jenkins.plugins.buildui.HttpDataSource>
+                    <io.jenkins.plugins.buildui.HttpDataSource>
+                      <id>keyed</id>
+                      <url>%1$s/status/{service}</url>
+                      <credentialsId>k8s-token</credentialsId>
+                      <header>X-Api-Key</header>
+                      <cacheSeconds>0</cacheSeconds>
+                    </io.jenkins.plugins.buildui.HttpDataSource>
+                  </dataSources>
+                  <requireApproval>false</requireApproval>
+                  <allowEvalRuntimes>false</allowEvalRuntimes>
+                  <sandboxAll>false</sandboxAll>
+                </io.jenkins.plugins.buildui.BuildUiConfiguration>
+                """.formatted(base));
+        BuildUiConfiguration.get().load();
+        assertEquals(List.of("bearer", "keyed"), BuildUiConfiguration.get().getDataSources().stream().map(HttpDataSource::getId).toList());
+        HttpDataSource bearer = BuildUiConfiguration.get().dataSource("bearer");
+        assertEquals(HttpDataSource.Method.GET, bearer.getMethod());
+        assertNull(bearer.getBody());
+
+        assertEquals(200, query("bearer", "{\"service\":\"web\"}").getWebResponse().getStatusCode());
+        assertEquals(200, query("keyed", "{\"service\":\"web\"}").getWebResponse().getStatusCode());
+        assertEquals(List.of("/status/web", "/status/web"), requests);
+        assertEquals(List.of("GET", "GET"), methods);
+        assertEquals(List.of("null", "null"), contentTypes);
+        assertEquals(List.of("", ""), bodies);
+        assertEquals(List.of("Bearer t0ken", "null"), authorizations);
+        assertEquals(List.of("null", "t0ken"), apiKeys);
+    }
+
+    @Test
+    void aPostSourceRoundTripsThroughTheSettingsPageAndItsChecksHold() throws Exception {
+        BuildUiConfiguration.get().setDataSources(List.of(BuildUiConfiguration.get().dataSource("deployments")));
+        j.configRoundtrip();
+        HttpDataSource deployments = BuildUiConfiguration.get().getDataSources().get(0);
+        assertEquals(HttpDataSource.Method.POST, deployments.getMethod());
+        assertEquals(HttpDataSourceTest.GRAPHQL, deployments.getBody());
+        assertEquals("api-user", deployments.getCredentialsId());
+        assertEquals("/data/deployments", deployments.getItems());
+
+        HttpDataSource.DescriptorImpl d = j.jenkins.getDescriptorByType(HttpDataSource.DescriptorImpl.class);
+        assertEquals(FormValidation.Kind.OK, d.doCheckBody(HttpDataSourceTest.GRAPHQL, "POST").kind);
+        assertEquals(FormValidation.Kind.OK, d.doCheckBody("", "GET").kind);
+        assertEquals(FormValidation.Kind.ERROR, d.doCheckBody("{\"limit\": {limit}}", "POST").kind);
+        assertEquals(FormValidation.Kind.ERROR, d.doCheckBody("{\"query\": \"x\"", "POST").kind);
+        assertEquals(FormValidation.Kind.ERROR, d.doCheckBody(HttpDataSourceTest.GRAPHQL, "GET").kind);
+        assertEquals(FormValidation.Kind.ERROR, d.doCheckBody("", "POST").kind);
+        FormValidation shared = d.doCheckBody("{\"name\": \"web-{env}\"}", "POST");
+        assertEquals(FormValidation.Kind.WARNING, shared.kind);
+        assertTrue(shared.getMessage().startsWith("The placeholder {env} shares its string"), shared.getMessage());
+        assertEquals("Cannot use this body: the placeholder {limit} is outside a JSON string; put it inside quotes",
+                d.doCheckBody("{\"limit\": {limit}}", "POST").getMessage());
+        assertEquals(FormValidation.Kind.OK, d.doCheckPatterns("service = [a-z]+", base + "/graphql", HttpDataSourceTest.GRAPHQL).kind);
+        assertEquals(FormValidation.Kind.ERROR, d.doCheckPatterns("team = [a-z]+", base + "/graphql", HttpDataSourceTest.GRAPHQL).kind);
+        assertEquals(FormValidation.Kind.OK, d.doCheckHeader("X-Api-Key", "k8s-token").kind);
+        assertEquals(FormValidation.Kind.ERROR, d.doCheckHeader("X-Api-Key", "api-user").kind);
+        assertEquals(Set.of("", "k8s-token", "api-user"),
+                d.doFillCredentialsIdItems("").stream().map(option -> option.value).collect(Collectors.toSet()));
     }
 
     @Test
