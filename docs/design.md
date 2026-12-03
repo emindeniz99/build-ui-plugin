@@ -1350,7 +1350,9 @@ same path shape and server code, so no public file was added:
   and so did a static `import` of the relative path. The request went to the
   page's origin with the viewer's cookie; the browser reported no CSP
   violation. `import()` of a plugin that is not installed failed with a
-  `TypeError` that the module caught.
+  `TypeError` that the module caught. Jenkins answers that file with a 404
+  HTML page: Chromium logs the 404, and Firefox 159 logs that it refused
+  `text/html` as a module (CI run 47190010320).
 - In the frame, the import failed with "Access to script at
   'http://127.0.0.1:8081/jenkins/plugin/build-ui/runtimes/preact11-htm3.js'
   from origin 'null' has been blocked by CORS policy: No
@@ -1362,8 +1364,8 @@ same path shape and server code, so no public file was added:
   the frame failed the whole form, and its error named the form's module,
   not the library.
 - `js/e2e/plugin-library.spec.mjs` pins both results (2 tests, Chromium
-  locally; Firefox and WebKit run them only in CI, which has not run them
-  yet). Changing the page test's path to `../../plugin/` made it fail.
+  locally; Firefox and WebKit in CI). Changing the page test's path to
+  `../../plugin/` made it fail.
 
 Decision: the guide documents `import()` of a URL built from
 `import.meta.url` as the way a plugin supplies a library to forms on the
