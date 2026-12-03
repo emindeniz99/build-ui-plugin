@@ -58,7 +58,7 @@ export const all = ${JSON.stringify(Object.fromEntries(exported.map((name) => [n
 
 test('the forms in examples/ check clean once their mount is annotated', () => {
   const modules = {};
-  for (const name of ['reference', 'parallel-envs', 'release']) {
+  for (const name of ['reference', 'parallel-envs', 'release', 'deploy-console']) {
     const src = readFileSync(at(`../../examples/${name}.Jenkinsfile`), 'utf8');
     for (const call of findCalls(tokenize(src), ['uiParameter'])) {
       modules[`${name}.mjs`] = { runtime: call.args.runtime?.value ?? 'preact11-htm3', text: call.args.module.value };
