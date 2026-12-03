@@ -64,7 +64,6 @@ CI. The container's Node 22 cannot run the scripts (Learnings). Open items:
 
 ## Learnings
 
-- 2026-10-27: a JenkinsRule parameter on both @BeforeEach and the test method starts two Jenkins; the second fails with "Failed to bind" and "theInstance was not cleared"
 - 2026-10-27: caches keyed by job full name need an ItemListener (onLocationChanged, onDeleted); fireLocationChange also visits every item inside a moved folder
 - 2026-10-27: a cold JenkinsRule form page took 7.6 s; a test that must stay inside a 10 s cache window warms the pages first and times itself
 - 2026-10-27: `git commit --only` refuses untracked and new files (`pathspec did not match`); stage them with git add
@@ -91,6 +90,7 @@ CI. The container's Node 22 cannot run the scripts (Learnings). Open items:
 - 2026-12-03: Playwright's `page.clock` also fakes timers in the sandbox's srcdoc frame; a test that ticks one second at a time and checks gaps between answers stays exact to a second without waiting in real time
 - 2026-12-03: SpotBugs flags `size()` in an anonymous `LinkedHashMap` when the outer class also has `size()` (IA_AMBIGUOUS_INVOCATION); `this.size()` compiles the same and still fails, `super.size()` passes. Run `mvn verify`, not only the tests, before a push
 - 2026-12-03: Dependabot's JS group changes the vendored runtime bundles, which it cannot rebuild, so `vendor:check` fails on its pull request: rebuild with `pnpm vendor` on its branch, then merge. A bundle that conflicts with `main` is rebuilt from the merged sources, never merged by hand
+- 2026-12-03: Firefox 159 (Playwright 1.65.1) also reports a fetch that navigation cancels (Jenkins's buildHistory poll, `NS_BINDING_ABORTED`) as an unhandled "NetworkError when attempting to fetch resource."; watch() drops it like WebKit's. One of 54 Firefox tests hit it (CI run 47143372847); the trace artifact's `*-trace.network` named the aborted request
 
 ## Done
 
