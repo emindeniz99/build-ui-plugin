@@ -102,6 +102,10 @@ export interface Providers {
 }
 
 export interface QueryOptions { signal?: AbortSignal }
+/** Milliseconds between answers: default 10 000, at least 5 000. */
+export interface WatchOptions { every?: number }
+/** Gets each answer, or undefined and the error when a query fails. */
+export type OnAnswer<T> = (answer: T | undefined, error: Error | null) => void;
 
 // ---- the contract --------------------------------------------------------
 
@@ -118,6 +122,14 @@ export interface Ui<V = any> {
   /** Any other provider id; a shipped id never falls through to this, so its arguments stay checked. */
   query<T = any, P extends string = string>(provider: P & (P extends keyof Providers ? never : unknown),
     args?: { [key: string]: Json | undefined }, options?: QueryOptions): Promise<T>;
+  /**
+   * Queries a provider now and then every `every` ms until the returned function runs or the form goes away.
+   * Waits while the page is hidden, and after each failure waits twice as long, up to 5 minutes.
+   */
+  watch<P extends keyof Providers>(provider: P, args: Providers[P]['args'],
+    onAnswer: OnAnswer<Providers[P]['answer']>, options?: WatchOptions): () => void;
+  watch<T = any, P extends string = string>(provider: P & (P extends keyof Providers ? never : unknown),
+    args: { [key: string]: Json | undefined }, onAnswer: OnAnswer<T>, options?: WatchOptions): () => void;
   /** Full name of the job, '' outside a job. */
   readonly job: string;
   /** The parameter's name, as in params.NAME. */

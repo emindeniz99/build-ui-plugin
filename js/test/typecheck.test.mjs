@@ -34,6 +34,7 @@ test('a module typed with build-ui.d.ts checks clean, and the usual mistakes are
     "6: Type 'number' is not assignable to type 'string'.",
     '7: No overload matches this call.',
     "8: Property 'jobName' does not exist on type 'Ui<{ branch: string; }>'.",
+    "9: Property 'helth' does not exist on type 'ArgoCdApp'. Did you mean 'health'?",
   ]);
 });
 

@@ -8,11 +8,17 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
   function App() {
     const [config, setConfig] = useState(ui.value)
     const [tags, setTags] = useState(/** @type {string[]} */ ([]))
+    const [latest, setLatest] = useState(0)
     useEffect(() => {
       ui.query('gitRefs', { job: ui.job, tags: 'v*', sort: 'version-desc' }, { signal })
         .then((refs) => setTags(refs.tags.map((t) => t.name)), () => {})
       // Discovery takes no arguments.
       ui.query('dataSources').then(({ argoCdServers }) => argoCdServers.includes('default'), () => {})
+      // Fresh data every 30 s; the returned function stops it.
+      return ui.watch('jenkinsRuns', { job: ui.job, limit: 1 }, (runs, error) => {
+        if (runs) setLatest(runs[0]?.number ?? 0)
+        else console.warn(error?.message)
+      }, { every: 30_000 })
     }, [])
     const set = (/** @type {Partial<Config>} */ patch) => {
       const next = { ...config, ...patch }
@@ -21,7 +27,7 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
     }
     return html`<label>Branch <input value=${config.branch} onInput=${(/** @type {InputEvent} */ e) =>
       set({ branch: /** @type {HTMLInputElement} */ (e.currentTarget).value })} /></label>
-      <p>${tags.length} tags, schema ${ui.schema?.type ?? 'none'}</p>`
+      <p>${tags.length} tags, last build #${latest}, schema ${ui.schema?.type ?? 'none'}</p>`
   }
   render(html`<${App} />`, root)
   return () => render(null, root)

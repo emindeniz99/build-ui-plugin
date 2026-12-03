@@ -6,4 +6,5 @@ export default function mount({ root, ui, runtime: { html, render, useStat } }) 
   ui.setValue({ branch: 1 })
   ui.query('gitRefs', { tags: 'v*' })
   render(html`<p>${ui.jobName}</p>`, root)
+  ui.watch('argoCdApp', { app: 'web' }, (app) => app?.helth)
 }
