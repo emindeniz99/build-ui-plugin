@@ -1,0 +1,32 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form" xmlns:c="/lib/credentials">
+  <f:entry title="${%ID}" field="id" description="${%Forms pass this ID to ui.query.}">
+    <f:textbox checkMethod="post"/>
+  </f:entry>
+  <f:entry title="${%URL}" field="url" description="${%Forms fill only the placeholders in braces. See the help for the rules.}">
+    <f:textbox checkMethod="post"/>
+  </f:entry>
+  <f:entry title="${%Credential}" field="credentialsId" description="${%Optional. A Secret text credential, sent as Authorization: Bearer unless a header is named under Advanced. It never reaches the browser.}">
+    <c:select/>
+  </f:entry>
+  <f:entry title="${%List}" field="items" description="${%Optional. A JSON Pointer to the list in the answer, for example /items.}">
+    <f:textbox checkMethod="post"/>
+  </f:entry>
+  <f:entry title="${%Fields}" field="fields" description="${%One name = /json/pointer per line. Anyone with Overall/Read can query this source, so list only what forms need.}">
+    <f:textarea checkMethod="post"/>
+  </f:entry>
+  <f:advanced>
+    <f:entry title="${%Argument patterns}" field="patterns" description="${%One name = regular expression per line. See the help for the default.}">
+      <f:textarea checkMethod="post"/>
+    </f:entry>
+    <f:entry title="${%Header}" field="header" description="${%Send the credential's bare value under this header instead of Authorization: Bearer.}">
+      <f:textbox checkMethod="post"/>
+    </f:entry>
+    <f:entry title="${%Cache seconds}" field="cacheSeconds" description="${%How long every viewer gets the same answer. 0 asks the source on every query.}">
+      <f:number default="10" min="0" max="3600"/>
+    </f:entry>
+  </f:advanced>
+  <f:entry>
+    <div align="right"><f:repeatableDeleteButton/></div>
+  </f:entry>
+</j:jelly>

@@ -1,0 +1,14 @@
+<div>
+  <p>
+    The fields that reach the browser, one <code>name = /json/pointer</code>
+    per line. With <em>List</em> set, each element of the list gives one object
+    with these fields; without it, the answer gives one object. Without fields,
+    the whole answer reaches the browser.
+  </p>
+  <p>
+    A <code>*</code> segment takes every element of an array, so
+    <code>images = /spec/containers/*/image</code> gives a list of images.
+    Write <code>/</code> inside a key as <code>~1</code>. A pointer that finds
+    nothing gives <code>null</code>.
+  </p>
+</div>

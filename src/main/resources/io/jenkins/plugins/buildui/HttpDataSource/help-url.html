@@ -1,0 +1,19 @@
+<div>
+  <p>
+    The URL of the JSON this source reads, with placeholders in braces that a
+    form fills: <code>https://status.example.com/api/services/{service}</code>.
+    A form calls <code>ui.query('ID', { service: 'web' })</code>.
+  </p>
+  <ul>
+    <li>Scheme, host and port are fixed: a placeholder there is refused.</li>
+    <li>Each value must match its pattern (see <em>Argument patterns</em>), may
+      not be empty or only dots, has at most 200 characters, and is
+      percent-encoded, so it cannot add a <code>/</code>, <code>?</code> or
+      <code>#</code>.</li>
+    <li>A query that misses a placeholder, or passes an argument the URL does
+      not have, fails.</li>
+    <li>Write other braces as <code>%7B</code> and <code>%7D</code>.</li>
+    <li>Only <code>GET</code> requests are sent, redirects are not followed,
+      and Jenkins's proxy settings apply.</li>
+  </ul>
+</div>

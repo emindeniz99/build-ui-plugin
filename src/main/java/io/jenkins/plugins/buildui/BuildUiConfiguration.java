@@ -15,6 +15,7 @@ import org.kohsuke.stapler.StaplerRequest2;
 public class BuildUiConfiguration extends GlobalConfiguration {
 
     private List<ArgoCdServer> argoCdServers = new ArrayList<>();
+    private List<HttpDataSource> dataSources = new ArrayList<>();
     private boolean requireApproval;
     private boolean allowEvalRuntimes;
     private boolean sandboxAll;
@@ -35,6 +36,7 @@ public class BuildUiConfiguration extends GlobalConfiguration {
     @Override
     public boolean configure(StaplerRequest2 req, JSONObject json) throws FormException {
         argoCdServers = new ArrayList<>();
+        dataSources = new ArrayList<>();
         req.bindJSON(this, json);
         save();
         return true;
@@ -43,6 +45,18 @@ public class BuildUiConfiguration extends GlobalConfiguration {
     @DataBoundSetter
     public void setArgoCdServers(List<ArgoCdServer> argoCdServers) {
         this.argoCdServers = argoCdServers == null ? new ArrayList<>() : new ArrayList<>(argoCdServers);
+        save();
+    }
+
+    /** HTTP JSON sources forms read with {@code ui.query}; see {@link HttpDataSource}. */
+    public List<HttpDataSource> getDataSources() {
+        // Settings saved before data sources existed load the field as null.
+        return dataSources == null ? List.of() : dataSources;
+    }
+
+    @DataBoundSetter
+    public void setDataSources(List<HttpDataSource> dataSources) {
+        this.dataSources = dataSources == null ? new ArrayList<>() : new ArrayList<>(dataSources);
         save();
     }
 
@@ -85,6 +99,16 @@ public class BuildUiConfiguration extends GlobalConfiguration {
     public void setSandboxAll(boolean sandboxAll) {
         this.sandboxAll = sandboxAll;
         save();
+    }
+
+    /** The first source with this ID; later ones with the same ID never answer. */
+    HttpDataSource dataSource(String id) {
+        for (HttpDataSource s : getDataSources()) {
+            if (s.getId().equals(id)) {
+                return s;
+            }
+        }
+        return null;
     }
 
     ArgoCdServer server(String name) {

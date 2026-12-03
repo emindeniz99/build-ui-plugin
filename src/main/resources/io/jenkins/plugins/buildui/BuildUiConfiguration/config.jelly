@@ -13,5 +13,8 @@
     <f:entry title="${%ArgoCD servers}" description="${%Servers whose application status build-ui forms may read through the argoCdApp data provider.}">
       <f:repeatableProperty field="argoCdServers" add="${%Add ArgoCD server}"/>
     </f:entry>
+    <f:entry title="${%Data sources}" description="${%HTTP JSON sources that build-ui forms read with ui.query. Anyone with Overall/Read can query them.}">
+      <f:repeatableProperty field="dataSources" add="${%Add data source}"/>
+    </f:entry>
   </f:section>
 </j:jelly>

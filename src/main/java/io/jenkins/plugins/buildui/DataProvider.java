@@ -16,12 +16,14 @@ public abstract class DataProvider implements ExtensionPoint {
 
     public abstract JsonNode query(JsonNode args);
 
+    /** A provider's ID beats a configured source's, so a source can never take over a provider. */
     static DataProvider find(String id) {
         for (DataProvider provider : ExtensionList.lookup(DataProvider.class)) {
             if (provider.getId().equals(id)) {
                 return provider;
             }
         }
-        return null;
+        HttpDataSource source = BuildUiConfiguration.get().dataSource(id);
+        return source == null ? null : source.provider();
     }
 }

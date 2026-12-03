@@ -48,6 +48,43 @@ class ConfigurationAsCodeTest {
         assertTrue(text.contains("argocd.example.com") && text.contains("web-*"), text);
     }
 
+    static final String DATA_SOURCES_YAML = """
+            unclassified:
+              buildUi:
+                dataSources:
+                  - id: pods
+                    url: "https://k8s.example.com/api/v1/namespaces/{namespace}/pods?labelSelector=app%3D{app}"
+                    credentialsId: k8s-token
+                    items: /items
+                    fields: |
+                      name = /metadata/name
+                      phase = /status/phase
+                      images = /spec/containers/*/image
+                    patterns: "namespace = [a-z0-9-]{1,63}"
+                    cacheSeconds: 15
+            """;
+
+    @Test
+    void readmeYamlConfiguresADataSourceAndExportsBack(JenkinsRule j, @TempDir Path dir) throws Exception {
+        Path file = dir.resolve("jenkins.yaml");
+        Files.writeString(file, DATA_SOURCES_YAML);
+        ConfigurationAsCode.get().configure(file.toString());
+
+        HttpDataSource pods = BuildUiConfiguration.get().getDataSources().get(0);
+        assertEquals("pods", pods.getId());
+        assertEquals("https://k8s.example.com/api/v1/namespaces/{namespace}/pods?labelSelector=app%3D{app}", pods.getUrl());
+        assertEquals("k8s-token", pods.getCredentialsId());
+        assertEquals("/items", pods.getItems());
+        assertEquals("name = /metadata/name\nphase = /status/phase\nimages = /spec/containers/*/image", pods.getFields());
+        assertEquals("namespace = [a-z0-9-]{1,63}", pods.getPatterns());
+        assertEquals(15, pods.getCacheSeconds());
+
+        ConfiguratorRegistry registry = ConfiguratorRegistry.get();
+        CNode exported = registry.lookupOrFail(BuildUiConfiguration.class)
+                .describe(BuildUiConfiguration.get(), new ConfigurationContext(registry));
+        assertTrue(exported.toString().contains("k8s.example.com") && exported.toString().contains("cacheSeconds=15"), exported.toString());
+    }
+
     @Test
     void approvalCanBeRequiredFromYaml(JenkinsRule j, @TempDir Path dir) throws Exception {
         assertFalse(BuildUiConfiguration.get().isRequireApproval(), "approval must be off unless an admin asks");
