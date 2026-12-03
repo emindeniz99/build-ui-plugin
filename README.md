@@ -210,7 +210,7 @@ HTML, CSS or schema:
 | `formFrom` | A folder of the repository that holds the form's files ([above](#forms-in-the-repository-formfrom)); excludes the five fields below it |
 | `module` | An ES module whose default export is `mount` (not needed for `schema-form` or a single-file `html`) |
 | `html` | Markup put into the form's root before `mount` runs; may hold the whole form ([above](#one-html-text-for-the-whole-form)) |
-| `css` | Styles for the form; they apply only inside its shadow root |
+| `css` | Styles for the form; they apply only inside its shadow root, after the plugin's Jenkins look ([below](#csp-and-styling)) |
 | `schema` | JSON Schema the controller checks every value against (subset below) |
 | `defaultJson` | The value for builds that bring none (cron, `build` without parameters) |
 | `description` | Shown above the form |
@@ -566,8 +566,8 @@ code approved only for the sandbox needs a fresh approval once its
 Jenkinsfile drops `sandbox: true`.
 
 For authors: the frame is a separate document, so styles and theme come from
-`css` and from the Jenkins theme colors the page copies into the frame when
-it loads. A theme change after that does not reach the frame.
+`css`, the plugin's `jenkins-look.css` and the Jenkins theme colors the page copies
+into the frame when it loads. A theme change after that does not reach the frame.
 
 ### Validation and limits
 
@@ -685,6 +685,8 @@ Where the preview differs from Jenkins:
 
 - It loads none of Jenkins's stylesheets, so a form sees the fallbacks of the
   Jenkins variables it uses, such as `#ccc` in `var(--input-border, #ccc)`.
+  The plugin's `jenkins-look.css` does load, with Jenkins's light theme as its
+  fallbacks.
 - `ui.job` is `preview`.
 - `alpine3` and `vue3` show the error of a Jenkins that enforces CSP.
 - The value check runs `pattern` as a JavaScript regular expression without
@@ -730,6 +732,13 @@ event handlers (`onclick="…"`) do not run: a parameter refuses them, and in a
 panel's `html` they stay dead. Attach handlers in the module. Put styles in
 `css` or in a `<style>` of a single-file `html`. Recommended: set Jenkins's Resource Root URL, so
 workspace files and artifacts are not served from the Jenkins origin.
+
+Jenkins's stylesheet does not reach into a form's shadow root, so the plugin
+adds its own `jenkins-look.css` there first. It gives plain inputs, selects,
+textareas, checkboxes, buttons and fieldsets Jenkins's look, from the same
+theme variables, dark theme included. Every rule in it sits in `:where()`, so
+any rule in your `css` wins. Layout stays yours: a label with its field below
+it is `display: grid` in your `css`, as in the examples.
 
 ## How to run
 

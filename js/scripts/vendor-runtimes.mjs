@@ -28,7 +28,7 @@ function banner(id) {
 
 // Size budgets, gzip bytes. Growing past one is a decision: raise it in the same commit.
 const BUDGETS = {
-  'preact11-htm3': 8 * 1024, 'schema-form': 9 * 1024, host: 4 * 1024, 'sandbox-boot': 2 * 1024,
+  'preact11-htm3': 8 * 1024, 'schema-form': 9 * 1024, host: 4.5 * 1024, 'sandbox-boot': 2 * 1024,
   'alpine3-csp': 25 * 1024, alpine3: 21 * 1024, vue3: 68 * 1024,
 };
 const gzipSize = (text) => gzipSync(text, { level: 9 }).length;
@@ -36,7 +36,7 @@ function budget(id, text) {
   const size = gzipSize(text);
   const limit = BUDGETS[id];
   if (limit === undefined) throw new Error(`no size budget for ${id}; add one to BUDGETS`);
-  console.log(`${id}: ${(size / 1024).toFixed(1)} KB gzip (budget ${(limit / 1024).toFixed(0)} KB)`);
+  console.log(`${id}: ${(size / 1024).toFixed(1)} KB gzip (budget ${(limit / 1024).toFixed(1)} KB)`);
   return size <= limit;
 }
 

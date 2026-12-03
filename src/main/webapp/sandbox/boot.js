@@ -73,12 +73,15 @@ async function start(init, port) {
     const host = document.createElement('div');
     document.body.append(host);
     const shadow = host.attachShadow({ mode: 'open' });
-    shadow.adoptedStyleSheets = [baseSheet];
-    if (init.css) {
+    // init.base is jenkins-look.css, Jenkins's look for plain elements, as on the page.
+    const sheets = [baseSheet];
+    for (const text of [init.base, init.css]) {
+      if (!text) continue;
       const sheet = new CSSStyleSheet();
-      sheet.replaceSync(init.css);
-      shadow.adoptedStyleSheets = [baseSheet, sheet];
+      sheet.replaceSync(text);
+      sheets.push(sheet);
     }
+    shadow.adoptedStyleSheets = sheets;
     const root = document.createElement('div');
     root.className = 'build-ui-container';
     if (init.html) root.innerHTML = init.html;

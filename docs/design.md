@@ -38,6 +38,7 @@ part of this repository. Where the two disagree, this document wins.
 | Git Parameter parity | `gitRefs` gains `repository`, `search`, `offset` and a `total` count; `x-git-repository` narrows `x-git-ref`. A JenkinsRule test compares both plugins' lists on one repository (section 16) | The RFC: "do not replace it until parity is demonstrated". |
 | Forms kept in the repository | `formFrom: '<folder>'` reads `form.mjs`, `form.html`, `form.css`, `schema.json` and `default.json` from the head of the job's branch through the SCM API (owner, 2026-10-27); section 14 | Jenkins stores parameter definitions in the job, so an inline form changes only after a build runs the new Jenkinsfile. Reading the branch head shows a push on the next page load. |
 | Single-file form | One `<script type="module">` and any `<style>` in `html` or `form.html` are split out on the controller (owner, 2026-10-27); section 14 | No browser loads HTML modules, and Jenkins's CSP blocks inline scripts. Design choice, not measured here. |
+| Default look | The plugin's `jenkins-look.css` goes into every form's and panel's shadow root (and the sandbox frame) before the form's own `css`. It styles plain inputs, selects, textareas, checkboxes, buttons and fieldsets from Jenkins's theme variables, every selector in `:where()` (owner, 2026-12-03: forms should look like Jenkins) | Jenkins's stylesheet stops at the shadow root, so forms showed browser defaults. Theme variables do cross it. Zero specificity keeps any author rule ahead of the default. |
 | Parked | TSX through swc4j, Remote DOM (a worker whose DOM the page mirrors), Web Awesome pack | No current need justifies the cost; the iframe sandbox covers isolation. |
 
 ## 2. Module contract (Tested)
@@ -407,12 +408,13 @@ serving plugins for it (about a year back), or when a needed API is newer.
 Java follows the baseline. CI always tests the minimum line and the current
 LTS line. Every raise goes in `CHANGELOG.md`.
 
-Size budgets (gzip): host 4 KB, sandbox boot script 2 KB, `preact11-htm3`
+Size budgets (gzip): host 4.5 KB, sandbox boot script 2 KB, `preact11-htm3`
 8 KB, `schema-form` 9 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 68 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 3.9, 1.6, 6.7, 7.5, 23.3, 19.4 and 65.6 KB. The host
+taken in the commit that raises it. Today: 4.1, 1.8, 6.7, 7.4, 23.3, 19.4 and 65.6 KB. The host
 budget went from 3 to 4 KB with the sandbox, whose frame setup and message
-handling added 1 KB to `host.js`.
+handling added 1 KB to `host.js`, and to 4.5 KB with `jenkins-look.css`,
+whose loading and wiring took `host.js` to 4217 bytes.
 
 ## 12. Alpine and Vue runtimes (Tested)
 

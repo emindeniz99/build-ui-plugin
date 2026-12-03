@@ -15,6 +15,10 @@ baseSheet.replaceSync(`
   .build-ui-error { color: color-mix(in oklch, var(--error-color, #c00) 65%, var(--text-color, #000)); white-space: pre-wrap; }
   iframe { display: block; width: 100%; height: 0; border: 0; }
 `);
+// Jenkins's look for plain inputs, selects, buttons and fieldsets; a form's own css comes after it.
+const lookSheet = new CSSStyleSheet();
+const lookCss = fetch(`${resURL}/plugin/build-ui/jenkins-look.css`).then((r) => (r.ok ? r.text() : ''), () => '')
+  .then((text) => { lookSheet.replaceSync(text); return text; });
 
 // Runtimes marked data-eval compile templates with eval. Enforced CSP blocks it,
 // and Alpine then leaves the form blank with only console warnings, so check
@@ -126,14 +130,13 @@ async function mountOne(el) {
       cssKey ? fetchText(cssKey, signal) : null,
       htmlKey ? fetchText(htmlKey, signal) : null,
       moduleKey ? import(contentURL + moduleKey) : null,
+      lookCss,
     ]);
     // Removed while loading: mount would get a signal that has already fired.
     if (signal.aborted) return;
-    if (css) {
-      const sheet = new CSSStyleSheet();
-      sheet.replaceSync(css);
-      shadow.adoptedStyleSheets = [baseSheet, sheet];
-    }
+    const sheet = new CSSStyleSheet();
+    if (css) sheet.replaceSync(css);
+    shadow.adoptedStyleSheets = [baseSheet, lookSheet, sheet];
     const root = document.createElement('div');
     root.className = 'build-ui-container';
     if (html) root.innerHTML = html;
@@ -161,10 +164,11 @@ async function mountOne(el) {
 // message carrying a MessagePort, and only that port is listened to afterwards.
 async function mountSandboxed(el, textarea, signal) {
   const { runtime, module, css: cssKey, html: htmlKey } = el.dataset;
-  const [css, html, doc] = await Promise.all([
+  const [css, html, doc, base] = await Promise.all([
     cssKey ? fetchText(cssKey, signal) : null,
     htmlKey ? fetchText(htmlKey, signal) : null,
     fetchText(`frame?runtime=${encodeURIComponent(runtime)}${module ? `&module=${encodeURIComponent(module)}` : ''}`, signal),
+    lookCss,
   ]);
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', 'allow-scripts');
@@ -199,6 +203,7 @@ async function mountSandboxed(el, textarea, signal) {
         value: parseJson(textarea.value, {}),
         html,
         css,
+        base,
         theme: theme(el),
       }, '*', [port2]);
     }, { once: true });

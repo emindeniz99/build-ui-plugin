@@ -341,7 +341,7 @@ export async function startPreview({ target, param, data, port = 4380, root, run
   };
   const json = (res, status, value) => send(res, status, 'application/json;charset=UTF-8', JSON.stringify(value), { 'Cache-Control': 'no-store' });
   const html = (res, text) => send(res, 200, 'text/html;charset=UTF-8', text, { 'Content-Security-Policy': CSP, 'Cache-Control': 'no-store' });
-  const file = (res, full, headers = {}) => send(res, 200, 'text/javascript;charset=UTF-8', readFileSync(full), { 'Cache-Control': 'no-cache', ...headers });
+  const file = (res, full, headers = {}) => send(res, 200, full.endsWith('.css') ? 'text/css;charset=UTF-8' : 'text/javascript;charset=UTF-8', readFileSync(full), { 'Cache-Control': 'no-cache', ...headers });
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -409,7 +409,7 @@ export async function startPreview({ target, param, data, port = 4380, root, run
         }
       } else if (req.method === 'GET' && p.startsWith(PLUGIN_URL)) {
         const rest = p.slice(PLUGIN_URL.length);
-        if (rest === 'host.js' || RUNTIME_FILES.includes(rest)) file(res, path.join(WEBAPP, rest));
+        if (rest === 'host.js' || rest === 'jenkins-look.css' || RUNTIME_FILES.includes(rest)) file(res, path.join(WEBAPP, rest));
         else send(res, 404, 'text/plain', 'not found\n');
       } else if (req.method === 'GET' && p === '/favicon.ico') {
         // Chrome asks for one; a 404 would print a console error that looks like the form's.
