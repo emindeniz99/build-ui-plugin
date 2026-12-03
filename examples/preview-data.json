@@ -2,6 +2,15 @@
   "jenkinsRuns": {
     "$cases": [
       {
+        "args": { "parameter": "ROLLOUT" },
+        "answer": [
+          { "number": 12, "displayName": "#12", "description": null, "result": null, "building": true, "timestamp": 1792000600000, "duration": 0, "url": "job/preview/12/", "config": { "ref": "feature/checkout", "services": ["web"], "env": "dev", "strategy": "rolling", "canaryPercent": 10 } },
+          { "number": 11, "displayName": "#11", "description": null, "result": "SUCCESS", "building": false, "timestamp": 1792000000000, "duration": 52000, "url": "job/preview/11/", "config": { "ref": "main", "services": ["api", "web"], "env": "staging", "strategy": "canary", "canaryPercent": 20 } },
+          { "number": 10, "displayName": "#10", "description": null, "result": "FAILURE", "building": false, "timestamp": 1791996400000, "duration": 31000, "url": "job/preview/10/", "config": { "ref": "main", "services": ["api"], "env": "dev", "strategy": "rolling", "canaryPercent": 10 } },
+          { "number": 9, "displayName": "#9", "description": null, "result": "SUCCESS", "building": false, "timestamp": 1791900000000, "duration": 64000, "url": "job/preview/9/", "config": { "ref": "release/1.4", "services": ["api", "web", "worker", "scheduler"], "env": "prod", "strategy": "blue-green", "canaryPercent": 10 } }
+        ]
+      },
+      {
         "args": { "parameter": "DEPLOY" },
         "answer": [
           { "number": 42, "displayName": "#42", "description": null, "result": "SUCCESS", "building": false, "timestamp": 1792000000000, "duration": 61000, "url": "job/preview/42/", "config": { "branch": "main", "envs": ["env-1", "env-3"], "services": ["api"], "autoDeploy": true } },
