@@ -344,7 +344,8 @@ when a real form needs fine-grained updates that Preact cannot keep fast.
 
 - Safari behaves as Playwright's WebKit builds do. The browser suite passes
   in Chromium, Firefox and WebKit 26.0 (Playwright 1.56.1) and 27.2
-  (Playwright 1.64.1); sections 12 and 13 list where the engines differ.
+  (Playwright 1.64.1 and 1.65.1); sections 12 and 13 list where the engines
+  differ.
 - In a multibranch job, a branch's Jenkinsfile writes its parameter
   definitions into that branch job (section 3).
 
@@ -381,7 +382,6 @@ JenkinsRule tests, 8 browser tests).
   release-please opens the 0.1.0 pull request, and merging it tags the
   release and starts the `release` workflow; neither has run yet. README »
   Release lists the steps before the first one.
-- Firefox and WebKit on the minimum line: CI runs them on 2.580.1 only.
 - Safari and mobile browsers: not tested.
 - `formFrom` with an SCM other than Git, or with a remote that needs
   credentials: the tests use local Git repositories without credentials
@@ -529,8 +529,8 @@ Jenkins.
 ## 13. Sandboxed forms (Tested)
 
 `SandboxTest` (JenkinsRule) covers the endpoints; `js/e2e/sandbox.spec.mjs`
-covers the browser side: Chromium on Jenkins 2.541.1 and 2.580.1, Firefox and
-WebKit on 2.580.1 (CI).
+covers the browser side: Chromium, Firefox and WebKit on Jenkins 2.541.1 and
+2.580.1 (Firefox and WebKit in CI only).
 
 ### Mechanism
 
@@ -666,7 +666,7 @@ in `script-src` instead of `'self'`, and the same markup as `srcdoc`.
 tests), eleven checker tests and `js/e2e/form-from.spec.mjs` cover this
 section, with local Git repositories. The measurements below were taken on
 Jenkins 2.541.1; CI runs the tests on 2.541.1 and 2.580.1, and the browser
-test in Chromium, Firefox and WebKit on 2.580.1.
+test in Chromium, Firefox and WebKit on both.
 
 The problem, in the owner's words: "I changed the HTML in the Jenkinsfile
 and pushed to git. The UI does not come up with the new version right
@@ -1110,7 +1110,7 @@ quickly and shows them live, for example a cluster's state on a deploy form.
   (section 11). Revisit when a page with many forms watching one query
   loads the controller.
 
-## 18. Jenkins as code (Job DSL, JCasC)
+## 18. Jenkins as code (Job DSL, JCasC) (Tested)
 
 The owner asked on 2026-12-03 that the plugin fit teams that keep Jenkins in
 code: Jenkinsfiles, Job DSL seed scripts and Configuration as Code (JCasC).

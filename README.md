@@ -30,19 +30,20 @@ frontend build step.
 
 0.1.0 is ready to release (see [`CHANGELOG.md`](./CHANGELOG.md)) and has no
 tag yet; [Release](#release) lists the steps. Every test passed on Jenkins 2.541.1 and 2.580.1 on 2026-10-27.
-On 2026-12-03 the project has 114 JenkinsRule tests, 44 plain unit tests,
-54 browser tests under enforced CSP, 48 Node tests of the checker, the
+On 2026-12-03 the project has 135 JenkinsRule tests, 50 plain unit tests,
+56 browser tests under enforced CSP, 49 Node tests of the checker, the
 preview and the types, and 3 browser tests of the preview; all passed on
-2.541.1, the browser tests in Chromium. Maven reports 168 Java tests: our
-158 plus 10 that the plugin parent generates, one of them skipped. The reference
+2.541.1, the browser tests in Chromium. Maven reports 195 Java tests: our
+185 plus 10 that the plugin parent generates, one of them skipped. The reference
 form is [`examples/reference.Jenkinsfile`](./examples/reference.Jenkinsfile)
 (56 lines). Design, measurements and open questions:
 [`docs/design.md`](./docs/design.md).
 
-Browser support: the 54 browser tests pass in CI in Chromium on 2.541.1 and
-in Chromium, Firefox and WebKit on 2.580.1. CI uses Playwright 1.64.1's
-builds (Chromium 156, Firefox 157, WebKit 27.2); they passed with 1.56.1's
-builds (Chromium 141, Firefox 142, WebKit 26.0) too. Nobody has tested Safari itself or
+Browser support: the browser tests pass in CI in Chromium, Firefox and WebKit
+on 2.541.1 and 2.580.1. CI uses Playwright 1.65.1's builds (Chromium 159,
+Firefox 159, WebKit 27.2); they passed with 1.64.1's builds (Chromium 156,
+Firefox 157, WebKit 27.2) and 1.56.1's (Chromium 141, Firefox 142, WebKit
+26.0) too. Nobody has tested Safari itself or
 a mobile browser. Two engine differences matter to users: WebKit reports
 nothing in [report-only mode](#runtimes-that-need-eval-off-by-default), and
 a [sandboxed form](#sandboxed-forms-optional) in WebKit sends your cookies
