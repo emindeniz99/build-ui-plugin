@@ -100,16 +100,17 @@ export async function watch(page) {
   const expected = /status of 405 \(Method Not Allowed\)/;
   page.on('console', (m) => { if (m.type() === 'error' && !expected.test(m.text())) problems.push(m.text()); });
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
-  // Leaving the page cancels Jenkins's own requests (the build history poll), and WebKit
-  // reports each cancelled fetch as an unhandled "TypeError: Load failed", before Playwright
-  // sees the navigation start. That error is dropped only when the main frame commits a new
-  // document within 2 s after it.
+  // Leaving the page cancels Jenkins's own requests (the build history poll), and WebKit and
+  // Firefox 159 report each cancelled fetch as an unhandled error, before Playwright sees the
+  // navigation start. That error is dropped only when the main frame commits a new document
+  // within 2 s after it.
+  const cancelledFetch = ['TypeError: Load failed', 'NetworkError when attempting to fetch resource.'];
   const cancelled = [];
-  page.on('pageerror', (e) => { if (e.message === 'TypeError: Load failed') cancelled.push(Date.now()); });
+  page.on('pageerror', (e) => { if (cancelledFetch.includes(e.message)) cancelled.push({ at: Date.now(), problem: `pageerror: ${e.message}` }); });
   page.on('framenavigated', (f) => {
     if (f !== page.mainFrame()) return;
-    for (const at of cancelled.splice(0)) {
-      const i = problems.indexOf('pageerror: TypeError: Load failed');
+    for (const { at, problem } of cancelled.splice(0)) {
+      const i = problems.indexOf(problem);
       if (Date.now() - at < 2000 && i >= 0) problems.splice(i, 1);
     }
   });
