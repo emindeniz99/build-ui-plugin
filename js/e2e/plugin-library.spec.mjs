@@ -5,6 +5,7 @@ import { test, expect } from '@playwright/test';
 import { pipelineJob, build, watch } from './jenkins.mjs';
 
 const LIBRARY = 'plugin/build-ui/runtimes/preact11-htm3.js';
+const MISSING = 'plugin/build-ui-no-such-plugin/library.js';
 
 /** A runtime 'none' form whose module tries each URL, relative to its own, and submits what happened. */
 function job(sandbox, urls) {
@@ -30,7 +31,7 @@ test('a form on the page imports a library from another plugin\'s folder under e
   await pipelineJob(request, 'plugin-library-page', job(false, {
     library: `../${LIBRARY}`,
     // A plugin that is not installed: the form can catch it and say so.
-    missing: '../plugin/build-ui-no-such-plugin/library.js',
+    missing: `../${MISSING}`,
   }));
   await build(request, 'plugin-library-page');
   const problems = await watch(page);
@@ -42,8 +43,10 @@ test('a form on the page imports a library from another plugin\'s folder under e
     library: 'loaded, render is function',
     missing: 'failed: TypeError',
   });
-  // The missing plugin's file answers 404, which Chromium logs; no CSP violation and nothing else.
-  expect(problems.filter((p) => !p.includes('404')), problems.join('\n')).toEqual([]);
+  // Jenkins answers the missing plugin's file with a 404 HTML page. Chromium logs the 404; Firefox 159
+  // logs that it refused text/html as a module, naming the file. A CSP violation or anything else fails.
+  const expected = (p) => !p.startsWith('CSP') && (p.includes('404') || p.includes(MISSING));
+  expect(problems.filter((p) => !expected(p)), problems.join('\n')).toEqual([]);
 });
 
 test('a sandboxed form cannot import another plugin\'s library: Jenkins sends it without a CORS header', async ({ page, request }) => {
