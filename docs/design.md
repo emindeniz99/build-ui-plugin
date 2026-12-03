@@ -1081,28 +1081,71 @@ code: Jenkinsfiles, Job DSL seed scripts and Configuration as Code (JCasC).
   example showed one YAML file that sets up the controller, its build-ui
   settings and its jobs.
 
-### Decisions (Proposal)
+### Decisions
 
 | Topic | Decision | Reason |
 |---|---|---|
-| Job DSL support | No Job DSL code in the plugin. Job DSL's dynamic DSL builds `uiParameter { ... }` from the `@DataBoundConstructor`, the `@DataBoundSetter` fields and the `@Symbol` that the Jenkinsfile already uses | One set of fields for every surface. A hand-written DSL extension would be a second contract to keep in step with section 11 |
-| Dependencies | `job-dsl` joins `configuration-as-code` as a test-scoped dependency. The plugin needs neither at runtime | A Jenkins without them installs nothing extra |
-| Examples | `examples/jenkins-as-code/` holds a `jenkins.yaml` with a credential, the `buildUi` settings and a `jobs:` script, and a script for a Job DSL seed job. The tests load these files as they are | As with the README's YAML, a test reads the text users copy, so the two cannot drift |
-| One owner per parameter | The docs tell users to define a `uiParameter` either in the seed or in the Jenkinsfile, not in both | Both write the job's parameter list. Which one wins after a build is to be measured (below) |
+| Job DSL support | No Job DSL code in the plugin. Job DSL's dynamic DSL builds `uiParameter { ... }` from the `@DataBoundConstructor`, the `@DataBoundSetter` fields and the `@Symbol` that the Jenkinsfile already uses, so every field works under its own name (Tested, below) | One set of fields for every surface. A hand-written DSL extension would be a second contract to keep in step with section 11 |
+| Dependencies | `job-dsl` (the BOM's 3732.v9a_c49a_61a_313) joins `configuration-as-code` as a test-scoped dependency. The plugin needs neither at runtime | A Jenkins without them installs nothing extra |
+| Examples | `examples/jenkins-as-code/seed.groovy` holds a Pipeline job and a freestyle job with inline forms; `jenkins.yaml` holds two credentials, an ArgoCD server, a data source and a job whose form comes from `formFrom`. `JobDslTest` loads both files as they are, and checks that each code block in the README's "Jenkins as code" section appears in them | As with the README's YAML, a test reads the text users copy, so the two cannot drift |
+| One owner per parameter | The README tells users to define each parameter either in the seed or in the Jenkinsfile | A parameter defined in both changes hands on every build and every seed run (Limits) |
 | Forms that change without a seed run | For a job built from SCM, the seed sets `formFrom`, and the form follows the branch head (section 14) | A seed script, like a Jenkinsfile, changes an inline form only when it runs again |
+| `${...}` in JCasC | The README and the comment at the top of `jenkins.yaml` say to write `^${` inside `jobs:`, or to keep the form out of the YAML | JCasC empties an unknown `${...}` and only logs a warning (Limits), and form modules are full of them. The plugin cannot help: JCasC substitutes before Job DSL runs |
 
-### To test
+### Tested (2026-12-03)
 
-1. A seed script creates a Pipeline job and a freestyle job, each with a
-   `uiParameter` that sets the fields the setters offer. The jobs hold a
-   `UiParameterDefinition` with those values, *Build with Parameters*
-   renders the form root, a valid value reaches the build and an invalid
-   one gets 400.
-2. Assumption: the dynamic DSL creates the parameter through its setters,
-   so a bad `schema` fails the seed run with the setter's message, as a bad
-   Jenkinsfile fails its build.
-3. The example `jenkins.yaml`, loaded through JCasC, sets the settings and
-   creates the job.
-4. Whether a seed script in Job DSL's Groovy sandbox can use `uiParameter`.
-5. A job whose seed defines a `uiParameter` and whose Jenkinsfile declares
-   `parameters`: which parameters the job keeps after a build.
+`JobDslTest` (six JenkinsRule tests, and one that compares the README with
+the example files) covers this section on Jenkins 2.541.1
+with Job DSL 3732.v9a_c49a_61a_313 and Configuration as Code
+2121.v86fe99d4b_b_a_b_.
+
+- The example seed creates `deploy`, a Pipeline job (name, description,
+  runtime, module, css, schema, defaultJson), and `smoke-test`, a freestyle
+  job (runtime `none`, a single-file `html`, schema, defaultJson,
+  `sandbox(true)`). Its run logs no Job DSL warning. Each job holds a
+  `UiParameterDefinition` with those values.
+- Before either job has built, *Build with Parameters* renders the form
+  root with content keys. The controller split the single-file `html` into
+  a module, as it does for a Jenkinsfile. A valid value sent to
+  `buildWithParameters` reached the build (`params` in Pipeline, the
+  environment in freestyle); an invalid one for `deploy` got 400 and
+  started nothing.
+- Job DSL creates the parameter through its setters (Fact: job-dsl's
+  `DescribableContext` calls structs' `instantiate`, read in the bytecode).
+  A `schema` with `$ref` failed the seed run with "keyword '$ref' is not
+  supported", and the job was not created.
+- `jenkins.yaml` through `ConfigurationAsCode.configure`: the system
+  message, two *Secret text* credentials from `${ARGOCD_TOKEN}` and
+  `${RELEASES_TOKEN}`, the ArgoCD server, the data source, and
+  `shop-deploy` with a lightweight *Pipeline script from SCM* definition and
+  `formFrom: 'forms/deploy'`. The test sets the two variables as system
+  properties, which JCasC's environment source reads before environment
+  variables (Fact: `EnvSecretSource`, bytecode). It does not open the form,
+  which would contact git.example.com; `FormFromTest` covers formFrom in
+  such a job.
+- Script security on: a user with Overall/Read and Job Read, Discover,
+  Build, Create and Configure, Agent Build and no Administer ran the example
+  seed in Job DSL's Groovy sandbox, and both jobs got their forms.
+
+### Limits
+
+- JCasC replaces `${...}` everywhere in the YAML, scripts included, before
+  Job DSL reads them. In a module, `` `[${ui.name}]` `` became `` `[]` ``
+  and Jenkins logged "Found unresolved variable 'ui.name'. Will default to
+  empty string" at WARNING; `^${ui.name}` became `${ui.name}`. A seed
+  script's `'''` strings keep `${...}`.
+- A seed and a Jenkinsfile that both write parameters. Declarative's
+  `parameters` keeps a parameter it did not define: after a build, the
+  Jenkinsfile's `NOTE` and the seed's `FORM` were both there. With the same
+  name, the first build was queued with the seed's `FORM` and got its
+  default; the Jenkinsfile's definition replaced it during that build and
+  served the next one. The next seed run put the seed's `FORM` back and
+  removed `NOTE` until the next build.
+- In a seed script, a closure parameter called `name` hides the DSL's
+  `name(...)`: `each { name, value -> ... uiParameter { name('X') } }`
+  failed the seed run with "No signature of method:
+  java.lang.String.call()".
+- Not tested: Job DSL's script approval outside its sandbox, seed scripts
+  read from a workspace (`targets`), JCasC's `file:` and `url:` script
+  sources, and the example forms in a browser. `JobDslTest` renders the
+  form pages without JavaScript.
