@@ -406,8 +406,9 @@ JenkinsRule tests, 8 browser tests).
 - The Git Parameter comparison and the integration tests over HTTP or SSH
   remotes: CI runs them on 2.541.1 and 2.580.1, with `file:` repositories
   only (section 16).
-- A configured source against a real Kubernetes, Prometheus or GraphQL
-  server: the tests use local HTTP and HTTPS servers (section 17).
+- A configured source against a real Kubernetes server. Public GraphQL and
+  Prometheus servers were measured once by hand; the tests use local HTTP
+  and HTTPS servers (section 17).
 
 ## 11. Compatibility and upgrades (Policy)
 
@@ -1099,6 +1100,22 @@ quickly and shows them live, for example a cluster's state on a deploy form.
   with a header is refused before any request. Mutants that stopped
   escaping quotes, stopped finding keys, or dropped the body from the cache
   key each failed a test.
+
+### Against public servers (2026-12-09)
+
+The tests above use local servers. `js/lab/real-sources.mjs` configured two
+sources in `hpi:run` against public demo servers and asked each through
+`/build-ui/query`, with Jenkins's proxy settings pointing at the network's
+proxy:
+
+| Source | Ask | Answer |
+|---|---|---|
+| GraphQL `POST` (`countries.trevorblades.com`), `code = [A-Z]{2}`, three fields | `{code: "TR"}` | 200 in 872 ms: `{"name":"Turkey","capital":"Ankara","currency":"TRY"}` |
+| The same | `{code: "tr"}` | 400 in 4 ms, the pattern error; nothing sent upstream |
+| Prometheus `GET` (`prometheus.demo.prometheus.io`), `items = /data/result` | `{metric: "up"}` | 200 in 800 ms: one row per target with `job`, `instance`, `value` |
+| GraphQL again, inside `cacheSeconds` | `{code: "TR"}` | 200 in 3 ms, from the cache |
+
+A real Kubernetes API server was not tried.
 
 ### Limits
 
