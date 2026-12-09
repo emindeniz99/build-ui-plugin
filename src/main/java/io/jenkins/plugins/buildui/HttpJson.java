@@ -50,13 +50,25 @@ final class HttpJson {
      * another source's request.
      */
     static Answer send(String method, URI uri, String jsonBody, Map<String, String> headers, SSLContext tls, String who) {
-        HttpRequest.Builder request = HttpRequest.newBuilder(uri)
-                .timeout(Duration.ofSeconds(10))
-                .header("Accept", "application/json");
+        HttpRequest.Builder request;
+        try {
+            request = HttpRequest.newBuilder(uri);
+        } catch (IllegalArgumentException e) {
+            // The JDK's message quotes the URL, which may hold a user name and password.
+            throw new IllegalArgumentException(who + " has a URL that Java's HTTP client refuses");
+        }
+        request.timeout(Duration.ofSeconds(10)).header("Accept", "application/json");
         if (jsonBody != null) {
             request.header("Content-Type", "application/json");
         }
-        headers.forEach(request::header);
+        try {
+            headers.forEach(request::header);
+        } catch (IllegalArgumentException e) {
+            // The JDK's message quotes the header value, which is the credential (for example a token
+            // saved with a trailing line break). Neither it nor the exception as cause may reach the browser.
+            throw new IllegalArgumentException(who + " has a credential or header that HTTP cannot send,"
+                    + " such as one with a line break; check the saved secret");
+        }
         request.method(method, jsonBody == null
                 ? HttpRequest.BodyPublishers.noBody()
                 : HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8));

@@ -173,6 +173,21 @@ class DataSourcesTest {
     }
 
     @Test
+    void aSecretHttpCannotCarryFailsWithoutReachingTheBrowser() throws Exception {
+        // A token read from a file often ends with a line break; the JDK refuses the header and quotes it.
+        SystemCredentialsProvider.getInstance().getCredentials().add(
+                new StringCredentialsImpl(CredentialsScope.GLOBAL, "newline-token", "", Secret.fromString("s3cret-t0ken\n")));
+        HttpDataSource source = new HttpDataSource("newline", base + "/status/{service}");
+        source.setCredentialsId("newline-token");
+        BuildUiConfiguration.get().setDataSources(List.of(source));
+        Page answer = query("newline", "{\"service\":\"api\"}");
+        assertEquals(400, answer.getWebResponse().getStatusCode());
+        assertFalse(body(answer).contains("s3cret"), body(answer));
+        assertTrue(body(answer).contains("data source 'newline' has a credential or header that HTTP cannot send"), body(answer));
+        assertEquals(List.of(), requests);
+    }
+
+    @Test
     void aRedirectIsNotFollowedAndARefusedCredentialIsNamedWithoutTheUrl() throws Exception {
         Page moved = query("moved", "{\"x\":\"a\"}");
         assertEquals(400, moved.getWebResponse().getStatusCode());
