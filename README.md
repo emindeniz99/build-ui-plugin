@@ -4,6 +4,15 @@ A Jenkins plugin (plugin ID `build-ui`) that lets a Jenkinsfile define a rich,
 reactive build form in HTML, CSS and browser-native JavaScript, with no
 frontend build step.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/deploy-console-dark.png">
+  <img alt="The deploy console form on Build with Parameters: environment cards with each environment's last deploy, service cards with the version each one runs, a production check and the rollout plan" src="docs/images/deploy-console-light.png" width="720">
+</picture>
+
+[`examples/deploy-console.Jenkinsfile`](./examples/deploy-console.Jenkinsfile)
+on *Build with Parameters*, in Jenkins's default theme and in the Dark Theme
+plugin's theme (shown when your browser prefers dark).
+
 ## Why
 
 - **Problem:** Jenkins jobs need build forms that react to the user: hide a
