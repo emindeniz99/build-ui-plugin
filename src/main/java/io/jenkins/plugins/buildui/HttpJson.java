@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.net.ssl.SSLContext;
+import jenkins.model.Jenkins;
 
 /**
  * One request to a server an admin configured, for a data provider: bounded
@@ -45,9 +46,9 @@ final class HttpJson {
 
     /**
      * A {@code jsonBody} goes as {@code application/json}; a {@code tls}
-     * context carries a client certificate. Each call builds its own client,
+     * context carries a client certificate. Such a call builds its own client,
      * so a connection that presented one source's certificate never carries
-     * another source's request.
+     * another source's request; calls without one share a client.
      */
     static Answer send(String method, URI uri, String jsonBody, Map<String, String> headers, SSLContext tls, String who) {
         HttpRequest.Builder request;
@@ -72,13 +73,7 @@ final class HttpJson {
         request.method(method, jsonBody == null
                 ? HttpRequest.BodyPublishers.noBody()
                 : HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8));
-        HttpClient.Builder builder = ProxyConfiguration.newHttpClientBuilder()
-                .connectTimeout(Duration.ofSeconds(5))
-                .followRedirects(HttpClient.Redirect.NEVER);
-        if (tls != null) {
-            builder.sslContext(tls);
-        }
-        HttpClient client = builder.build();
+        HttpClient client = tls == null ? shared() : builder().sslContext(tls).build();
         // The request timeout ends when the headers arrive, so the body needs its own bound.
         CompletableFuture<HttpResponse<byte[]>> exchange =
                 client.sendAsync(request.build(), info -> new CappedBody(MAX_RESPONSE_BYTES + 1));
@@ -96,6 +91,31 @@ final class HttpJson {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
             throw new IllegalArgumentException("could not reach " + who + " (" + cause.getClass().getSimpleName() + ")", e);
         }
+    }
+
+    private static HttpClient.Builder builder() {
+        return ProxyConfiguration.newHttpClientBuilder()
+                .connectTimeout(Duration.ofSeconds(5))
+                .followRedirects(HttpClient.Redirect.NEVER);
+    }
+
+    private record Shared(ProxyConfiguration proxy, HttpClient client) {}
+
+    private static Shared shared;
+
+    /**
+     * A client per request kept a selector thread and its connections alive
+     * until the garbage collector found it, and opened a new connection every
+     * time. The settings page replaces Jenkins's proxy object on save, so a
+     * new object means new proxy settings and a new client.
+     */
+    private static synchronized HttpClient shared() {
+        Jenkins jenkins = Jenkins.getInstanceOrNull();
+        ProxyConfiguration proxy = jenkins == null ? null : jenkins.proxy;
+        if (shared == null || shared.proxy() != proxy) {
+            shared = new Shared(proxy, builder().build());
+        }
+        return shared.client();
     }
 
     /** The answer's JSON, once the caller has accepted its status. */
