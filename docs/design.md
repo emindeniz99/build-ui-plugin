@@ -376,11 +376,14 @@ JenkinsRule tests, 8 browser tests).
 
 ## 10. Not built yet
 
-- Closing WebRTC in a sandboxed frame. CSP does not cover it: in Chromium
-  158 a sandboxed frame under Jenkins's enforced policy sent STUN packets to
-  a UDP port of its choosing (`js/lab/webrtc-probe.mjs`, 2026-12-09), and
-  it reports the CSP Level 3 `webrtc 'block'` directive as unrecognized.
-  DNS prefetch is not tested.
+- Closing WebRTC in a sandboxed frame. CSP does not cover it: under
+  Jenkins's enforced policy a sandboxed frame sent STUN packets to a UDP port
+  of its choosing in Chromium 158 and 159 and WebKit 27.2
+  (`js/lab/webrtc-probe.mjs`, 2026-12-09; CI run 48419856041), and Chromium
+  158 reports the CSP Level 3 `webrtc 'block'` directive as unrecognized.
+  Firefox 159 gathered host candidates but sent the probe's loopback STUN
+  server nothing, with or without a policy, so Firefox is not measured. DNS
+  prefetch is not tested.
 - A policy the sandboxed frame enforces itself, such as a CSP `<meta>` naming
   Jenkins's origin in its `srcdoc`. Jenkins sends its policy report-only by
   default, so until an admin enforces it the frame can fetch from any host.
@@ -665,9 +668,10 @@ in `script-src` instead of `'self'`, and the same markup as `srcdoc`.
 - Through `ui.query` the code reads whatever the viewer can read, and it can
   put that into the submitted value, which reaches a build the Jenkinsfile
   author controls.
-- WebRTC is outside CSP: in Chromium 158 a sandboxed frame sent STUN
-  packets to a UDP port of its choosing under Jenkins's enforced policy
-  (`js/lab/webrtc-probe.mjs`).
+- WebRTC is outside CSP: in Chromium 158 and 159 and WebKit 27.2 a
+  sandboxed frame sent STUN packets to a UDP port of its choosing under
+  Jenkins's enforced policy (`js/lab/webrtc-probe.mjs`; Firefox not
+  measured, section 10).
 - Jenkins's policy is report-only by default; until an admin enforces it, the
   frame can fetch from any host.
 - In WebKit the code can send GET requests to Jenkins with the viewer's

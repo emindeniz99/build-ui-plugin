@@ -749,10 +749,11 @@ What the sandbox does not stop:
 - The code can read through `ui.query` whatever you can read and put it into
   the value you submit. The build, which the Jenkinsfile author controls, then
   receives it.
-- WebRTC is outside CSP. In Chromium 158, under Jenkins's enforced policy,
-  a sandboxed frame sent STUN packets to a UDP port the code chose
-  ([`js/lab/webrtc-probe.mjs`](js/lab/webrtc-probe.mjs)), so code can send
-  out what it reads.
+- WebRTC is outside CSP. Under Jenkins's enforced policy, a sandboxed frame
+  sent STUN packets to a UDP port the code chose in Chromium 158 and 159 and
+  WebKit 27.2 ([`js/lab/webrtc-probe.mjs`](js/lab/webrtc-probe.mjs)), so
+  code can send out what it reads. Firefox 159 sent the probe nothing even
+  without a policy, so the probe does not say what Firefox allows.
 - In WebKit the frame's requests to Jenkins made without CORS, such as
   images, carry your session cookie (`SameSite=Lax` does not stop them),
   so the code can make GET requests as you without reading the answers. Chromium and Firefox
