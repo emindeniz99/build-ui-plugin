@@ -14,7 +14,7 @@ history.
   form, `buildWithParameters`, the Pipeline `build` step and the build queue.
 - Runtimes: `preact11-htm3` (Preact 11.2.0, htm 3.1.1), `none` (plain DOM),
   `schema-form` (a form drawn from the schema alone, with `x-show-if`) and
-  `alpine3-csp` (Alpine 3.17.5, CSP build). Alpine starts only inside the
+  `alpine3-csp` (Alpine 3.17.6, CSP build). Alpine starts only inside the
   form; `Alpine.start()` throws.
 - Works in Pipeline and freestyle jobs, in `input` steps
   (`input parameters: [uiParameter(...)]`), and as panels on the build page
@@ -99,7 +99,7 @@ history.
 
 #### Runtimes that need eval (optional)
 
-- `alpine3` (Alpine 3.17.5) and `vue3` (Vue 3.5.46 with its template
+- `alpine3` (Alpine 3.17.6) and `vue3` (Vue 3.5.46 with its template
   compiler), off by default. An admin allows them with *Allow runtimes that
   need eval* or `unclassified.buildUi.allowEvalRuntimes`. They work only
   while Jenkins sends CSP in report-only mode.

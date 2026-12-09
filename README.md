@@ -343,9 +343,9 @@ period.
   `"x-show-if": { "deploy": true }` appears only while its sibling matches, and
   its value is dropped while hidden, from the initial value too. A boolean
   nobody touched is `false`, as its unchecked box shows.
-- `alpine3-csp`: Alpine 3.17.5, CSP build. `runtime` holds `Alpine` and
+- `alpine3-csp`: Alpine 3.17.6, CSP build. `runtime` holds `Alpine` and
   `start(root)`, which starts Alpine inside the form and returns the cleanup.
-  23.3 KB gzipped. Expressions in `html` are property paths and simple calls,
+  23.4 KB gzipped. Expressions in `html` are property paths and simple calls,
   without eval; the logic lives in components the module registers with
   `Alpine.data`, as in the example below.
 
@@ -380,7 +380,7 @@ the page, so give each form its own names, for example after the parameter.
 
 ### Runtimes that need eval (off by default)
 
-`alpine3` (Alpine 3.17.5, 19.5 KB gzipped, same `runtime` as `alpine3-csp`)
+`alpine3` (Alpine 3.17.6, 19.5 KB gzipped, same `runtime` as `alpine3-csp`)
 and `vue3` (Vue 3.5.46 with its template compiler, 66.7 KB gzipped, `runtime`
 holds Vue's whole API) turn templates into code with eval. Jenkins's Content
 Security Policy forbids eval. Jenkins sends that policy in report-only mode
@@ -927,7 +927,7 @@ it is `display: grid` in your `css`, as in the examples.
 
 ## How to run
 
-You need Java 17 or newer and Maven 3.9; the JS tooling uses Node 24.24.0 and
+You need Java 17 or newer and Maven 3.9; the JS tooling uses Node 26.14.0 and
 pnpm 12.26.0 (`js/package.json`). Run the commands from the repository root.
 
 ```bash

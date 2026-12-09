@@ -243,8 +243,8 @@ stricter one (`style-src 'self'`).
 
 | Result | Libraries |
 |---|---|
-| Pass | vanilla JS, vanilla custom element, Preact 11.2.0 + htm 3.1.1 (hooks and signals), lit-html 3.3.3, LitElement, Solid 2.0.4 + `@solidjs/html` 2.0.2, uhtml 5.0.9, Arrow 1.0.6, VanJS 1.6.2, Mithril 2.3.8, `@alpinejs/csp` 3.17.5 |
-| Fail with `EvalError` | `solid-js/html` 1.9.17, Vue 3.5.46 runtime compiler, petite-vue 0.4.1, Alpine 3.17.5 |
+| Pass | vanilla JS, vanilla custom element, Preact 11.2.0 + htm 3.1.1 (hooks and signals), lit-html 3.3.3, LitElement, Solid 2.0.4 + `@solidjs/html` 2.0.2, uhtml 5.0.9, Arrow 1.0.6, VanJS 1.6.2, Mithril 2.3.8, `@alpinejs/csp` 3.17.6 |
+| Fail with `EvalError` | `solid-js/html` 1.9.17, Vue 3.5.46 runtime compiler, petite-vue 0.4.1, Alpine 3.17.6 |
 
 Versions are the ones in `js/pnpm-lock.yaml`, and `js/lab/run3.mjs` reproduces
 every row except `solid-js/html` 1.9.17. That row was measured outside the lab:
@@ -415,8 +415,8 @@ LTS line. Every raise goes in `CHANGELOG.md`.
 Size budgets (gzip): host 4.5 KB, sandbox boot script 2.5 KB, `preact11-htm3`
 8 KB, `schema-form` 9 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 68 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 4.4, 2.1, 6.7, 7.4, 23.3, 19.5 and 66.7 KB
-(Vue 3.5.46 and Alpine 3.17.5). The host
+taken in the commit that raises it. Today: 4.4, 2.1, 6.7, 7.4, 23.4, 19.5 and 66.7 KB
+(Vue 3.5.46 and Alpine 3.17.6). The host
 budget went from 3 to 4 KB with the sandbox, whose frame setup and message
 handling added 1 KB to `host.js`, and to 4.5 KB with `jenkins-look.css`,
 whose loading and wiring took `host.js` to 4217 bytes. `ui.watch` took
@@ -430,8 +430,8 @@ Three runtimes, bundled from `js/runtimes/<id>.mjs` like the others:
 
 | ID | Library | `runtime` holds | Needs eval |
 |---|---|---|---|
-| `alpine3-csp` | `@alpinejs/csp` 3.17.5 | `Alpine`, `start(root)` | no |
-| `alpine3` | `alpinejs` 3.17.5 | `Alpine`, `start(root)` | yes |
+| `alpine3-csp` | `@alpinejs/csp` 3.17.6 | `Alpine`, `start(root)` | no |
+| `alpine3` | `alpinejs` 3.17.6 | `Alpine`, `start(root)` | yes |
 | `vue3` | Vue 3.5.46, `vue.esm-browser.prod.js` (template compiler included) | Vue's whole API | yes |
 
 `contract.json` lists the eval runtimes under `evalRuntimes`. `Runtimes`

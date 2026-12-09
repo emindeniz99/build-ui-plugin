@@ -197,7 +197,7 @@ export interface Preact11Htm3 {
   useId(): string;
 }
 
-/** Alpine 3.17.5's global object; only the parts forms use are typed. */
+/** Alpine 3.17.6's global object; only the parts forms use are typed. */
 export interface AlpineGlobal {
   data(name: string, factory: (...args: any[]) => object): void;
   store(name: string, value?: unknown): any;
