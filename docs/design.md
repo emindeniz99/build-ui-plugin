@@ -243,7 +243,7 @@ stricter one (`style-src 'self'`).
 
 | Result | Libraries |
 |---|---|
-| Pass | vanilla JS, vanilla custom element, Preact 11.2.0 + htm 3.1.1 (hooks and signals), lit-html 3.3.3, LitElement, Solid 2.0.3 + `@solidjs/html` 2.0.1, uhtml 5.0.9, Arrow 1.0.6, VanJS 1.6.2, Mithril 2.3.8, `@alpinejs/csp` 3.17.5 |
+| Pass | vanilla JS, vanilla custom element, Preact 11.2.0 + htm 3.1.1 (hooks and signals), lit-html 3.3.3, LitElement, Solid 2.0.4 + `@solidjs/html` 2.0.2, uhtml 5.0.9, Arrow 1.0.6, VanJS 1.6.2, Mithril 2.3.8, `@alpinejs/csp` 3.17.5 |
 | Fail with `EvalError` | `solid-js/html` 1.9.17, Vue 3.5.46 runtime compiler, petite-vue 0.4.1, Alpine 3.17.5 |
 
 Versions are the ones in `js/pnpm-lock.yaml`, and `js/lab/run3.mjs` reproduces
@@ -251,7 +251,7 @@ every row except `solid-js/html` 1.9.17. That row was measured outside the lab:
 the lab has no Solid 1.x page or dependency. The table was first measured on
 Preact 11.0.1, Solid 2.0.0-rc.15, VanJS 1.6.1, Vue 3.5.44 and Alpine 3.17.4; on
 2026-12-03 `run3.mjs` gave the same rows on the versions above, in Chrome for
-Testing 158.
+Testing 158, and again on 2026-12-09 after Solid 2.0.4 and `@solidjs/html` 2.0.2.
 
 Bundled with esbuild, minified, gzip: lit-html 3.5 KB, Preact + htm 6.5 KB,
 Preact + htm + signals 8.9 KB, Solid 2.0 RC + html 20.2 KB.
