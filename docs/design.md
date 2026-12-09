@@ -350,7 +350,7 @@ when a real form needs fine-grained updates that Preact cannot keep fast.
 
 - Safari behaves as Playwright's WebKit builds do. The browser suite passes
   in Chromium, Firefox and WebKit 26.0 (Playwright 1.56.1) and 27.2
-  (Playwright 1.64.1 and 1.65.1); sections 12 and 13 list where the engines
+  (Playwright 1.64.1, 1.65.1 and 1.65.2); sections 12 and 13 list where the engines
   differ.
 - In a multibranch job, a branch's Jenkinsfile writes its parameter
   definitions into that branch job (section 3).
@@ -402,9 +402,9 @@ JenkinsRule tests, 8 browser tests).
 - Safari and mobile browsers: not tested.
 - `formFrom` with an SCM other than Git, or with a remote that needs
   credentials: the tests use local Git repositories without credentials
-  (on 2.541.1 and 2.580.1; section 14).
+  (on 2.541.1 and 2.580.3; section 14).
 - The Git Parameter comparison and the integration tests over HTTP or SSH
-  remotes: CI runs them on 2.541.1 and 2.580.1, with `file:` repositories
+  remotes: CI runs them on 2.541.1 and 2.580.3, with `file:` repositories
   only (section 16).
 - A configured source against a real Kubernetes server. Public GraphQL and
   Prometheus servers were measured once by hand; the tests use local HTTP
@@ -685,7 +685,7 @@ in `script-src` instead of `'self'`, and the same markup as `srcdoc`.
 `FormFromTest` (JenkinsRule, 16 tests), `SingleFileHtmlTest` (15 plain unit
 tests), eleven checker tests and `js/e2e/form-from.spec.mjs` cover this
 section, with local Git repositories. The measurements below were taken on
-Jenkins 2.541.1; CI runs the tests on 2.541.1 and 2.580.1, and the browser
+Jenkins 2.541.1; CI runs the tests on 2.541.1 and 2.580.3, and the browser
 test in Chromium, Firefox and WebKit on both.
 
 The problem, in the owner's words: "I changed the HTML in the Jenkinsfile
@@ -911,7 +911,7 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
 `GitRefsProviderTest` (21 tests), `GitParameterParityTest` (5) and
 `IntegrationTest` (4), JenkinsRule with local Git repositories, cover this
 section. The measurements below were taken on Jenkins 2.541.1; CI runs the
-tests on 2.541.1 and 2.580.1.
+tests on 2.541.1 and 2.580.3.
 
 The RFC lists what Git Parameter does that `gitRefs` must match before it
 can replace it: tagFilter, DESCENDING_SMART, repository matching,

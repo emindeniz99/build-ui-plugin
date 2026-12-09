@@ -38,18 +38,19 @@ plugin's theme (shown when your browser prefers dark).
 ## Status
 
 0.1.0 is ready to release (see [`CHANGELOG.md`](./CHANGELOG.md)) and has no
-tag yet; [Release](#release) lists the steps. Every test passed on Jenkins 2.541.1 and 2.580.1 on 2026-10-27.
-On 2026-12-03 the project has 135 JenkinsRule tests, 50 plain unit tests,
-56 browser tests under enforced CSP, 49 Node tests of the checker, the
-preview and the types, and 3 browser tests of the preview; all passed on
-2.541.1, the browser tests in Chromium. Maven reports 195 Java tests: our
-185 plus 10 that the plugin parent generates, one of them skipped. The reference
+tag yet; [Release](#release) lists the steps. CI runs every test on Jenkins
+2.541.1 and 2.580.3. On 2026-12-09 the project has 142 JenkinsRule tests,
+51 plain unit tests, 58 browser tests under enforced CSP, 50 Node tests
+of the checker, the preview and the types, and 3 browser tests of the
+preview; all passed on 2.541.1, the browser tests in Chromium. Maven reports
+203 Java tests: our 193 plus 10 that the plugin parent generates, one
+of them skipped. The reference
 form is [`examples/reference.Jenkinsfile`](./examples/reference.Jenkinsfile)
 (56 lines). Design, measurements and open questions:
 [`docs/design.md`](./docs/design.md).
 
 Browser support: the browser tests pass in CI in Chromium, Firefox and WebKit
-on 2.541.1 and 2.580.1. CI uses Playwright 1.65.1's builds (Chromium 159,
+on 2.541.1 and 2.580.3. CI uses Playwright 1.65.2's builds (Chromium 159,
 Firefox 159, WebKit 27.2); they passed with 1.64.1's builds (Chromium 156,
 Firefox 157, WebKit 27.2) and 1.56.1's (Chromium 141, Firefox 142, WebKit
 26.0) too. Nobody has tested Safari itself or
@@ -975,11 +976,11 @@ builds the plugin at that version, runs its tests, and attaches
 The `release-please` workflow needs the repository setting *Allow GitHub
 Actions to create and approve pull requests* (Settings » Actions » General).
 
-No release has been cut yet (2026-12-03). `CI` and `security` run on every
-push to `main` and pass there. On commit 33a2a1d, CI run 47194759942 passed
-every job: the plugin on 2.541.1 and 2.580.1, the runtime bundles, and the
+No release has been cut yet (2026-12-09). `CI` and `security` run on every
+push to `main` and pass there. On commit 0ecf90d, CI run 48407473559 passed
+every job: the plugin on 2.541.1 and 2.580.3, the runtime bundles, and the
 browser tests in Chromium, Firefox and WebKit on both lines. Security run
-47194760063 passed both of its jobs. The `release-please` run on the same
+48407473493 passed both of its jobs. The `release-please` run on the same
 commit failed with "GitHub Actions is not permitted to create or approve
 pull requests": the setting in step 1 below is still off. `release` runs
 only for a tag, so it has not run yet. Before the first release:
@@ -990,9 +991,9 @@ only for a tag, so it has not run yet. Before the first release:
 3. Merge the `chore(release): release 0.1.0` pull request and check that the
    Release carries `build-ui.hpi` and its checksum.
 
-`security` lints the workflows with zizmor 1.31.1 and scans the repository's
+`security` lints the workflows with zizmor 1.33.1 and scans the repository's
 history for secrets with gitleaks v8.30.1. Neither found anything in run
-47194760063.
+48407473493.
 
 ## Notes / learnings
 
