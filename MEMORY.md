@@ -7,25 +7,21 @@ Learnings entries; git history keeps them.
 
 ## Now
 
-Feature-complete for 0.1.0. On 2026-12-03 every test passed locally on
-2.541.1 (counts in README » Status): parameter, `input` step, `uiPanel`,
-`schema-form`, `jenkinsRuns`, `gitRefs`, `argoCdApp`, admin-configured
-HTTP data sources (GET or POST; Secret text, Basic or client certificate),
-`dataSources` discovery, `ui.watch`, Job DSL and JCasC `jobs:`, the
-extension contract for other plugins (docs/extending.md), optional approval,
-optional sandboxed forms, `formFrom` and single-file html, the checker,
-accessibility checks, `alpine3-csp`, and `alpine3`/`vue3` behind
-`allowEvalRuntimes`. Dev tooling: `pnpm preview`, `js/types/build-ui.d.ts`
-and `pnpm typecheck`; Git Parameter parity for `gitRefs` and integration
-tests with Git Parameter, Active Choices and job renames. `CI` and
-`security` run on every push to `main` and pass there (README » Release has
-the run ids): the plugin on both lines, and the browser suite with
-Playwright 1.65.1 in Chromium, Firefox and WebKit on both lines. Releases come from release-please's pull request; 0.1.0 is not cut yet (README »
-Release). Locally only an older Chromium exists (the cloud container's
-`/opt/pw-browsers/chromium`): run the browser suites with
+Feature-complete for 0.1.0; not released (owner, 2026-12-09: no release
+yet). Counts and the last passing CI runs are in README » Status and »
+Release. Main also has single-file panels and the fixes of the 2026-12-09
+security audit (frame document guard, errors without URLs or credentials,
+a size-bounded answer cache, one shared HTTP client, length-marked
+approval text). CI builds the plugin on 2.541.1 (Java 17) and 2.580.3
+(Java 21 and 25) and runs the browser suite with Playwright 1.65.2 in
+Chromium, Firefox and WebKit. The JS tooling needs Node 26.14.0 and pnpm
+12.26.0; the container's Node 22 cannot run the package scripts. Locally
+only `/opt/pw-browsers/chromium` exists: run the browser suites with
 `CHROMIUM_EXECUTABLE_PATH` (CONTRIBUTING); Firefox and WebKit run only in
-CI. The container's Node 22 cannot run the scripts (Learnings). Open items:
-`docs/design.md` section 10.
+CI. Open items: `docs/design.md` section 10. Repository settings only the
+owner can change (README » Release): the Actions pull-request permission
+release-please needs, Dependabot alerts, secret scanning, private
+vulnerability reporting.
 
 ## Decisions
 
@@ -51,7 +47,7 @@ CI. The container's Node 22 cannot run the scripts (Learnings). Open items:
 - 2026-10-23: approval text marks sandboxed code; a sandbox-only approval does not cover the same code unsandboxed, a page approval covers the sandbox
 - 2026-10-27: `formFrom` reads the form folder from the branch head through SCMFileSystem (owner) — inline forms change only after a build; only multibranch branch jobs and Pipeline-from-SCM; others fail loud
 - 2026-10-27: formFrom cache key is job + folder, not revision — SCMFileSystem knows the revision only after opening; 10 s, 256 entries, failures cached, 20 s read bound
-- 2026-10-27: single-file html (owner): the controller splits one module script and styles out of `html`/`form.html`; classic/src scripts and on*= are errors; uiPanel html not split
+- 2026-10-27: single-file html (owner): the controller splits one module script and styles out of `html`/`form.html`; classic/src scripts and on*= are errors; uiPanel html not split (superseded 2026-12-09)
 - 2026-10-27: the preview reuses check.mjs exports instead of a second parser; its validator ports Schema.validate (JS regex, doubles: documented in schema.mjs); loopback bind plus a Host check against DNS rebinding
 - 2026-10-27: TypeScript 6.0.3 for typecheck, not 7.0.2 — one package without dependencies or install scripts; 7.0.2 pulls a native binary per platform. `strict: false`: TS 6's strict default fails every example module
 - 2026-10-27: gitRefs `repository` is a glob of the job's remote URLs (Git Parameter matches URLs too, by regex); `search` is a case-insensitive substring; paging adds `offset` and a `total` object, shape otherwise unchanged; `x-git-repository` narrows `x-git-ref`
@@ -66,23 +62,21 @@ CI. The container's Node 22 cannot run the scripts (Learnings). Open items:
 - 2026-12-03: another plugin extends build-ui through `DataProvider`, `FormFrom.Reader`/`Files` and the d.ts `Providers` interface only; every other class is internal (design.md section 19, docs/extending.md). A library from another plugin is imported with `import()` of a URL built from `import.meta.url`, on the page only: the sandbox frame's CORS-mode import fails, because Jenkins serves plugin files without Access-Control-Allow-Origin
 - 2026-12-03: data sources take `POST` with a JSON body (placeholders only inside string values, JSON-escaped), Basic auth and Certificate credentials (TLS client auth); one credential per source, picked by its kind; sources stay reads because `/build-ui/query` answers GET without a crumb (design.md section 17)
 - 2026-12-03: not built, with revisit triggers in design.md: server push for `ui.watch`, one watcher shared by forms (section 17), runtimes from other plugins (section 19); check.mjs keeps reporting a static import of `../plugin/` so authors use `import()` in `try`
+- 2026-12-09: a `uiPanel`'s html is split like a form's (supersedes 2026-10-27): a panel script left in html was inert markup
+- 2026-12-09: CI builds the minimum line (2.541.1, Java 17) and the current LTS line (2.580.3, BOM 7436) on Java 21 and 25; the minimum stays (owner)
+- 2026-12-09: JS tooling on Node 26 (active LTS) and pnpm 12.26; TypeScript stays 6.0.3
+- 2026-12-09: approval text markers carry each part's length; approvals given before ask again (no release carried the old format)
+- 2026-12-09: no frame policy of the sandbox's own: WebRTC and the frame's own navigation stay open, so it would not stop exfiltration (design.md section 10)
 
 ## Learnings
 
-- 2026-10-27: `git commit --only` refuses untracked and new files (`pathspec did not match`); stage them with git add
-- 2026-10-27: WebKit 26 matched CSP `'self'` in a sandboxed document's own policy against its opaque origin, so no script ran; WebKit 27.2 runs them. srcdoc frames inherit the page's policy and run in both, so srcdoc stays (js/lab/sandbox-probe.mjs, design.md section 13)
-- 2026-10-27: WebKit ignores a report-only CSP without report-uri, and with one it still neither fires securitypolicyviolation nor reports evals; Firefox logs each report-only eval as a console error
 - 2026-10-27: `vendor:check` also enforces host.js's gzip budget (4.5 KB since 2026-12-03); long comments in host.js count. Run it after any host.js change
-- 2026-10-27: CI uploads Playwright traces of failed tests (artifact `playwright-traces-<line>`); `actions_get download_workflow_run_artifact` gives a short-lived URL, and the pageError and network events sit in `*-trace.trace` / `*-trace.network`
-- 2026-10-27: Playwright looks only for its own browser revision (1.64.1: chromium-1248) under PLAYWRIGHT_BROWSERS_PATH; an older build needs launchOptions.executablePath, which `CHROMIUM_EXECUTABLE_PATH` sets. Ubuntu 26.04 support starts at Playwright 1.61
-- 2026-10-27: on ubuntu-latest (26.04) `playwright install --with-deps` for three engines apt-installs ~185 packages: 3m20s normally, but the Azure apt mirror can crawl at a few kB/s (run 40563677204 attempt 1 hit the 10-minute step timeout); re-run the failed job
 - 2026-12-03: the sandbox frame set the theme's 14px `font-size` on its root, so `rem` was 14px and Jenkins's .625rem radius came out 8.75px; font-size goes on body now
 - 2026-12-03: the full Chrome behind `CHROMIUM_EXECUTABLE_PATH` requests /favicon.ico, and the preview's 404 failed both preview tests on main; the preview answers 204
 - 2026-12-03: a grid item's `display: inline-grid` computes to `grid` (grid items are blockified); a test that pins it asserts `grid`
 - 2026-12-03: jenkins-look's `:focus` glow also hits checkboxes, so a custom switch keeps a halo after a mouse click unless it resets `box-shadow` on `:focus` and draws its ring on `:focus-visible`
 - 2026-12-03: in Jelly `${%…}` text, parentheses are message arguments and `}` ends the expression: `ui.query('ID', args)` or `{service}` in a description made the whole settings page answer 500. Such text goes in help-<field>.html
 - 2026-12-03: a nested record named `Entry` inside an anonymous `LinkedHashMap` subclass resolves to `Map.Entry` there ("name clash … same erasure"); name it something else
-- 2026-12-03: npm 11 refuses to run scripts on Node 22 because `devEngines` asks for 24.22.1 (EBADDEVENGINES); Node 24.22.1 from nodejs.org (SHA-256 checked against SHASUMS256.txt) and `npm i -g --prefix <scratch> pnpm@12.14.0` run every script
 - 2026-12-03: Playwright's `page.clock` also fakes timers in the sandbox's srcdoc frame; a test that ticks one second at a time and checks gaps between answers stays exact to a second without waiting in real time
 - 2026-12-03: SpotBugs flags `size()` in an anonymous `LinkedHashMap` when the outer class also has `size()` (IA_AMBIGUOUS_INVOCATION); `this.size()` compiles the same and still fails, `super.size()` passes. Run `mvn verify`, not only the tests, before a push
 - 2026-12-03: Dependabot's JS group changes the vendored runtime bundles, which it cannot rebuild, so `vendor:check` fails on its pull request: rebuild with `pnpm vendor` on its branch, then merge. A bundle that conflicts with `main` is rebuilt from the merged sources, never merged by hand
@@ -94,7 +88,13 @@ CI. The container's Node 22 cannot run the scripts (Learnings). Open items:
 - 2026-12-03: `@TestExtension` always registers at ordinal 0, and equal ordinals sort by class name (`ExtensionComponent.compareTo`), so `ExtendingTest$StoreReader` comes before `ScmFormReader` without removing it. check.mjs reports `import` statements and `import('literal')`, not `import()` of a URL built at run time
 - 2026-12-03: the JVM's default TrustManagerFactory reads `javax.net.ssl.trustStore` again on each init, so ClientCertificateTest points it at a keytool-made store per test and restores it. A client certificate the server refuses reaches Java's HttpClient (JDK 21.0.13, TLS 1.3) as an IOException ("header parser received no bytes"), not an SSLHandshakeException
 - 2026-12-03: credentials 1511's CertificateCredentialsImpl constructor refuses a wrong password ("KeyStore is not valid.") but accepts a store with certificates only; HttpDataSource refuses such a store itself
+- 2026-12-09: `/build-ui/frame` framed by URL, or copied into a srcdoc without `sandbox`, ran boot.js on Jenkins's origin and took html from the parent (report-only CSP stops nothing). boot.js now starts only when `self.origin === 'null'`; e2e `sandbox.spec.mjs` failed both ways before the fix
+- 2026-12-09: JDK exception messages quote what they refuse: `HttpRequest.Builder.header` the value (a token saved with a trailing line break), `URI.create` the URL with its user info. An error bound for the browser is rebuilt without the message or the cause
+- 2026-12-09: Jenkins's proxy settings page assigns a new `ProxyConfiguration` to `Jenkins.proxy` (ProxyConfigurationManager.configure), so a changed object means changed settings
+- 2026-12-09: Chromium 158 sends STUN packets from a sandboxed srcdoc frame under enforced CSP and reports CSP's `webrtc 'block'` as unrecognized (js/lab/webrtc-probe.mjs)
+- 2026-12-09: `git merge -F -` does not read stdin; write the message to a file. `git commit --only` refuses new files; stage them with git add
+- 2026-12-09: the container's Node 22 cannot run the package scripts (devEngines asks for 26); a Node 26 from nodejs.org, checked against SHASUMS256.txt, plus `npm i -g --prefix <dir> pnpm@12.26.0` run them
 
 ## Done
 
-- 2026-12-03: merged Jenkins as code (design.md section 18), the extension contract and guide (section 19), data sources with POST, Basic auth and client certificates (section 17), and Dependabot #2, #3, #5 and #6 (Vue 3.5.46, Alpine 3.17.5, Preact 11.2.0, Playwright 1.65.1); locally 195 Java (1 skipped, SpotBugs clean), 49 Node, 3 preview and 56 Chromium e2e tests pass on 2.541.1, and the new data-source settings render in a live Jenkins
+- 2026-12-09: updated Node (26.14.0), pnpm (12.26.0), zizmor (1.33.1), Alpine (3.17.6), Playwright (1.65.2) and the CI line (2.580.3, BOM 7436, Java 21 and 25); merged single-file panels and the security audit fixes; README screenshots (js/lab/readme-shots.mjs); a GraphQL and a Prometheus source answered through Jenkins (design.md section 17); locally 203 Java (1 skipped, SpotBugs clean), 50 Node, 3 preview and 58 Chromium e2e tests pass on 2.541.1
