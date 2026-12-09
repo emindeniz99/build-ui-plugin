@@ -381,9 +381,14 @@ JenkinsRule tests, 8 browser tests).
   a UDP port of its choosing (`js/lab/webrtc-probe.mjs`, 2026-12-09), and
   it reports the CSP Level 3 `webrtc 'block'` directive as unrecognized.
   DNS prefetch is not tested.
-- A policy the sandboxed frame enforces itself, such as a CSP `<meta>` in
-  its `srcdoc`. Jenkins sends its policy report-only by default, so until an
-  admin enforces it the frame can fetch from any host.
+- A policy the sandboxed frame enforces itself, such as a CSP `<meta>` naming
+  Jenkins's origin in its `srcdoc`. Jenkins sends its policy report-only by
+  default, so until an admin enforces it the frame can fetch from any host.
+  Not built (2026-12-09): such a policy would block requests but not WebRTC,
+  nor the frame navigating itself away (the page's `frame-src` governs
+  that, report-only too), so the sandbox still would not stop code sending
+  data out; it would also need a second policy for `alpine3` and `vue3`,
+  which need eval. Revisit when browsers can block WebRTC in a frame.
 - Live theme changes in a sandboxed frame: the host copies the theme once,
   when the frame loads.
 - A browser test of approval: `hpi:run` runs without security, where
