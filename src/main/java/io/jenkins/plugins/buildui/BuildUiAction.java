@@ -91,6 +91,11 @@ public class BuildUiAction implements RootAction {
         rsp.setContentType("text/html;charset=UTF-8");
         // The token is single use; a cached copy of this page would hand out a spent one.
         rsp.setHeader("Cache-Control", "no-store");
+        // host.js puts this document in a sandboxed frame's srcdoc, where response headers do not apply.
+        // Loaded as a URL it must not run on Jenkins's origin: Jenkins's CSP is report-only by default,
+        // so its frame-ancestors would not stop a same-site page from framing it.
+        rsp.setHeader("X-Frame-Options", "DENY");
+        rsp.setHeader("Content-Security-Policy", "sandbox allow-scripts; frame-ancestors 'none'");
         rsp.getOutputStream().write(html.getBytes(StandardCharsets.UTF_8));
     }
 

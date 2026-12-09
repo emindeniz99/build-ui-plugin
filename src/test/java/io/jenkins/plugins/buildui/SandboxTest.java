@@ -145,6 +145,11 @@ class SandboxTest {
         assertEquals(200, res.getWebResponse().getStatusCode());
         assertEquals("text/html", res.getWebResponse().getContentType());
         assertEquals("no-store", res.getWebResponse().getResponseHeaderValue("Cache-Control"), "a cached frame would hold a spent token");
+        // Jenkins's CSP is report-only by default, so its frame-ancestors does not stop a same-site page
+        // from framing this document on Jenkins's origin and feeding boot.js html; these headers do.
+        assertEquals("DENY", res.getWebResponse().getResponseHeaderValue("X-Frame-Options"));
+        assertEquals("sandbox allow-scripts; frame-ancestors 'none'",
+                res.getWebResponse().getResponseHeaderValue("Content-Security-Policy"));
         String html = res.getWebResponse().getContentAsString();
         assertTrue(html.contains("src=\"/jenkins/build-ui-sandbox/boot.js\""), html);
         assertTrue(html.contains("data-runtime=\"preact11-htm3\""), html);
