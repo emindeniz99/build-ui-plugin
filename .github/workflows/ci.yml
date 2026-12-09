@@ -21,13 +21,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The minimum line on the lowest Java it supports, and the current LTS line.
+          # The minimum line on the lowest Java it supports, and the current LTS
+          # line on both Javas its changelog lists as tested (21 and 25).
           # The minimum line sets no versions: it builds pom.xml's own
           # jenkins.version and bom.version, so a Dependabot bump of either is
           # built on its PR. Keep its `line` label equal to pom.xml's
           # jenkins.baseline. The current-LTS versions are bumped here by hand.
           - { line: "2.541", java: "17" }
           - { line: "2.580", version: "2.580.3", bom: "7436.v02974117228b_", java: "21" }
+          - { line: "2.580", version: "2.580.3", bom: "7436.v02974117228b_", java: "25" }
     env:
       JENKINS_LINE: ${{ matrix.line }}
       JENKINS_VERSION: ${{ matrix.version }}
