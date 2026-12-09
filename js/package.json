@@ -9,11 +9,11 @@
   "devEngines": {
     "runtime": {
       "name": "node",
-      "version": "24.22.1",
+      "version": "24.24.0",
       "onFail": "error"
     }
   },
-  "packageManager": "pnpm@12.14.0",
+  "packageManager": "pnpm@12.26.0",
   "scripts": {
     "vendor": "node scripts/vendor-runtimes.mjs",
     "vendor:check": "node scripts/vendor-runtimes.mjs --check",
