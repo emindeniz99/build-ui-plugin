@@ -3,7 +3,7 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
-import { pipelineJob, build, waitForBuild, lastNumber, consoleText, watch } from './jenkins.mjs';
+import { pipelineJob, build, waitForBuild, lastNumber, consoleText, watch, cspHeader } from './jenkins.mjs';
 
 const reference = readFileSync(new URL('../../examples/reference.Jenkinsfile', import.meta.url), 'utf8');
 const sandboxedReference = reference.replace("name: 'BUILD_CONFIG',", "name: 'BUILD_CONFIG', sandbox: true,");
@@ -134,6 +134,42 @@ export default async function mount({ root, ui }) {
   expect(JSON.parse(await page.locator('textarea.build-ui-value').inputValue())).toEqual({ fetch: 'failed: TypeError', image: 'blocked' });
   // The page's own CSP (frame-src from default-src 'self') stops the frame from navigating itself elsewhere.
   expect(outside, 'no request may leave for another host').toEqual([]);
+});
+
+test('the frame document runs only in host.js\'s opaque-origin frame, so another page cannot feed it html on Jenkins\'s origin', async ({ page, request }) => {
+  // Jenkins's CSP is report-only by default: its frame-ancestors and its block on inline handlers
+  // are off, so this is the policy an attacking same-site page meets in production.
+  await cspHeader(request, 'Content-Security-Policy-Report-Only');
+  try {
+    await page.goto('');
+    const ran = await page.evaluate(async () => {
+      const seen = [];
+      addEventListener('message', (e) => { if (String(e.data).startsWith('ran:')) seen.push(e.data); });
+      const frameUrl = `${document.head.dataset.rooturl}/build-ui/frame?runtime=none`;
+      const attack = (frame, label) => new Promise((resolve) => {
+        setTimeout(resolve, 5000); // in case a blocked frame fires no load event
+        frame.addEventListener('load', () => setTimeout(() => {
+          const { port1 } = new MessageChannel();
+          const html = `<img src="x" onerror="parent.postMessage('ran:${label}', '*')">`;
+          frame.contentWindow.postMessage({ type: 'build-ui:init', html }, '*', [port1]);
+          setTimeout(resolve, 1500);
+        }, 500), { once: true });
+        document.body.append(frame);
+      });
+      // Framed by URL: the response's headers must keep it from loading.
+      const direct = document.createElement('iframe');
+      direct.src = frameUrl;
+      await attack(direct, 'framed');
+      // The same document on Jenkins's origin without the sandbox: boot.js must not start.
+      const copy = document.createElement('iframe');
+      copy.srcdoc = await (await fetch(frameUrl)).text();
+      await attack(copy, 'unsandboxed copy');
+      return seen;
+    });
+    expect(ran).toEqual([]);
+  } finally {
+    await cspHeader(request, null);
+  }
 });
 
 test('ui.query works through the host, errors included, and the frame follows its content height', async ({ page, request }) => {
