@@ -150,6 +150,13 @@ validates them and nobody approves them. Choices and the facts behind them:
   `sandbox: true`. The reverse holds: a sandboxed form also counts as
   approved when its page text is approved, so turning the sandbox on costs
   no second approval (Tested, `FormApprovalTest`).
+- Each part of the approved text starts with a marker that gives its length
+  (`// ---- module, 120 characters ----`). With bare markers, a module
+  holding a marker line read the same as a module plus CSS, so two forms
+  shared one hash and an approval of one covered the other (found in the
+  security audit of 2026-12-09; Tested, `FormApprovalTest`). Approvals
+  given before this change no longer match and are asked for again.
+
 
 ## 4. CSP and module serving (Tested)
 
