@@ -148,11 +148,12 @@ jobs:
           exit 1
       # Engine facts behind docs/design.md sections 12 and 13, measured on the
       # same browser builds as the suite. Firefox and WebKit run nowhere else.
-      - name: Browser probes (sandboxed frame, eval runtimes)
+      - name: Browser probes (sandboxed frame, eval runtimes, WebRTC)
         run: |
           for browser in ${BROWSERS//,/ }; do
             node js/lab/sandbox-probe.mjs "$browser"
             node js/lab/eval-runtime-probe.mjs "$browser"
+            node js/lab/webrtc-probe.mjs "$browser"
           done
       - run: pnpm --dir js e2e
       - name: Playwright traces of failed tests
