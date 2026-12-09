@@ -389,8 +389,6 @@ JenkinsRule tests, 8 browser tests).
 - The Git Parameter comparison and the integration tests over HTTP or SSH
   remotes: CI runs them on 2.541.1 and 2.580.1, with `file:` repositories
   only (section 16).
-- `uiPanel` keeps its old `html` rule: a `<script>` there is a checker error,
-  and the controller does not split a panel's `html`.
 - A configured source against a real Kubernetes, Prometheus or GraphQL
   server: the tests use local HTTP and HTTPS servers (section 17).
 
@@ -743,7 +741,9 @@ branch head when *Build with Parameters* opens.
    reason instead of starting with another value.
 
 Single-file form (`SingleFileHtml`): before anything reaches `ContentStore`,
-the controller splits `html` or `form.html`. The content of one
+the controller splits `html` or `form.html`, and a `uiPanel`'s `html` too
+(since 2026-12-09; before that a panel's `html` was not split, and a
+`<script>` there was only a checker error). The content of one
 `<script type="module">` becomes the module, every `<style>` joins the CSS
 after `css` or `form.css`, and the rest stays HTML. The scan follows HTML's
 rule that a script ends at the first `</script` and a style at the first

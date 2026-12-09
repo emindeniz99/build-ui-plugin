@@ -25,10 +25,10 @@ history.
   before its first build. `examples/jenkins-as-code/` holds a seed script and
   one `jenkins.yaml` with credentials, build-ui's settings and a job (tested).
 - Two forms on one page share one download of their runtime.
-- Single-file forms: `html` may hold the whole form. The controller splits
-  one `<script type="module">` into the module and every `<style>` into the
-  CSS, and refuses classic or `src` scripts, two modules and inline event
-  handlers with the reason.
+- Single-file forms and panels: `html` may hold the whole form or panel.
+  The controller splits one `<script type="module">` into the module and
+  every `<style>` into the CSS, and refuses classic or `src` scripts, two
+  modules and inline event handlers with the reason.
 - `formFrom: '<folder>'` keeps the form in the repository (`form.mjs`,
   `form.html`, `form.css`, `schema.json`, `default.json`, all optional).
   Jenkins reads the folder from the branch head of a multibranch branch job

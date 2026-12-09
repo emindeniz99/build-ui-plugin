@@ -2,6 +2,7 @@ package io.jenkins.plugins.buildui;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
+import hudson.AbortException;
 import hudson.Extension;
 import hudson.Util;
 import hudson.model.Run;
@@ -94,9 +95,16 @@ public class UiPanelStep extends Step {
         this.sandbox = sandbox;
     }
 
+    /** Splits a single-file {@code html} as {@code uiParameter} does, so its module counts for approval and the sandbox. */
     @Override
-    public StepExecution start(StepContext context) {
-        return new Execution(context, new UiPanelAction(title, runtime, module, html, css, data, sandbox));
+    public StepExecution start(StepContext context) throws AbortException {
+        FormCode code;
+        try {
+            code = FormCode.of(module, html, css, null, null, false);
+        } catch (IllegalArgumentException e) {
+            throw new AbortException("uiPanel '" + title + "': " + e.getMessage());
+        }
+        return new Execution(context, new UiPanelAction(title, runtime, code.module(), code.html(), code.css(), data, sandbox));
     }
 
     private static final class Execution extends SynchronousStepExecution<Void> {
