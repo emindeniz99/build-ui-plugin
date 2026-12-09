@@ -40,12 +40,11 @@ plugin's theme (shown when your browser prefers dark).
 0.1.0 is ready to release (see [`CHANGELOG.md`](./CHANGELOG.md)) and has no
 tag yet; [Release](#release) lists the steps. CI runs every test on Jenkins
 2.541.1 and 2.580.3. On 2026-12-09 the project has 142 JenkinsRule tests,
-51 plain unit tests, 58 browser tests under enforced CSP, 50 Node tests
-of the checker, the preview and the types, and 3 browser tests of the
-preview; all passed on 2.541.1, the browser tests in Chromium. Maven reports
-203 Java tests: our 193 plus 10 that the plugin parent generates, one
-of them skipped. The reference
-form is [`examples/reference.Jenkinsfile`](./examples/reference.Jenkinsfile)
+51 plain unit tests, 58 browser tests under enforced CSP, 50 Node tests of
+the checker, the preview and the types, and 3 browser tests of the preview;
+all passed on 2.541.1, the browser tests in Chromium. Maven reports 203 Java
+tests: our 193 plus 10 that the plugin parent generates, one of them
+skipped. The reference form is [`examples/reference.Jenkinsfile`](./examples/reference.Jenkinsfile)
 (56 lines). Design, measurements and open questions:
 [`docs/design.md`](./docs/design.md).
 
@@ -978,10 +977,10 @@ The `release-please` workflow needs the repository setting *Allow GitHub
 Actions to create and approve pull requests* (Settings » Actions » General).
 
 No release has been cut yet (2026-12-09). `CI` and `security` run on every
-push to `main` and pass there. On commit 0ecf90d, CI run 48407473559 passed
-every job: the plugin on 2.541.1 and 2.580.3, the runtime bundles, and the
-browser tests in Chromium, Firefox and WebKit on both lines. Security run
-48407473493 passed both of its jobs. The `release-please` run on the same
+push to `main` and pass there. On commit bb75bf9, CI run 48419856041 passed
+every job: the plugin on 2.541.1 (Java 17) and 2.580.3 (Java 21 and 25),
+the runtime bundles, and the browser tests in Chromium, Firefox and WebKit
+on both lines. Security run 48419856018 passed both of its jobs. The `release-please` run on the same
 commit failed with "GitHub Actions is not permitted to create or approve
 pull requests": the setting in step 1 below is still off. `release` runs
 only for a tag, so it has not run yet. Before the first release:
@@ -994,7 +993,7 @@ only for a tag, so it has not run yet. Before the first release:
 
 `security` lints the workflows with zizmor 1.33.1 and scans the repository's
 history for secrets with gitleaks v8.30.1. Neither found anything in run
-48407473493.
+48419856018.
 
 ## Notes / learnings
 
