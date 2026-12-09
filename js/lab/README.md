@@ -22,6 +22,14 @@ The three probes take the engine as an argument (`chromium`, the default,
 
 Run these from the repository root.
 
+Two scripts drive a running plugin instead of the lab server. Start
+Jenkins with `mvn hpi:run` (security off, port 8080) first:
+
+```bash
+node js/lab/readme-shots.mjs . docs/images  # README screenshots; needs the Dark Theme plugin in work/plugins
+node js/lab/real-sources.mjs                # replaces the data sources with a public GraphQL API and Prometheus, then queries them
+```
+
 Open a page by hand at `/page/<name>`, for example `/page/ex-preact-htm`.
 Add `?csp=off` to drop the policy or `?csp=report` to send it as
 `Content-Security-Policy-Report-Only`.
