@@ -720,8 +720,10 @@ Firefox and WebKit the code:
 - cannot call the Jenkins API with `fetch`, because Jenkins sends no CORS
   headers to the frame;
 - cannot navigate the page;
-- under Jenkins's CSP, cannot fetch from another host, load an image from
-  one, or navigate its frame to one.
+- cannot fetch from another host, load an image from one, or navigate its
+  frame to one, when Jenkins enforces its CSP. Jenkins sends the policy in
+  report-only mode unless an admin enforces it, and in that mode these
+  requests go through.
 
 The `sandbox` attribute also withholds pop-ups and form submission (HTML
 standard; not tested here).
@@ -737,8 +739,10 @@ What the sandbox does not stop:
 - The code can read through `ui.query` whatever you can read and put it into
   the value you submit. The build, which the Jenkinsfile author controls, then
   receives it.
-- Browsers have channels that Jenkins's CSP does not cover, such as WebRTC.
-  We have not tested whether a sandboxed form can send data out through them.
+- WebRTC is outside CSP. In Chromium 158, under Jenkins's enforced policy,
+  a sandboxed frame sent STUN packets to a UDP port the code chose
+  ([`js/lab/webrtc-probe.mjs`](js/lab/webrtc-probe.mjs)), so code can send
+  out what it reads.
 - In WebKit the frame's requests to Jenkins made without CORS, such as
   images, carry your session cookie (`SameSite=Lax` does not stop them),
   so the code can make GET requests as you without reading the answers. Chromium and Firefox

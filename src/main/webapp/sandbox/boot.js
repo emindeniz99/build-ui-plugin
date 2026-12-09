@@ -16,7 +16,9 @@ baseSheet.replaceSync(`
   .build-ui-error { color: color-mix(in oklch, var(--error-color, #c00) 65%, var(--text-color, #000)); white-space: pre-wrap; }
 `);
 
-addEventListener('message', function init(e) {
+// Only host.js's sandboxed srcdoc frame has an opaque origin. Framed directly,
+// this document would run on Jenkins's origin and take html from any parent.
+if (self.origin === 'null') addEventListener('message', function init(e) {
   if (e.source !== parent || e.data?.type !== 'build-ui:init' || !e.ports[0]) return;
   removeEventListener('message', init);
   start(e.data, e.ports[0]);

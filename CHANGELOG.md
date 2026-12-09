@@ -136,4 +136,6 @@ history.
 Known limit: with approval and the sandbox off, anyone who can push a
 Jenkinsfile can run JavaScript in the browser of every user who opens the
 form. A sandboxed form can still show misleading content in its frame and put
-data the viewer can read through `ui.query` into the submitted value.
+data the viewer can read through `ui.query` into the submitted value. It can
+also send that data out: through WebRTC, which CSP does not cover, and, while
+Jenkins sends its policy report-only (the default), through any request.

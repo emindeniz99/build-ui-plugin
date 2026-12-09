@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import hudson.Extension;
 import hudson.security.ACL;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -65,10 +66,14 @@ public class ArgoCdAppProvider extends DataProvider {
     private static JsonNode fetch(ArgoCdServer server, String app) {
         String token = token(server);
         String who = "ArgoCD server '" + server.getName() + "'";
-        HttpJson.Answer answer = HttpJson.get(
-                URI.create(server.getUrl() + "/api/v1/applications/" + URLEncoder.encode(app, StandardCharsets.UTF_8)),
-                token == null ? Map.of() : Map.of("Authorization", "Bearer " + token),
-                who);
+        URI uri;
+        try {
+            uri = new URI(server.getUrl() + "/api/v1/applications/" + URLEncoder.encode(app, StandardCharsets.UTF_8));
+        } catch (URISyntaxException e) {
+            // The message quotes the URL, which may hold a user name and password; it goes to the browser.
+            throw new IllegalArgumentException(who + " has a URL that is not valid");
+        }
+        HttpJson.Answer answer = HttpJson.get(uri, token == null ? Map.of() : Map.of("Authorization", "Bearer " + token), who);
         switch (answer.status()) {
             case 200 -> { }
             case 401, 403 -> throw new IllegalArgumentException(who + " refused the token");

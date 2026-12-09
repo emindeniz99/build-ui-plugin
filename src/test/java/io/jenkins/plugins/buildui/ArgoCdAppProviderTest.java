@@ -129,6 +129,24 @@ class ArgoCdAppProviderTest {
     }
 
     @Test
+    void aServerUrlThatHoldsAPasswordNeverReachesTheBrowserInAnError() throws Exception {
+        // URI.create and Java's HTTP client quote the whole URL in their messages, and the query
+        // endpoint shows a provider's message to the form.
+        for (String url : List.of("https://deploy:p4ss^word@argocd.example.com", "https://deploy:p4ssword@argo cd.example.com")) {
+            ArgoCdServer server = new ArgoCdServer("default", url, "argo-token");
+            server.setApps("web*");
+            BuildUiConfiguration.get().setArgoCdServers(List.of(server));
+            Page page = query("{\"app\":\"web\"}");
+            String body = page.getWebResponse().getContentAsString();
+            assertEquals(400, page.getWebResponse().getStatusCode(), body);
+            assertFalse(body.contains("p4ss"), body);
+            assertTrue(body.contains("ArgoCD server 'default' has a URL that is not valid"), body);
+        }
+        assertEquals(hudson.util.FormValidation.Kind.ERROR, j.jenkins.getDescriptorByType(ArgoCdServer.DescriptorImpl.class)
+                .doCheckUrl("https://deploy:p4ssword@argocd.example.com").kind, "the settings page should refuse such a URL");
+    }
+
+    @Test
     void aServerThatStallsMidAnswerFailsTheQueryInsteadOfPinningARequestThread() throws Exception {
         // Only the headers had a timeout; a stalled body held the request thread until the server let go.
         HttpJson.ANSWER_TIMEOUT_MILLIS = 2_000;

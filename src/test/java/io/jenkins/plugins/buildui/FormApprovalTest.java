@@ -84,6 +84,15 @@ class FormApprovalTest {
     }
 
     @Test
+    void aMarkerLineInsideAPartCannotMakeTwoFormsShareAnApproval() {
+        // With bare markers, CSS an admin approved could come back as module code under the same hash.
+        String approved = FormApproval.text("none", "go();", null, "p { color: red }", false);
+        String smuggled = FormApproval.text("none", "go();\n// ---- css ----\np { color: red }", null, null, false);
+        assertFalse(approved.equals(smuggled), approved);
+        assertEquals("// build-ui form, runtime none\n// ---- module, 5 characters ----\ngo();\n", FormApproval.text("none", "go();", null, null, false));
+    }
+
+    @Test
     void offByDefaultSoFormsRunAsTheyAlwaysDid() throws Exception {
         defineForm(module("v1"));
         String page = formPageAs("dev");

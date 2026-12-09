@@ -85,21 +85,25 @@ public final class FormApproval {
         }
     }
 
-    /** The text an admin reviews: everything the browser would load for this form. */
+    /**
+     * The text an admin reviews: everything the browser would load for this form.
+     * Each part's marker gives its length, so a marker line inside a part cannot
+     * make two different forms read the same and share one approval.
+     */
     static String text(String runtime, @CheckForNull String module, @CheckForNull String html, @CheckForNull String css,
             boolean sandboxed) {
         StringBuilder b = new StringBuilder("// build-ui form, runtime ").append(runtime)
                 .append(sandboxed ? ", sandboxed" : "").append('\n');
-        if (module != null) {
-            b.append("// ---- module ----\n").append(module).append('\n');
-        }
-        if (html != null) {
-            b.append("// ---- html ----\n").append(html).append('\n');
-        }
-        if (css != null) {
-            b.append("// ---- css ----\n").append(css).append('\n');
-        }
+        part(b, "module", module);
+        part(b, "html", html);
+        part(b, "css", css);
         return b.toString();
+    }
+
+    private static void part(StringBuilder b, String name, @CheckForNull String text) {
+        if (text != null) {
+            b.append("// ---- ").append(name).append(", ").append(text.length()).append(" characters ----\n").append(text).append('\n');
+        }
     }
 
     @Extension

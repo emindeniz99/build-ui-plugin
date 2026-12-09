@@ -76,6 +76,9 @@ public class ArgoCdServer extends AbstractDescribableImpl<ArgoCdServer> {
                 if (!"https".equals(uri.getScheme()) && !"http".equals(uri.getScheme())) {
                     return FormValidation.error("Use an http or https URL");
                 }
+                if (uri.getRawUserInfo() != null) {
+                    return FormValidation.error("Keep the user name and password in a credential, not in the URL");
+                }
                 return "http".equals(uri.getScheme())
                         ? FormValidation.warning("The token travels in clear text over http")
                         : FormValidation.ok();

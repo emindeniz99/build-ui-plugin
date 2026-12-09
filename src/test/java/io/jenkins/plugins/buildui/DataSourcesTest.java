@@ -173,6 +173,55 @@ class DataSourcesTest {
     }
 
     @Test
+    void aSecretHttpCannotCarryFailsWithoutReachingTheBrowser() throws Exception {
+        // A token read from a file often ends with a line break; the JDK refuses the header and quotes it.
+        SystemCredentialsProvider.getInstance().getCredentials().add(
+                new StringCredentialsImpl(CredentialsScope.GLOBAL, "newline-token", "", Secret.fromString("s3cret-t0ken\n")));
+        HttpDataSource source = new HttpDataSource("newline", base + "/status/{service}");
+        source.setCredentialsId("newline-token");
+        BuildUiConfiguration.get().setDataSources(List.of(source));
+        Page answer = query("newline", "{\"service\":\"api\"}");
+        assertEquals(400, answer.getWebResponse().getStatusCode());
+        assertFalse(body(answer).contains("s3cret"), body(answer));
+        assertTrue(body(answer).contains("data source 'newline' has a credential or header that HTTP cannot send"), body(answer));
+        assertEquals(List.of(), requests);
+    }
+
+    @Test
+    void requestsShareOneHttpClientInsteadOfLeavingAThreadEach() throws Exception {
+        // A client per request kept its selector thread until a garbage collection found the client.
+        query("keyed", "{\"service\":\"warm-up\"}");
+        long before = selectorThreads();
+        for (int i = 0; i < 20; i++) {
+            Page page = query("keyed", "{\"service\":\"s" + i + "\"}");
+            assertEquals(200, page.getWebResponse().getStatusCode(), body(page));
+        }
+        assertEquals(21, requests.size());
+        assertTrue(selectorThreads() - before <= 1, "selector threads went from " + before + " to " + selectorThreads());
+    }
+
+    @Test
+    void theSharedClientFollowsAChangeOfJenkinssProxySettings() throws Exception {
+        assertEquals(200, query("keyed", "{\"service\":\"direct\"}").getWebResponse().getStatusCode());
+        int closed;
+        try (java.net.ServerSocket s = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))) {
+            closed = s.getLocalPort();
+        }
+        // The settings page assigns a new object, as here.
+        j.jenkins.proxy = new hudson.ProxyConfiguration("127.0.0.1", closed);
+        Page viaProxy = query("keyed", "{\"service\":\"proxied\"}");
+        assertEquals(400, viaProxy.getWebResponse().getStatusCode(), body(viaProxy));
+        assertTrue(body(viaProxy).contains("could not reach data source 'keyed'"), body(viaProxy));
+        j.jenkins.proxy = null;
+        assertEquals(200, query("keyed", "{\"service\":\"direct-again\"}").getWebResponse().getStatusCode());
+        assertEquals(List.of("/status/direct", "/status/direct-again"), requests);
+    }
+
+    private static long selectorThreads() {
+        return Thread.getAllStackTraces().keySet().stream().filter(t -> t.getName().endsWith("-SelectorManager")).count();
+    }
+
+    @Test
     void aRedirectIsNotFollowedAndARefusedCredentialIsNamedWithoutTheUrl() throws Exception {
         Page moved = query("moved", "{\"x\":\"a\"}");
         assertEquals(400, moved.getWebResponse().getStatusCode());
