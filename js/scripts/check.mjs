@@ -306,16 +306,6 @@ async function checkModule(text, report, reportAt) {
   }
 }
 
-function checkHtml(html, report) {
-  if (/<script[\s>]/i.test(html)) report('error', 'html contains <script>; scripts in html never run, put code in module');
-  // A panel's html is not split, so its scripts and styles stay in the markup the browser reads.
-  const scan = scanHandlers(html, [...TEXT_ELEMENTS, 'script', 'style']);
-  for (const name of scan.handlers) {
-    report('error', `html uses the inline handler ${name}=; Jenkins's CSP blocks it, attach the handler in module`);
-  }
-  if (scan.hidden) report('error', hiddenEnd('html', scan.hidden));
-}
-
 const HANDLER = /^on[a-z]+$/i;
 const SRC = /(?:^|[\s/])src(?:\s*=|[\s/]|$)/i;
 const MODULE_TYPE = /(?:^|[\s/])type\s*=\s*(?:"\s*module\s*"|'\s*module\s*'|module(?=[\s/]|$))/i;
@@ -431,7 +421,7 @@ function scanHandlers(html, textElements) {
 }
 
 /**
- * Splits a uiParameter's html the way the controller does (SingleFileHtml.java):
+ * Splits a uiParameter's or uiPanel's html the way the controller does (SingleFileHtml.java):
  * one <script type="module"> becomes the module, every <style> becomes css, the
  * rest stays html. A script ends at the first </script and a style at the first
  * </style, as in HTML. Comments and tags are read as the HTML tokenizer reads
@@ -650,16 +640,14 @@ export async function checkSource(src, { root } = {}) {
     }
     const htmlToken = field('html');
     let htmlModule = null;
-    if (htmlToken && call.name === 'uiParameter') {
-      // A single-file form: the controller splits the module and styles out of html.
+    if (htmlToken) {
+      // A single-file form or panel: the controller splits the module and styles out of html.
       const parts = splitHtml(htmlToken.value, 'html');
       for (const message of parts.errors) report('error', message, htmlToken.start);
       if (parts.module !== null) {
         htmlModule = { text: parts.module, base: lineOf(src, htmlToken.contentStart) + lineOf(htmlToken.value, parts.moduleStart) - 1 };
         if ('module' in call.args) report('error', 'html has a <script type="module"> and the form has module too; keep one of them', htmlToken.start);
       }
-    } else if (htmlToken) {
-      checkHtml(htmlToken.value, (level, message) => report(level, message, htmlToken.start));
     }
     field('css');
 

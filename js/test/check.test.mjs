@@ -298,6 +298,21 @@ test('single-file html refuses what would not run: classic and src scripts, two 
     ['html has a <script type="module"> and the form has module too']);
 });
 
+test('a panel html is split like a form html, so the checker and the controller agree on it', async () => {
+  // UiPanelStep splits a panel's html with the same code as uiParameter's.
+  assert.deepEqual(await checkSource(`uiPanel(title: 'P', data: '{"env":"dev"}', html: '''<p></p>
+<script type="module">
+export default function mount({ root, ui }) { root.firstChild.textContent = ui.value.env }
+</script>''')`), []);
+  const messages = async (src) => errors(await checkSource(src)).map((x) => x.message.split(';')[0]);
+  assert.deepEqual(await messages(`uiPanel(title: 'A', html: '<script>go()</script>')`),
+    ["uiPanel 'A': html has a <script> without type=\"module\""]);
+  assert.deepEqual(await messages(`uiPanel(title: 'B', module: 'export default () => {}', html: '<script type="module">export default () => {}</script>')`),
+    ["uiPanel 'B': html has a <script type=\"module\"> and the form has module too"]);
+  assert.deepEqual(await messages(`uiPanel(title: 'C', html: '<script type="module">export default () => { nope( }</script>')`).then((m) => m.map((x) => x.split(':').slice(0, 2).join(':'))),
+    ["uiPanel 'C': module"]);
+});
+
 test('splitHtml matches the controller: styles join in order, comments keep their scripts', () => {
   const parts = splitHtml('<!-- <script>old()</script> --><STYLE>a{}</STYLE><p>x</p><style>b{}</style><SCRIPT type="Module">m()</SCRIPT>', 'html');
   assert.deepEqual({ ...parts, moduleStart: undefined }, {
