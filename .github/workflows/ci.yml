@@ -27,7 +27,7 @@ jobs:
           # built on its PR. Keep its `line` label equal to pom.xml's
           # jenkins.baseline. The current-LTS versions are bumped here by hand.
           - { line: "2.541", java: "17" }
-          - { line: "2.580", version: "2.580.1", bom: "7237.v5071b_f4589f1", java: "21" }
+          - { line: "2.580", version: "2.580.3", bom: "7436.v02974117228b_", java: "21" }
     env:
       JENKINS_LINE: ${{ matrix.line }}
       JENKINS_VERSION: ${{ matrix.version }}
@@ -96,7 +96,7 @@ jobs:
           # Every engine on both lines. The minimum line builds on pom.xml's
           # versions as in the plugin job.
           - { line: "2.541", browsers: "chromium,firefox,webkit" }
-          - { line: "2.580", version: "2.580.1", bom: "7237.v5071b_f4589f1", browsers: "chromium,firefox,webkit" }
+          - { line: "2.580", version: "2.580.3", bom: "7436.v02974117228b_", browsers: "chromium,firefox,webkit" }
     env:
       JENKINS_LINE: ${{ matrix.line }}
       JENKINS_VERSION: ${{ matrix.version }}
