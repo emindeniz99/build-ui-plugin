@@ -195,6 +195,20 @@ test('uiPanel draws a panel on the build page from the run data', async ({ page,
   expect(problems, problems.join('\n')).toEqual([]);
 });
 
+test('a single-file panel runs its module script and gets its style under Jenkins\'s CSP', async ({ page, request }) => {
+  // Left in the markup, the module script would be inert and the style an inline style CSP may block.
+  await pipelineJob(request, 'panel-single', `
+    uiPanel title: 'One file', data: '{"env":"staging"}', html: '''<p class="one-file"></p>
+<style>.one-file { letter-spacing: 3px }</style>
+<script type="module">export default function mount({ root, ui }) { root.querySelector('.one-file').textContent = ui.value.env }</script>'''`);
+  const n = await build(request, 'panel-single');
+  const problems = await watch(page);
+  await page.goto(`job/panel-single/${n}/`);
+  await expect(page.locator('p.one-file')).toHaveText('staging');
+  await expect(page.locator('p.one-file')).toHaveCSS('letter-spacing', '3px');
+  expect(problems, problems.join('\n')).toEqual([]);
+});
+
 test('a panel gets the same ui.job as a form, and a failing panel does not ask for edits', async ({ page, request }) => {
   // Panels call providers with { job: ui.job } as forms do; an empty name gets a 400.
   await pipelineJob(request, 'panel-job', `
