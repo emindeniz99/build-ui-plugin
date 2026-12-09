@@ -157,7 +157,6 @@ validates them and nobody approves them. Choices and the facts behind them:
   security audit of 2026-12-09; Tested, `FormApprovalTest`). Approvals
   given before this change no longer match and are asked for again.
 
-
 ## 4. CSP and module serving (Tested)
 
 - Strict CSP is the design target: no `unsafe-eval`, and the plugin never
@@ -377,8 +376,14 @@ JenkinsRule tests, 8 browser tests).
 
 ## 10. Not built yet
 
-- Exfiltration from a sandboxed frame through channels Jenkins's CSP does
-  not cover (WebRTC, DNS prefetch): not tested, not claimed.
+- Closing WebRTC in a sandboxed frame. CSP does not cover it: in Chromium
+  158 a sandboxed frame under Jenkins's enforced policy sent STUN packets to
+  a UDP port of its choosing (`js/lab/webrtc-probe.mjs`, 2026-12-09), and
+  it reports the CSP Level 3 `webrtc 'block'` directive as unrecognized.
+  DNS prefetch is not tested.
+- A policy the sandboxed frame enforces itself, such as a CSP `<meta>` in
+  its `srcdoc`. Jenkins sends its policy report-only by default, so until an
+  admin enforces it the frame can fetch from any host.
 - Live theme changes in a sandboxed frame: the host copies the theme once,
   when the frame loads.
 - A browser test of approval: `hpi:run` runs without security, where
@@ -654,7 +659,11 @@ in `script-src` instead of `'self'`, and the same markup as `srcdoc`.
 - Through `ui.query` the code reads whatever the viewer can read, and it can
   put that into the submitted value, which reaches a build the Jenkinsfile
   author controls.
-- Channels outside CSP, such as WebRTC, are not tested.
+- WebRTC is outside CSP: in Chromium 158 a sandboxed frame sent STUN
+  packets to a UDP port of its choosing under Jenkins's enforced policy
+  (`js/lab/webrtc-probe.mjs`).
+- Jenkins's policy is report-only by default; until an admin enforces it, the
+  frame can fetch from any host.
 - In WebKit the code can send GET requests to Jenkins with the viewer's
   session cookie, through an image or a classic script, without reading the
   answer. Jenkins core changes state only on POST with a crumb, which the
