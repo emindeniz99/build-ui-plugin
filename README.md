@@ -650,6 +650,8 @@ uiPanel title: 'Deploy summary', data: '{"env":"staging","services":["api"]}',
 
 `uiPanel` takes `title`, `data` (JSON, read as `ui.value`), `module`, `html`,
 `css`, `runtime` and `sandbox`, and draws on the build's page with the same contract.
+Its `html` may hold the whole panel, split by the same rules as a
+single-file form.
 `ui.job` is the build's job; `ui.schema` is `null`, because a panel has no
 schema.
 
@@ -796,9 +798,9 @@ does not, you get a warning.
 
 The checker finds every `uiParameter` and `uiPanel` call and reports, with
 Jenkinsfile line numbers: module syntax errors, `import` statements, a missing
-`export default`, the single-file rules for `html` (classic or `src`
-scripts, two module scripts, inline handlers), a bad `formFrom` path or
-inline fields next to it, `<script>` and inline handlers in a panel's `html`, schema keywords
+`export default`, the single-file rules for a form's or a panel's `html`
+(classic or `src` scripts, two module scripts, inline handlers), a bad `formFrom` path or
+inline fields next to it, schema keywords
 and keyword values the controller rejects, invalid JSON in `schema`,
 `defaultJson` and `data` (duplicate keys and the limits above included),
 Groovy escapes such as `\d` that Jenkins cannot compile, unknown
@@ -913,8 +915,8 @@ so keep it in `form.mjs` to check it.
 ### CSP and styling
 
 The plugin works with Jenkins's enforced policy and never weakens it. Inline
-event handlers (`onclick="…"`) do not run: a parameter refuses them, and in a
-panel's `html` they stay dead. Attach handlers in the module. Put styles in
+event handlers (`onclick="…"`) do not run, so a parameter and a panel refuse
+them. Attach handlers in the module. Put styles in
 `css` or in a `<style>` of a single-file `html`. Recommended: set Jenkins's Resource Root URL, so
 workspace files and artifacts are not served from the Jenkins origin.
 

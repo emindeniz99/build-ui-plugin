@@ -1,10 +1,12 @@
 package io.jenkins.plugins.buildui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.model.Result;
 import hudson.model.Run;
+import java.nio.charset.StandardCharsets;
 import org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition;
 import org.jenkinsci.plugins.workflow.job.WorkflowJob;
 import org.jenkinsci.plugins.workflow.job.WorkflowRun;
@@ -41,6 +43,36 @@ class UiPanelStepTest {
         UiPanelAction loaded = (UiPanelAction) Run.XSTREAM2.fromXML(xml.replace("<runtime>none</runtime>", "<runtime>../../ws/evil</runtime>"));
         assertEquals(Runtimes.PREACT, loaded.getRuntime());
         assertEquals("{}", loaded.getData());
+    }
+
+    @Test
+    void splitsASingleFilePanelSoItsModuleRunsInsteadOfStayingInertMarkup(JenkinsRule j) throws Exception {
+        // A <script type="module"> left in the html would be inserted as markup and never run.
+        WorkflowJob job = j.createProject(WorkflowJob.class, "single");
+        job.setDefinition(new CpsFlowDefinition("""
+                uiPanel title: 'One file', data: '{ "env": "dev" }', html: '''<p class="env"></p>
+                <style>.env { font-weight: bold }</style>
+                <script type="module">export default function mount({ root, ui }) { root.firstChild.textContent = ui.value.env }</script>'''
+                """, true));
+        WorkflowRun run = j.buildAndAssertSuccess(job);
+        UiPanelAction panel = run.getAction(UiPanelAction.class);
+        assertEquals("export default function mount({ root, ui }) { root.firstChild.textContent = ui.value.env }",
+                text(panel.getModuleKey()));
+        assertFalse(text(panel.getHtmlKey()).contains("<script"), text(panel.getHtmlKey()));
+        assertEquals(".env { font-weight: bold }", text(panel.getCssKey()));
+    }
+
+    @Test
+    void aPanelScriptThatCouldNeverRunFailsTheBuildWithTheReason(JenkinsRule j) throws Exception {
+        // Jenkins's CSP blocks an inline classic script, so the build says so instead of drawing a dead panel.
+        WorkflowJob job = j.createProject(WorkflowJob.class, "inline");
+        job.setDefinition(new CpsFlowDefinition("uiPanel title: 'x', html: '<script>alert(1)</script>'", true));
+        j.assertLogContains("uiPanel 'x': html has a <script> without type=\"module\"",
+                j.buildAndAssertStatus(Result.FAILURE, job));
+    }
+
+    private static String text(String key) {
+        return new String(ContentStore.get(key).bytes(), StandardCharsets.UTF_8);
     }
 
     @Test
