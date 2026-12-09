@@ -8,7 +8,7 @@ time before.
 
 ## Build and test
 
-You need Java 17 or newer, Maven 3.9, Node 24.24.0 and pnpm 12.26.0
+You need Java 17 or newer, Maven 3.9, Node 26.14.0 and pnpm 12.26.0
 (`js/package.json` pins both). Run every command from the repository root.
 
 ```bash
