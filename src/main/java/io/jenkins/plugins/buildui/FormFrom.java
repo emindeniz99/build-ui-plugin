@@ -185,7 +185,8 @@ public final class FormFrom {
     static String lastDefault(Job<?, ?> job, String path) {
         synchronized (CACHE) {
             Cached cached = CACHE.get(job.getFullName() + "\n" + path);
-            return cached == null || cached.code() == null ? null : cached.code().defaultJson();
+            FormCode code = cached == null ? null : cached.code();
+            return code == null ? null : code.defaultJson();
         }
     }
 
