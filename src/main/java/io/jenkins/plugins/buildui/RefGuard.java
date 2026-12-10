@@ -1,6 +1,7 @@
 package io.jenkins.plugins.buildui;
 
 import hudson.Extension;
+import hudson.model.CauseAction;
 import hudson.model.Computer;
 import hudson.model.Job;
 import hudson.model.ParameterValue;
@@ -86,20 +87,27 @@ public class RefGuard extends QueueTaskDispatcher {
     /** Runs on a pool thread, never under the queue lock. */
     private static List<String> check(long id, Job<?, ?> job, Map<UiParameterDefinition, String> values) {
         List<String> errors = new ArrayList<>();
+        String unexpected = null;
         try {
             values.forEach((ui, json) -> ui.queueErrorsFor(json, job).forEach(e -> errors.add(ui.getName() + ": " + e)));
         } catch (RuntimeException | StackOverflowError e) {
             // Also an Error: a check that ends without a list leaves the item blocked for good, with no reason shown.
             errors.add("could not check against the repository ("
                     + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()) + ")");
+            unexpected = e.getClass().getSimpleName();
         }
         if (!errors.isEmpty()) {
             LOGGER.warning(() -> "Cancelling a queued build of " + job.getFullName() + ": " + String.join("; ", errors));
+            // The job's page gets the errors the checks worded. The message of an exception nobody
+            // expected may quote a URL with its token, so of that one the page gets the class.
+            String shown = unexpected == null ? String.join("; ", errors)
+                    : "could not check against the repository (" + unexpected + "); the controller log has the details";
             Queue queue = Queue.getInstance();
             queue.withLock(() -> {
                 Queue.Item current = queue.getItem(id);
                 if (current != null) {
                     queue.cancel(current);
+                    Refusals.record(job, shown, current.getActions(CauseAction.class));
                 }
             });
         }

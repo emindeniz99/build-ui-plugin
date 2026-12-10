@@ -336,7 +336,7 @@ export function parseJson(field, text, report) {
 /**
  * Warns when a parameter's default fails its schema. The controller accepts
  * such a job, and QueueGuard and RefGuard then refuse every build that would
- * use the default and only log why. `value` is undefined when the parameter
+ * use the default; why is in the log and on the job's page. `value` is undefined when the parameter
  * sets no default (the controller uses {}), and `name` is the field or file
  * the default comes from. x-git-ref needs the controller and is not checked.
  */
@@ -351,7 +351,7 @@ function checkDefault(schema, value, name, report) {
   report('warning', `${value === undefined ? `the default {} (no ${name})` : name} ${sure ? 'fails' : 'may fail'} the schema: `
     + messages.map((m) => (pattern(m) ? `${m} (may differ on the controller, which runs pattern as a Java regular expression)` : m)).join('; ')
     + `. Jenkins ${sure ? 'will' : 'may'} refuse every build started without a value for this parameter (a timer, a webhook,`
-    + ' the build step, buildWithParameters without it), and the reason appears only in the system log.'
+    + ' the build step, buildWithParameters without it), and the reason appears on the job page and in the system log.'
     + ' Make the default pass the schema; if people start this job only from its form, ignore this warning');
 }
 

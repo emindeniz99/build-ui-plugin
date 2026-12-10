@@ -242,11 +242,34 @@ or WebKit, nor on 2.580.3.
   For every queued build, `RefGuard` (a `QueueTaskDispatcher`) keeps the
   item blocked while a pool thread lists the refs, then lets it run or
   cancels it. A cancelled build never starts and takes no build number; the
-  reason is in the controller log, and a waiting `build` step fails.
+  reason is in the controller log and on the job's page (below), and a
+  waiting `build` step fails.
 - A `formFrom` schema lives in the repository, so it follows the same rule
   (section 14): request paths read it on the request thread, `QueueGuard`
   checks only that the value is JSON, and `RefGuard` validates the value
   against `schema.json` on a pool thread.
+- A build that `QueueGuard` refuses or `RefGuard` cancels leaves no build
+  and no queue item, and whoever started it by Replay, a `build` step or a
+  timer saw "not buildable" or nothing. So the reason is also kept for the
+  job's page (`Refusals`, since 2026-12-10): the last 5 per job, newest
+  first, each with the time and the causes of the build that was asked
+  for. A `TransientActionFactory` gives a job that has refusals an action
+  with a `jobMain.jelly`, which the pages of freestyle and Pipeline jobs
+  both include (Fact: `AbstractProject/main.jelly` in jenkins-core 2.541.1,
+  `WorkflowJob/main.jelly` in workflow-job; Tested for both). The list is
+  in memory only: a restart empties it, and it holds the 500 jobs refused
+  last. A reason is cut at 500 characters and a cause at 200, control
+  characters and line breaks become spaces, and the view escapes both: a
+  reason quotes property names of the refused value, and whoever starts
+  the build picks those (Tested with a property named
+  `<img src=x onerror=alert(1)>`). The getter the view reads answers
+  nothing without Item/Read on the job. A renamed, moved or deleted job
+  loses its entries, so a job that takes the name starts empty (Tested).
+  The page shows the text that goes to the log, with one exception: of an
+  exception `RefGuard` did not expect the page gets the class and the log
+  the message, which may quote a URL with its token. A cause is shown as
+  its own short description, which can name an upstream job. `RefusalsTest`
+  (JenkinsRule, 5 tests).
 - Limits: 256 KiB per document, nesting depth 32, 1000 array items, 1000
   object properties, no duplicate keys, patterns up to 256 characters. All
   patterns of one document share a 50 ms budget: a per-string budget let a
@@ -262,9 +285,13 @@ or WebKit, nor on 2.580.3.
 - `schema` and `defaultJson` must parse when the job is configured. The
   default is checked against the schema when a build uses it, and by the form
   check on the freestyle configuration page; `QueueGuard` refuses a build
-  that would use an invalid default and logs the reason. The default getter
-  itself does not throw, because the REST API exports it and a throwing
-  getter dropped the parameter from `job/<name>/api/json`. `check.mjs` warns
+  that would use an invalid default, logs the reason and keeps it for the
+  job's page. The default getter
+  itself does not validate, because the REST API exports it and a throwing
+  getter dropped the parameter from `job/<name>/api/json`. A `formFrom`
+  default that cannot be read does make the getter throw, but only where a
+  build takes the default; a GET that only looks gets no read and no error
+  (section 14, Mechanism 8). `check.mjs` warns
   about such a default before the push, with the preview's port of
   `Schema.validate` (Tested: `js/test/check.test.mjs`). It is a warning
   because a job that people start only from its form may have no valid
@@ -742,7 +769,7 @@ in `script-src` instead of `'self'`, and the same markup as `srcdoc`.
 
 ## 14. Forms from the repository and single-file forms (Tested)
 
-`FormFromTest` (JenkinsRule, 16 tests), `SingleFileHtmlTest` (15 plain unit
+`FormFromTest` (JenkinsRule, 22 tests), `SingleFileHtmlTest` (15 plain unit
 tests), eleven checker tests and `js/e2e/form-from.spec.mjs` cover this
 section, with local Git repositories. The measurements below were taken on
 Jenkins 2.541.1; CI runs the tests on 2.541.1 and 2.580.3, and the browser
@@ -782,9 +809,12 @@ branch head when *Build with Parameters* opens.
    step, gets an error naming what is supported. The job's own credentials
    stay on the controller; the browser sends nothing that picks the
    repository, branch or path.
-3. `FormFrom` caches one result per job and folder for 10 seconds, at most
-   256 entries, failures included, so a broken folder does not cost a fetch
-   per page view. Concurrent requests share one read in progress. A read
+3. `FormFrom` caches one result per job and folder, at most 256 entries,
+   failures included, so a broken folder does not cost a fetch per page
+   view. For 10 seconds an entry answers without a call to the reader.
+   After that the reader says which revision the job reads now, and the
+   files are read again only when that changed (item 4). Concurrent
+   requests share one read in progress. A read
    runs on a pool thread under `ACL.SYSTEM2` and a caller waits at most 20
    seconds; a read that takes longer keeps going and fills the cache for
    the next request. The browser sees the reader's own reasons and what is
@@ -800,11 +830,31 @@ branch head when *Build with Parameters* opens.
    read at the trusted revision for an untrusted change request never
    serves another job, and a trusted head's entry never serves an
    untrusted one.
-4. The brief asked for a cache per job and resolved head revision. The key
-   is the job and folder instead, and the entry records the revision for the
-   log: `SCMFileSystem` reports a revision only after `of()` has resolved the
-   head (Fact: the API's signatures in scm-api 728), so knowing the revision
-   costs the same open as reading the files.
+4. An entry carries the revision its files were read at (since 2026-12-10).
+   When it has expired, `FormFrom` first asks the reader for the revision
+   the job reads now (`FormFrom.Revisions`, an internal interface that
+   `ScmFormReader` implements). When the answer equals the entry's, the
+   entry is good for another 10 seconds and no file is read. Otherwise the
+   reader reads the folder at exactly that revision, so the files always
+   belong to the revision kept with them. `ScmFormReader` answers with the
+   revision of item 2 for a branch job: `source.fetch(head)`, then
+   `getTrustedRevision`, and null when the source says that revision is not
+   deterministic. A push and a change to whom the source trusts both change
+   the answer, so both are read. Only what the files gave is kept for a
+   revision: their content, or what is wrong with it. A read that failed
+   and a reason from the reader are asked again at the next expiry, since
+   they can pass while the head stays where it is (Tested, `FormFromTest`).
+   The `ItemListener` of item 3 also drops the entries of a job, and of
+   every job inside a folder, when its configuration is saved: another
+   repository may give other files the same revision. Until 2026-12-10 the
+   key was the job and folder alone and every expiry read all the files,
+   for the reason recorded on 2026-10-27: `SCMFileSystem` reports a
+   revision only after `of()` has resolved the head. That still holds for a
+   *Pipeline script from SCM* job, which reads through
+   `SCMFileSystem.of(job, scm)`: Git's file system reports the revision it
+   was opened with, and there it is opened with none (Fact:
+   `GitSCMFileSystem.getRevision()` in the bytecode of Git plugin 5.10.1).
+   So such a job reads its files at every expiry, as before.
 5. A page reads the form once per request (a request attribute), so the
    module, HTML, CSS and schema on one page come from one read. The text
    then goes into `ContentStore` like inline fields: content-hash URLs,
@@ -821,6 +871,37 @@ branch head when *Build with Parameters* opens.
    caller's thread with the 20-second bound. When the folder cannot be read,
    the getter throws, so the build that wanted a default fails with the
    reason instead of starting with another value.
+8. A GET that is not `buildWithParameters` only looks at the job, so the
+   default getter neither reads nor throws there: it returns the
+   `default.json` of the last read for that job, however old, or `{}`.
+   Core exports the getter with every job its REST API lists (Fact:
+   `@Exported` in jenkins-core 2.541.1). Before 2026-12-10 each GET of
+   `job/<name>/api/json` therefore read the folder once the cache entry had
+   expired, with nobody on the form, and while the read failed the whole
+   definition left the answer (Tested: `"parameterDefinitions":[]`). The
+   panel asked for "no read outside the build form and
+   `buildWithParameters`". The rule built is narrower, by method: a request
+   with any other method reads as before, because the CLI over HTTP, the
+   script console and other plugins' webhooks start builds on a POST
+   request thread and need the real default. A default handed to a GET
+   carries a mark, and `QueueGuard` refuses to queue a marked value, so a
+   GET from another plugin that starts a build cannot run it with a default
+   nobody read (Tested, `FormFromTest`).
+9. On a page of a build, a form reads the folder only when that build's
+   job defines a parameter of the same name with the same `formFrom`, and
+   it reads for that job (`run.getParent()`), whatever job the definition
+   object came from (since 2026-12-10). That is the Rebuild plugin's form:
+   it shows the job's definition, copied with the old build's value as its
+   default, through the definition's own view, and submits through
+   `createValue` of the job's definition (Fact: `parameterized.jelly` and
+   `RebuildAction.doConfigSubmit` in the source of Rebuild 338). Until then
+   every form under a build was refused with a reason that names the input
+   step, Rebuild's included. An `input` step's parameter comes from the
+   running script, so it stays refused, as does any other form on a
+   build's page (Tested: the job's name with another folder, and another
+   name with the job's folder). One case passes the rule: an `input` step
+   that asks for the job's own parameter, same name and same folder, gets
+   the job's form.
 
 Single-file form (`SingleFileHtml`): before anything reaches `ContentStore`,
 the controller splits `html` or `form.html`, and a `uiPanel`'s `html` too
@@ -881,6 +962,17 @@ JenkinsRule on Jenkins 2.541.1, Git plugin 5.10.1, scm-api 728, git 2.43.0,
   are the parameter definitions, `hudson.cli.BuildCommand` and
   `jenkins.model.ParameterizedJobMixIn`, which calls it before it queues
   (Fact: bytecode search). No queue class calls it.
+- What an expired entry costs, counted in SCM API calls (`FormFromTest`,
+  2026-12-10, scm-api's `MockSCMSource` with a file system that counts, a
+  branch job whose folder holds all five files). The first read made 14
+  calls: one `fetch` of the head, one `getTrustedRevision`, one
+  `SCMFileSystem.of`, and 11 on files (the folder's type, then the type and
+  the content of each file). A read within the 10 seconds made none. A read
+  after the 10 seconds with the head where it was made 2, the `fetch` and
+  `getTrustedRevision`; until 2026-12-10 it made 14. A read after a push
+  made 14. How many network requests one of these calls costs is the
+  source's business and was not measured against GitHub, GitLab or
+  Bitbucket.
 
 ### Limits
 
@@ -888,13 +980,19 @@ JenkinsRule on Jenkins 2.541.1, Git plugin 5.10.1, scm-api 728, git 2.43.0,
   Inline Pipeline scripts, freestyle jobs and the `input` step show the
   error and the JSON field, and refuse values.
 - A push shows up when the 10-second entry expires, not at once.
+- Only a branch job is spared the files while its head stays where it is.
+  A *Pipeline script from SCM* job reads them again at every expiry
+  (Mechanism 4), and so does a branch job whose source reports revisions
+  that are not deterministic; that one looks the head up twice per read.
 - A read happens on the request thread for page views and form submits,
   and on the caller's thread for defaults without a request, each bounded
   by 20 seconds. A `build` step that needs a default blocks its Pipeline's
   CPS thread for at most that long.
-- `job/<name>/api/json` exports the default. If the folder cannot be read,
-  the getter throws and that export drops the parameter (section 5 measured
-  that a throwing getter drops it).
+- `job/<name>/api/json` exports the default as the form or a build last
+  read it, or `{}` when nothing was read since the controller started, the
+  entry left the cache or the last read failed. It does not say what
+  `default.json` holds now. A POST to the API still reads, and still loses
+  the parameter from its answer when the read fails.
 - A `copyWithDefaultValue` copy keeps `formFrom` and stores the given value
   as its default. Such a copy is not meant to be saved; `readResolve` would
   report it as a conflict.
@@ -907,6 +1005,18 @@ JenkinsRule on Jenkins 2.541.1, Git plugin 5.10.1, scm-api 728, git 2.43.0,
   trusted change request read its own tip.
 - A change to whom the source trusts shows up when the 10-second entry
   expires, as a push does.
+- The suite tests Rebuild through `RebuildLike`, a test action that makes
+  the plugin's two calls on a page of a build, not with the plugin: Rebuild
+  needs matrix-project, whose junit plugin (1425, from BOM 7002) needs
+  Jenkins 2.541.3, and the baseline is 2.541.1. Tested once by hand, not
+  in a suite (2026-12-10, Rebuild 338 on Jenkins 2.541.3, JenkinsRule): for
+  a build started through `buildWithParameters`, `rebuild/parameterized`
+  showed the folder's form with the old value, `rebuild/configSubmit`
+  started a build with a valid value and answered 400 with the schema's
+  reason for an invalid one. A build whose value was made in code as a
+  plain `StringParameterValue` got Rebuild's own text field instead of
+  the form: Rebuild picks its page by the value's class, so an inline
+  form gets the same (read in its source, not run).
 
 ## 15. Local preview and module types (Tested)
 
@@ -1314,7 +1424,8 @@ configured source make:
   `GitRefsProviderTest.aBuildStartedWhileCallsArePausedIsCheckedInTheQueueAndNotRefused`,
   `anInputStepRefusesATagItCannotCheckWhileCallsArePaused`; each fails
   when its half of the rule is removed). Cost: a wrong ref is then
-  refused in the queue and not on the page.
+  refused in the queue and not on the form's page; the job's page lists
+  the refusal afterwards (section 5, `Refusals`).
 - git-client lists refs through JGit with its global timeout, 10 minutes
   by default (Fact: `JGitAPIImpl.getRemoteReferences` in git-client 6.6.1
   passes `CliGitAPIImpl.TIMEOUT`). A thread blocked in a socket read does
@@ -1566,6 +1677,11 @@ Read in `FormFrom` and `ScmFormReader`:
   read that takes longer goes on and fills the cache.
 - One read per job and folder is cached for 10 seconds, failures included,
   at most 256 entries. The page, the submit check and `RefGuard` share it.
+- After the 10 seconds a reader from another plugin is read again. Only
+  `ScmFormReader` is first asked for the revision (section 14, Mechanism
+  4), through an interface that is not API. A job that another reader
+  hands to `ScmFormReader` is read again too, because `FormFrom` asks the
+  first reader only. Not decided: whether `Reader` gets the revision call.
 - A read returns `Files`: the revision it read, for the log, and the text of
   `form.mjs`, `form.html`, `form.css`, `schema.json` and `default.json`,
   null for a file that does not exist. build-ui parses the JSON files with

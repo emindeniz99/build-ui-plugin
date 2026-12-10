@@ -31,7 +31,9 @@ For job authors:
   configuration page) [`UiParameterDefinition`];
 - the Pipeline step `uiPanel`, which puts a panel on a build's page
   [`UiPanelStep`];
-- the same form inside an `input` step.
+- the same form inside an `input` step;
+- the list *Builds that did not start* on a job's page: the last builds
+  whose value the checks refused, with the reason [`Refusals`].
 
 URLs on the controller:
 
@@ -67,6 +69,7 @@ Where the plugin keeps things:
 | The settings below | `io.jenkins.plugins.buildui.BuildUiConfiguration.xml` in the Jenkins home. The plugin writes this file itself when a folder or job that a *Visible to* names is renamed or moved |
 | Approved and pending form code | `scriptApproval.xml`, which the Script Security plugin owns |
 | Form code on its way to browsers, sandbox tokens, cached answers | Memory of the Jenkins process only. A restart empties them, and they fill again as pages are opened |
+| The last five refused builds of each job | Memory of the Jenkins process only. A restart empties the lists for good |
 
 Calls to Git and to other servers run on Jenkins's shared thread pool
 (`Computer.threadPoolForRemoting`), not on the thread of the web request
@@ -344,7 +347,7 @@ Forms from the repository [`FormFrom`, `ScmFormReader`]:
 
 | Limit | Value |
 |---|---|
-| Cache of one form folder | 10 s, also for a failed read |
+| Cache of one form folder | 10 s, also for a failed read. After that a multibranch branch job asks only where the branch head is and reads the files again when it moved |
 | Folders in the cache | 256 |
 | Time to read a folder | 20 s |
 | `form.mjs`, `form.html`, `form.css` | 512 KiB each |
@@ -373,6 +376,7 @@ log recorder for that name at level `FINE` under *Manage Jenkins* »
 | `...SharedCalls` | WARNING | `<work> has not answered for 20 s`, or `60 s` for the check of a queued build. `<work>` is `listing refs of <URL without user or token>`, `asking data source '<id>'` or `asking ArgoCD server '<name>'` | A request gave up waiting for a call to another server. Logged once per call |
 | `...FormFrom` | WARNING, with stack trace | `Could not read formFrom '<path>' of <job>` | Reading a form folder failed for a reason the browser is not told |
 | `...FormFrom` | FINE | `Read formFrom '<path>' of <job> at <revision>` and the reason of an ordinary failure | Each uncached read |
+| `...FormFrom` | FINE | `formFrom '<path>' of <job> is still at <revision>` | A cache entry ran out and the branch head had not moved, so the files were not read |
 | `...Runtimes` | WARNING | `Unknown build-ui runtime '<id>' in <owner>; using preact11-htm3` | A stored job or build names a runtime that does not exist |
 | `...UiParameterDefinition` | WARNING | `Parameter <name>: <reason>` | A stored job holds a `formFrom` path the plugin refuses |
 | `...UiParameterDefinition` | FINE | `Default of <name> is not JSON: <reason>` | A stored default cannot be parsed |
@@ -396,8 +400,11 @@ the `SharedCalls` line: it names the server. For "Jenkins is busy loading
 data for other forms" the system log has nothing. Ask for the exact text
 and the time.
 
-A build refused by a timer or another job leaves only the `QueueGuard` or
-`RefGuard` line. The job page does not show it.
+A build refused by a timer or another job leaves the `QueueGuard` or
+`RefGuard` line, and the job page lists it under *Builds that did not
+start* for everyone with Item/Read on the job. Jenkins keeps the last five
+refusals per job in memory, for at most 500 jobs, so a restart empties the
+lists [`Refusals`, `RefusalsTest`].
 
 ## In an incident
 
@@ -429,8 +436,9 @@ While calls are paused [`SharedCalls`,
 - A build started from the form or with `buildWithParameters` is accepted
   without the ref check the request would make, and the queue makes it. A
   value that names no branch or tag never starts: the build leaves the
-  queue, and the log has a `RefGuard` line with the reason. The same holds
-  while a limit is reached
+  queue, the job page lists it under *Builds that did not start*, and the
+  log has a `RefGuard` line with the reason. The same holds while a limit
+  is reached
   [`GitRefsProviderTest.aBuildStartedWhileCallsArePausedIsCheckedInTheQueueAndNotRefused`].
 - An `input` step has no queue item, so its request is the only check.
   While calls are paused it refuses an `x-git-ref` value it cannot check,

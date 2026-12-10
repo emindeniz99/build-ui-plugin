@@ -184,6 +184,8 @@ shows a whole folder.
   step. The form then shows the reason and its JSON field, and the
   controller refuses values and defaults with the same reason. It never
   falls back to older content.
+- The Rebuild plugin's form reads the folder as *Build with Parameters*
+  does and starts from the old build's value.
 - The Jenkinsfile must not set `module`, `html`, `css`, `schema` or
   `defaultJson` next to `formFrom`. The path takes letters, digits, `.`, `_`
   and `-` between `/`, at most 200 characters, with no `..` and no leading
@@ -192,10 +194,14 @@ shows a whole folder.
   and the JSON limits below for the JSON files, and 20 seconds per read.
 - A read stays cached for 10 seconds per job and folder. The page, the
   submit check and the queue check use the same read, so they see the same
-  `schema.json` within that window.
+  `schema.json` within that window. After it, a multibranch branch job asks
+  the repository only where the branch head is, and reads the files again
+  when it moved. A *Pipeline script from SCM* job reads the files again.
 - When the build that first defines the parameter reads `params`, Pipeline
   asks the new parameter for its default, so that build reads `default.json`.
   A missing folder or a broken file then fails that build with the reason.
+- `job/<name>/api/json` never reads the repository. It shows the default as
+  the form or a build last read it, or `{}` when neither has read it yet.
 
 ### When a changed form shows up
 
@@ -506,7 +512,8 @@ that glob matches; the controller refuses `x-git-repository` without
 build queued another way (a downstream `build` step, a timer, a script) waits
 in the queue while Jenkins lists the refs, and is cancelled before it starts
 if a ref does not exist or the refs cannot be listed; the reason goes to the
-controller log. A slow Git server holds only that build, not the queue. A job
+controller log and onto the job's page. A slow Git server holds only that
+build, not the queue. A job
 that has not checked out yet has no refs to compare with, so the check waits
 for its first checkout; `defaultJson` is checked when a build uses it.
 
@@ -813,6 +820,12 @@ made in code. An invalid value gets HTTP 400 with the reason, or fails the
 a timer, a script) waits in the queue while the controller reads
 `schema.json`, as for `x-git-ref` below, and is cancelled if it fails.
 
+A build that is refused or cancelled in the queue leaves no build behind, so
+the job's page lists it under *Builds that did not start*: the last five,
+with the time, the reason and what started it, for everyone who may read
+the job. Jenkins keeps the list in memory, so a restart empties it; the
+controller log keeps the reasons.
+
 - JSON: at most 256 KiB, nesting depth 32, 1000 items per array, 1000
   properties per object, no duplicate keys.
 - Schema keywords: `type`, `enum`, `const`, `required`, `properties`,
@@ -877,8 +890,9 @@ The checker also checks each parameter's default against its schema:
 folder on disk. A default that fails gets a warning, not an error. The
 controller accepts such a job and then refuses every build started without a
 value for the parameter (a timer, a webhook, the `build` step,
-`buildWithParameters` without it), and the reason appears only in the system
-log. If people start the job only from its form, ignore the warning. The
+`buildWithParameters` without it), and the reason appears on the job's page
+and in the system log. If people start the job only from its form, ignore
+the warning. The
 check runs `pattern` as a JavaScript regular expression, so a default that
 only a `pattern` refuses "may fail", and it does not check `x-git-ref`.
 
