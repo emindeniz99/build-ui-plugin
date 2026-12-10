@@ -3,7 +3,7 @@
 // value panel follows what the user does. Any CSP violation fails the test,
 // because the same form would break on Jenkins.
 import { test, expect } from '@playwright/test';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -124,6 +124,66 @@ export default function mount({ root, ui }) {
     await page.locator('button[name="nothing"]').click();
     await expect(lost).toHaveText(['setValue got undefined; JSON keeps nothing']);
     expect(problems, problems.join('\n')).toEqual([]);
+  } finally {
+    await preview.close();
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test('an error thrown while a form loads is named with the line of the Jenkinsfile, on the page and in the terminal', async ({ page }) => {
+  // The browser names the line as <hash>.mjs:3:35, in its console only. The author has a Jenkinsfile open,
+  // not the module, and had to count lines from the opening quotes to find the statement.
+  const dir = mkdtempSync(path.join(tmpdir(), 'build-ui-preview-e2e-'));
+  const jenkinsfile = [
+    'pipeline {',
+    '  agent none',
+    '  parameters {',
+    "    uiParameter(name: 'INLINE', runtime: 'none', module: '''",
+    // An escape that makes no line break leaves the lines as they are.
+    'const digits = /^\\\\d+$/',
+    'export default function mount({ root }) {',
+    "  root.textContent = digits.test('1')",
+    "  throw new Error('boom inline')",
+    "}''')",
+    "    uiParameter(name: 'ONE_FILE', runtime: 'none', html: '''",
+    '<p>one file</p>',
+    '<script type="module">',
+    'export default function mount({ root }) {',
+    '  root.noSuchFunction()',
+    '}',
+    "</script>''')",
+    "    uiParameter(name: 'FOLDER', runtime: 'none', formFrom: 'forms/bad')",
+    // A backslash at the line's end joins two lines in Groovy, so the literal's lines are not the module's:
+    // the preview names the module's line and no Jenkinsfile line, which could be wrong.
+    "    uiParameter(name: 'JOINED', runtime: 'none', module: '''\\",
+    'const a = 1 + \\',
+    '  1',
+    'export default function mount() {',
+    "  throw new Error('boom joined')",
+    "}''')",
+    '  }',
+    '}',
+    '',
+  ];
+  writeFileSync(path.join(dir, 'Jenkinsfile'), jenkinsfile.join('\n'));
+  mkdirSync(path.join(dir, 'forms/bad'), { recursive: true });
+  writeFileSync(path.join(dir, 'forms/bad/form.mjs'), "export default function mount() {\n\n  throw new Error('boom folder')\n}\n");
+  const lineOf = (text) => jenkinsfile.findIndex((line) => line.includes(text)) + 1;
+  const { preview, logged } = await open(page, { target: path.join(dir, 'Jenkinsfile'), root: dir });
+  try {
+    const thrown = (name) => page.locator(`.preview-value[data-for="${name}"] .preview-thrown`);
+    await expect(thrown('INLINE')).toHaveText(`The form threw this error at Jenkinsfile:${lineOf('boom inline')}.`);
+    await expect(thrown('ONE_FILE')).toHaveText(`The form threw this error at Jenkinsfile:${lineOf('noSuchFunction')}.`);
+    await expect(thrown('FOLDER')).toHaveText('The form threw this error at forms/bad/form.mjs:3.');
+    await expect(thrown('JOINED')).toHaveText('The form threw this error at line 3 of its module.');
+    await expect.poll(() => [...logged].sort()).toEqual([
+      'JOINED: this form could not load: boom joined (line 3 of its module)',
+      `Jenkinsfile:${lineOf('noSuchFunction')}: ONE_FILE: this form could not load: root.noSuchFunction is not a function`,
+      `Jenkinsfile:${lineOf('boom inline')}: INLINE: this form could not load: boom inline`,
+      'forms/bad/form.mjs:3: FOLDER: this form could not load: boom folder',
+    ].sort());
+    // host.js still shows the message in the form, as on Jenkins.
+    await expect(page.getByRole('alert').first()).toContainText('boom inline');
   } finally {
     await preview.close();
     rmSync(dir, { recursive: true });

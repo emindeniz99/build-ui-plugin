@@ -442,6 +442,50 @@ test('a page on another site cannot POST to the preview, and no request writes c
   });
 });
 
+test('a module line becomes a Jenkinsfile line only when the lines of the literal are the lines of the module', async () => {
+  // A wrong line sends the author to the wrong statement, which is worse than no line.
+  const dir = tempDir({
+    Jenkinsfile: [
+      "uiParameter(name: 'EXACT', module: '''",
+      'export default function mount() {',
+      "  throw new Error('x')",
+      "}''')",
+      // \n inside the quotes is one Jenkinsfile line and two module lines.
+      "uiParameter(name: 'ESCAPED', module: 'const a = 1\\nexport default function mount() { throw new Error(a) }')",
+      '',
+    ].join('\n'),
+  });
+  try {
+    const logged = [];
+    await withPreview({ target: path.join(dir, 'Jenkinsfile'), log: { log() {}, error: (m) => logged.push(m) } }, async ({ url }) => {
+      await fetch(url);
+      const report = async (fields, origin) => {
+        const res = await fetch(new URL('_preview/form-error', url), { method: 'POST', headers: origin ? { Origin: origin } : {}, body: JSON.stringify(fields) });
+        return res.status === 200 ? (await res.json()).at : res.status;
+      };
+      // Line 1 of the module is what follows the opening quotes; the throw is on its line 3.
+      assert.equal(await report({ name: 'EXACT', message: 'x', line: 3 }), 'Jenkinsfile:3');
+      assert.equal(await report({ name: 'EXACT', message: 'x', line: 99 }), null, 'a line the module does not have');
+      assert.equal(await report({ name: 'EXACT', message: 'not from the module', line: 0 }), null);
+      assert.equal(await report({ name: 'ESCAPED', message: '1', line: 2 }), null);
+      assert.equal(await report({ name: 'NOPE', message: 'x', line: 1 }), 404);
+      assert.deepEqual(logged.splice(0), [
+        'Jenkinsfile:3: EXACT: this form could not load: x',
+        'EXACT: this form could not load: x',
+        'EXACT: this form could not load: not from the module',
+        'ESCAPED: this form could not load: 1 (line 2 of its module)',
+      ]);
+      // The message is the form's own text, and the endpoint is a POST like the others.
+      await report({ name: 'EXACT', message: 'a\nFAKE LINE\u001b[2K', line: 3 });
+      assert.deepEqual(logged.splice(0), ['Jenkinsfile:3: EXACT: this form could not load: a?FAKE LINE?[2K']);
+      assert.equal(await report({ name: 'EXACT', message: 'x', line: 3 }, 'https://evil.example'), 403);
+      assert.deepEqual(logged, []);
+    });
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
 test('a change to the Jenkinsfile, a formFrom file or the data file tells open pages to reload', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'build-ui-preview-'));
   cpSync(path.join(examples, 'form-from'), dir, { recursive: true });

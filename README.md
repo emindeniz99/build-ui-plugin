@@ -845,6 +845,17 @@ JSON cannot hold (`undefined`, a function, `NaN`, a `Set`, a `Map` or a
 next to the JSON what `setValue` got and what JSON kept, for example
 `setValue got a Set at /services; JSON keeps {}`.
 
+When a form throws while it loads, Jenkins and the preview show the message
+and the JSON field in its place. On Jenkins only the browser console has the
+line, and it is a line of the module. The preview names the line of your
+file: `The form threw this error at Jenkinsfile:21.` next to the form, and
+`Jenkinsfile:21: NAME: this form could not load: <message>` in the terminal.
+For a `formFrom` form it names the file in the folder, such as
+`forms/deploy/form.html:23`. It names the line of the module and no line of
+the Jenkinsfile when the string that holds the module has a backslash at the
+end of a line or an escape that makes a line break (`\n`), because the
+string's lines are then not the module's.
+
 The page matches Jenkins where a form can break:
 
 - It loads `host.js` and the runtime bundles from `src/main/webapp`, uses the
@@ -936,7 +947,8 @@ Where the preview differs from Jenkins:
   run the new Jenkinsfile first ([above](#when-a-changed-form-shows-up)).
 - It shows `uiParameter` forms only, not `uiPanel`.
 - A form with `sandbox: true` gets no line about what JSON dropped from its
-  value: the value leaves the frame as JSON.
+  value, and no line number for an error it throws: only JSON and the
+  error's message leave the frame.
 - It listens on 127.0.0.1 and answers only requests addressed to
   `127.0.0.1`, `localhost` or `[::1]`. It refuses a POST that a page of
   another site sends, and it prints text from a request without control

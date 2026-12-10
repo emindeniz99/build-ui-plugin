@@ -888,6 +888,17 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
   change to `setValue` in `host.js` that breaks this fails the browser test
   of the warning. A sandboxed form makes its JSON inside the frame, so the
   page never sees its argument and shows no such line.
+- `host.js` catches what a form throws while it loads and hands the Error to
+  `console.error` only, so the page script wraps that too. It reads the line
+  of the module from the stack (the frame of `/build-ui/<key>.mjs`) and posts
+  it to the server, which adds the line of the Jenkinsfile on which the
+  module's string starts, as the checker does for a syntax error, and prints
+  `Jenkinsfile:<line>`. The server gives a Jenkinsfile line only when the
+  string's lines are the module's: no backslash at a line's end, as many
+  line breaks in the source as in the value, and no line terminator that
+  only JavaScript counts (a lone `\r`, U+2028, U+2029). Otherwise it names
+  the module's line. The controller serves the module as written, without
+  trimming (`FormCode.of`), so the browser counts the same lines on Jenkins.
 - The server listens on loopback only and answers 403 to a Host header other
   than `127.0.0.1`, `localhost` or `[::1]` with its port. A loopback bind alone
   does not stop DNS rebinding.

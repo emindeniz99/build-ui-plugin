@@ -68,6 +68,9 @@ function formCode({ module, html, css, schema, defaultJson }, files) {
   if (d !== null) parseJson(files ? 'default.json' : 'defaultJson', d, report);
   return {
     module: m ?? parts.module,
+    // The field that holds the module, and the line of that field's text on which the module starts.
+    moduleIn: m !== null ? 'module' : 'html',
+    moduleLine: m !== null || parts.module === null ? 1 : html.slice(0, parts.moduleStart).split('\n').length,
     html: parts.html,
     css: c === null ? parts.css : parts.css === null ? c : `${c}\n${parts.css}`,
     schemaText,
@@ -75,6 +78,16 @@ function formCode({ module, html, css, schema, defaultJson }, files) {
     defaultJson: d,
     error: errors[0] ?? null,
   };
+}
+
+/**
+ * The line of `src` on which a string literal's text starts, or null when the lines of the literal are not the
+ * lines of its value: a backslash at a line's end joins two lines, and an escape such as \n makes a line break.
+ */
+function firstLine(src, token) {
+  const raw = src.slice(token.contentStart, token.end - (token.contentStart - token.start));
+  const lines = (text) => text.split('\n').length;
+  return /\\\n/.test(raw) || lines(raw) !== lines(token.value) ? null : lines(src.slice(0, token.contentStart));
 }
 
 /** A string field of a call, or throws when it is not a plain literal the preview can read. */
@@ -147,6 +160,14 @@ export async function loadForms({ target, param, root, runtime: folderRuntime })
       const code = formCode(fields, formFrom !== null);
       Object.assign(p, code);
       p.formFrom = formFrom;
+      // Where line 1 of the module is in the author's file, so an error's module line can be named there.
+      // JavaScript also ends a line at a lone \r, U+2028 and U+2029; with one of those the lines differ.
+      p.moduleAt = null;
+      if (p.module !== null && !/\r(?!\n)|[\u2028\u2029]/.test(p.module)) {
+        const first = formFrom !== null ? 1 : firstLine(src, call.args[p.moduleIn]);
+        const file = formFrom !== null ? `${formFrom}/${p.moduleIn === 'module' ? 'form.mjs' : 'form.html'}` : path.basename(target);
+        if (first !== null) p.moduleAt = { file, line: first + p.moduleLine - 1 };
+      }
     } catch (e) {
       p.error = e.message;
     }
@@ -199,6 +220,7 @@ function page({ title, params, problems }, store) {
   ${parameterMarkup(p, store)}
   <aside class="preview-value" data-for="${esc(p.name)}" aria-label="Value of ${esc(p.name)}">
     <h2>Value of ${esc(p.name)}</h2>
+    <p class="preview-thrown" role="status"></p>
     <pre class="preview-json"></pre>
     <ul class="preview-lost"></ul>
     <p class="preview-verdict" role="status"></p>
@@ -585,6 +607,16 @@ export async function startPreview({ target, param, data, port = 4380, root, run
         const param = current.params.find((x) => x.name === name);
         if (!param) { json(res, 404, { error: `no parameter '${name}'` }); return; }
         json(res, 200, { errors: valueErrors(param, String(value)) });
+      } else if (req.method === 'POST' && p === '/_preview/form-error') {
+        // What host.js caught while a form loaded: the message, and the line of the module from the error's stack.
+        const posted = await jsonBody(req);
+        const param = isObject(posted) ? current.params.find((x) => x.name === posted.name) : undefined;
+        if (!param) { json(res, 404, { error: 'no such parameter' }); return; }
+        const line = Number.isInteger(posted.line) && posted.line >= 1 && posted.line <= (param.module ?? '').split('\n').length ? posted.line : null;
+        const at = line !== null && param.moduleAt ? `${param.moduleAt.file}:${param.moduleAt.line + line - 1}` : null;
+        log.error(printable(`${at ? `${at}: ` : ''}${param.name}: this form could not load: ${posted.message}`
+          + `${line !== null && !at ? ` (line ${line} of its module)` : ''}`));
+        json(res, 200, { at });
       } else if (req.method === 'POST' && p === '/_preview/csp-report') {
         const report = (await jsonBody(req))?.['csp-report'];
         if (!isObject(report)) { send(res, 400, 'text/plain', 'preview: the request body is not a CSP report\n'); return; }

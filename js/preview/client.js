@@ -25,6 +25,15 @@ JSON.stringify = function (value, replacer, space) {
   return text;
 };
 
+// host.js catches what a form throws while it loads, shows the message in the form and hands the Error to
+// console.error only. Its stack has the line of the module; the server turns that into the line of the file.
+const consoleError = console.error;
+const formErrors = new Map(); // parameter name -> what to do with its error
+console.error = function (...args) {
+  consoleError.apply(this, args);
+  if (args[0] === '[build-ui]') formErrors.get(args[1])?.(args[2]);
+};
+
 /** What JSON drops or changes in a value passed to ui.setValue, one line each; [] when JSON holds all of it. */
 function jsonLosses(x, at = '', inList = false) {
   const say = (what, kept) => [`setValue got ${what}${at && ` at ${at}`}; JSON ${kept}`];
@@ -57,6 +66,15 @@ function follow(form) {
       lastStringify = null;
       lost.replaceChildren(...items(lines.length > 5 ? [...lines.slice(0, 5), `and ${lines.length - 5} more`] : lines));
     },
+  });
+  formErrors.set(name, async (error) => {
+    const key = form.querySelector('.build-ui-root')?.dataset.module;
+    const line = key ? Number(new RegExp(`/build-ui/${key}:(\\d+)`).exec(error?.stack)?.[1] ?? 0) : 0;
+    const res = await fetch('/_preview/form-error', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: stringify({ name, message: error?.message ?? String(error), line }),
+    });
+    const { at } = await res.json();
+    if (line) panel.querySelector('.preview-thrown').textContent = `The form threw this error at ${at ?? `line ${line} of its module`}.`;
   });
   let shown = null;
   let asked = 0;
