@@ -943,8 +943,8 @@ it is `display: grid` in your `css`, as in the examples.
 
 ## How to run
 
-You need Java 17 or newer and Maven 3.9; the JS tooling uses Node 26.14.0 and
-pnpm 12.26.0 (`js/package.json`). Run the commands from the repository root.
+You need Java 17 or newer and Maven 3.9; the JS tooling uses Node 24.24.0
+(`.tool-versions`) and pnpm 12.26.0 (`js/package.json`). Run the commands from the repository root.
 
 ```bash
 mvn verify                   # build and test on 2.541.1
