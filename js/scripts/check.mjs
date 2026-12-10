@@ -177,6 +177,9 @@ const columnOf = (src, offset) => offset - src.lastIndexOf('\n', offset - 1);
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+// Keywords an author reaches for to say "required when"; the list of supported keywords alone does not say what to do instead.
+const CONDITIONAL = ['if', 'then', 'else', 'oneOf', 'anyOf', 'allOf', 'not', 'dependentRequired'];
+
 // Mirrors Schema.check in the controller, which rejects these when the job is configured.
 export function checkSchema(schema, at, report) {
   if (typeof schema === 'boolean') return;
@@ -198,7 +201,9 @@ export function checkSchema(schema, at, report) {
     }
     if (contract.schemaAnnotations.includes(key) || key.startsWith('x-')) continue;
     if (!contract.schemaValidations.includes(key)) {
-      report('error', `${where}: keyword '${key}' is not supported; supported: ${contract.schemaValidations.join(', ')}`);
+      report('error', `${where}: keyword '${key}' is not supported; supported: ${contract.schemaValidations.join(', ')}`
+        + (CONDITIONAL.includes(key) ? '. The subset has no conditional keyword: leave the dependent property out of the value until it is valid,'
+          + ' so that required refuses the value, or check it in the Pipeline' : ''));
       continue;
     }
     if (key === 'type') {

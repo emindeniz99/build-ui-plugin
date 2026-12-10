@@ -75,6 +75,20 @@ test('schema keywords come from the same contract the controller enforces', asyn
   ]);
 });
 
+test('a conditional keyword gets the way around it, not only the list of supported keywords', async () => {
+  // "Required when" is the commonest reason to want a schema; the keyword list alone left the author to find the workaround.
+  const hint = /; supported: type, enum, .*exclusiveMaximum\. The subset has no conditional keyword: leave the dependent property out of the value until it is valid, so that required refuses the value, or check it in the Pipeline$/;
+  for (const key of ['if', 'then', 'else', 'oneOf', 'anyOf', 'allOf', 'not', 'dependentRequired']) {
+    const p = errors(await checkSource(`uiParameter(name: 'C', runtime: 'schema-form', schema: '{"type":"object","${key}":{}}')`));
+    assert.equal(p.length, 1, key);
+    assert.match(p[0].message, new RegExp(`^uiParameter 'C': schema: keyword '${key}' is not supported`));
+    assert.match(p[0].message, hint, key);
+  }
+  // $ref is not a condition, so its message ends with the list, as the controller's does.
+  const [ref] = errors(await checkSource(`uiParameter(name: 'C', runtime: 'schema-form', schema: '{"type":"object","$ref":"#/x"}')`));
+  assert.match(ref.message, /exclusiveMaximum$/);
+});
+
 test('an x-git-ref kind the controller does not know is an error', async () => {
   const p = errors(await checkSource(`uiParameter(name: 'C', module: 'export default () => {}',
     schema: '{"type":"object","properties":{"a":{"type":"string","x-git-ref":"tag"},"b":{"type":"string","x-git-ref":"tga"}}}')`));
