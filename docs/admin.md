@@ -1,9 +1,9 @@
 # For the person who runs the controller
 
 This page says what the Build UI plugin adds to a Jenkins controller, what
-each setting risks, what the controller limits, what it logs, and how to
-take the plugin out again. It describes the code as it is in this
-repository. Class names in brackets are the files under
+each setting risks, what the controller limits, what it logs, what to do in
+an incident, and how to take the plugin out again. It describes the code as
+it is in this repository. Class names in brackets are the files under
 `src/main/java/io/jenkins/plugins/buildui/` that a statement comes from.
 
 Read [security.md](./security.md) first if you have not decided whether to
@@ -44,6 +44,19 @@ URLs on the controller:
 | `/build-ui-sandbox/module/<token>.mjs` | anyone who holds the token | The code of one sandboxed form, once per token [`SandboxAction`, `SandboxTokens`] |
 | `/plugin/build-ui/...` | as for every plugin's static files | `host.js`, the runtime bundles and one stylesheet |
 
+What a query to `/build-ui/query/<id>` answers [`BuildUiAction`,
+`ExtendingTest`, `VisibleToTest`, `QueryLimitTest`]:
+
+| Status | Body | When |
+|---|---|---|
+| 200 | The answer as JSON | |
+| 400 | `{"error": "<reason>"}` | The arguments are wrong, or the provider refuses them. An ArgoCD server that is hidden from this person (*Visible to*) answers like one that is not configured |
+| 403 | `{"error": "<reason>"}` | Jenkins refused for a missing permission. The reason names it, so the form can show what to ask for |
+| 403 | Jenkins's own page | The person has no Overall/Read |
+| 404 | `{"error": "unknown data provider '<id>'"}` | No provider or source has this ID, or the source is hidden from this person (*Visible to*) |
+| 500 | Jenkins's error page | A provider threw an error that is none of the above |
+| 503 | `{"error": "<sentence>"}` | Over a limit, or calls are paused. See "Limits" and "In an incident" |
+
 Where the plugin keeps things:
 
 | What | Where |
@@ -51,7 +64,7 @@ Where the plugin keeps things:
 | A form's module, HTML, CSS, schema and default | The job's `config.xml`, as part of the parameter. For `formFrom`, only the folder path; the files stay in the repository |
 | The value a build got | That build's `build.xml` |
 | A panel's code and data | That build's `build.xml`. The data is one JSON document within the limits below. The code has no size limit, and neither has the number of panels a build adds [`UiPanelStep`] |
-| The settings below | `io.jenkins.plugins.buildui.BuildUiConfiguration.xml` in the Jenkins home |
+| The settings below | `io.jenkins.plugins.buildui.BuildUiConfiguration.xml` in the Jenkins home. The plugin writes this file itself when a folder or job that a *Visible to* names is renamed or moved |
 | Approved and pending form code | `scriptApproval.xml`, which the Script Security plugin owns |
 | Form code on its way to browsers, sandbox tokens, cached answers | Memory of the Jenkins process only. A restart empties them, and they fill again as pages are opened |
 
@@ -92,14 +105,16 @@ field until an administrator approves its exact code under *Manage Jenkins* »
   While it waits, people can still start a build by typing the JSON.
 - With Jenkins security off, code counts as approved without anyone asking.
   That is how Script Security treats Groovy too.
-- The plugin asks Script Security in the name of the person who opens the
-  page. Script Security has system properties that let an administrator's
-  use approve a script without the pending list
-  (`ScriptApproval.ALLOW_ADMIN_APPROVAL_ENABLED` together with
-  `ScriptApproval.ADMIN_AUTO_APPROVAL_ENABLED`; read in its source on
-  2026-12-10, not run here). On a controller started with both, an
-  administrator who opens a build page approves that form by opening it.
-  Do not set them if you rely on this switch.
+- Opening a form approves nothing, for an administrator too. The first
+  view puts the code on the pending list, and you decide on the approval
+  page. That also holds on a controller started with Script Security's
+  `ALLOW_ADMIN_APPROVAL_ENABLED` and `ADMIN_AUTO_APPROVAL_ENABLED`, which
+  approve what an administrator saves
+  [`FormApprovalTest.anAdminWhoOnlyOpensThePageDoesNotApproveTheCode`].
+- With Script Security's *Force sandbox* on, a view by someone who is not an
+  administrator lists nothing. The code reaches the pending list when an
+  administrator opens the form
+  [`FormApprovalTest.underForceSandboxAnAdminStillGetsTheFormListedAfterOthersViewedIt`].
 - Code an administrator denied does not come back onto the pending list
   until it changes or Jenkins restarts.
 
@@ -139,12 +154,16 @@ the policy.
 ### ArgoCD servers (`argoCdServers`)
 
 Each entry has a name, a URL, a *Secret text* credential with an ArgoCD API
-token, and a glob of the application names forms may read (`*` when empty).
-Forms read one application's status with `ui.query('argoCdApp', ...)`
-[`ArgoCdServer`, `ArgoCdAppProvider`].
+token, a glob of the application names forms may read (`*` when empty) and,
+optionally, *Visible to* (`visibleTo`). Forms read one application's status
+with `ui.query('argoCdApp', ...)` [`ArgoCdServer`, `ArgoCdAppProvider`].
 
-- Who can read it: every user with Overall/Read, for every application the
-  glob allows. The plugin does not look at job or folder permissions here.
+- Who can read it: with *Visible to* empty, every user with Overall/Read,
+  for every application the glob allows. With the full name of a folder or
+  job in *Visible to*, only people with Job/Read on that item. The field
+  works as for a data source: "Before you add a data source" says what it
+  does and where it stops
+  [`VisibleToTest.anArgoCdServerHiddenFromTheViewerAnswersLikeOneThatIsNotConfigured`].
 - What is returned: name, project, namespace, health, sync, revision,
   operation, the time of the last reconcile and the image names. Nothing
   else of ArgoCD's answer.
@@ -154,18 +173,57 @@ Forms read one application's status with `ui.query('argoCdApp', ...)`
 ### Data sources (`dataSources`)
 
 Each entry lets forms read one HTTP JSON API with `ui.query('<id>', ...)`.
-Read the next section before you add one.
+*Visible to* (`visibleTo`) limits an entry to the people who can read one
+folder or job. Read the next section before you add one.
 
 ## Before you add a data source
 
 Four facts decide whether a source is safe to add [`HttpDataSource`,
 `HttpJson`, `DataSourcesTest`, `HttpDataSourceTest`].
 
-**Who can read its answers.** A query needs Overall/Read and nothing else.
-The plugin does not check job, folder or team permissions for a data
-source. Every person who can sign in and see Jenkins can query every source
-with any argument values its patterns allow, with or without a form. If
-anonymous users have Overall/Read, so can anyone who reaches the controller.
+**Who can read its answers.** With *Visible to* empty, a query needs
+Overall/Read and nothing else. Every person who can sign in and see Jenkins
+can query the source with any argument values its patterns allow, with or
+without a form. If anonymous users have Overall/Read, so can anyone who
+reaches the controller.
+
+Put the full name of one folder or job into *Visible to* (`visibleTo`), for
+example `team-a` or `team-a/deploy`. Then only people with Job/Read on that
+item can query [`VisibleTo`, `VisibleToTest`]:
+
+- For everyone else the source answers as if it were not configured, and
+  `ui.query('dataSources')` leaves it out. Someone who may see that the item
+  exists (Job/Discover) gets 403 with the permission to ask for.
+- The settings page says under the field who can query: "Everyone who can
+  read Jenkins", "People with Job/Read on `<name>`", or "No folder or job
+  has this name. Until one does, nobody can query". With such a name the
+  source answers nobody, and you as an administrator get 400 with the
+  reason.
+- The field follows a rename or a move of the item, and the plugin saves
+  the new name. After the item is deleted nobody can query, until the field
+  names an item that exists. So a folder or job created later under the
+  deleted name opens the source to its readers.
+- With Configuration as Code the YAML keeps the name it has. After a
+  rename, change the name in the YAML too, or the next reload brings the
+  old one back.
+- It limits who reads the data, not which forms ask for it. A form of any
+  job can query on behalf of a viewer who may read the item.
+
+In YAML the field is `visibleTo`, on a source and on an ArgoCD server.
+`VisibleToTest` applies this block:
+
+```yaml
+unclassified:
+  buildUi:
+    argoCdServers:
+      - name: default
+        url: https://argocd.example.com
+        visibleTo: team-a
+    dataSources:
+      - id: pods
+        url: "https://k8s.example.com/api/v1/namespaces/{namespace}/pods"
+        visibleTo: team-a/deploy
+```
 
 **Where the credential goes.** The scheme, host and port of the URL are
 fixed text: a placeholder is refused there, so the browser never chooses
@@ -195,17 +253,20 @@ that queries it, so point it only at reads.
 **What comes back (the projection).** *List* (`items`) is a JSON Pointer to
 the list in the answer. *Fields* names what each entry keeps, one
 `name = /json/pointer` per line. Without *Fields* the whole upstream answer
-reaches the browser of anyone with Overall/Read.
+reaches the browser of everyone who can query.
 
 So, before you save a source:
 
-1. Give the upstream token only the rights every Jenkins user may have. The
-   source cannot tell one user from another.
-2. Write each pattern as narrow as the API allows. A list of allowed
+1. Give the upstream token only the rights every person who can query may
+   have: every Jenkins user when *Visible to* is empty, the readers of the
+   folder or job it names otherwise. The source cannot tell one of them
+   from another.
+2. Set *Visible to* when the data belongs to one team.
+3. Write each pattern as narrow as the API allows. A list of allowed
    values such as `staging|production` beats a character class.
-3. Always set *Fields*.
-4. Do not grant Overall/Read to anonymous users on a controller with data
-   sources.
+4. Always set *Fields*.
+5. Do not grant Overall/Read to anonymous users on a controller that has a
+   source with an empty *Visible to*.
 
 The settings page and JCasC accept a source that cannot work, for example
 one whose credential ID does not exist. Nothing is logged when you save it.
@@ -213,7 +274,9 @@ The first query shows the error (`the credential of data source '<id>' is
 missing`), so try a new source once. Open
 `<jenkins>/build-ui/query/<id>?args=<url-encoded JSON>` in your browser, for
 example `.../build-ui/query/pods?args=%7B%22namespace%22%3A%22shop%22%7D`.
-`<jenkins>/build-ui/query/dataSources` lists the IDs forms can query.
+`<jenkins>/build-ui/query/dataSources` lists the IDs you can query, so ask
+a person without Job/Read on the item to open it too when you set *Visible
+to*.
 
 ## Limits the controller enforces
 
@@ -229,18 +292,30 @@ Values and schemas [`json/Json`, `json/Schema`, `UiParameterValue`]:
 | Time for all patterns of one document | 50 ms, then the value is refused |
 | Value exported as an environment variable | up to 32 KiB; a larger value stays in `params` only |
 
-Data queries [`BuildUiAction`, `SharedCalls`, `QueryLimitTest`,
-`SharedCallsTest`]:
+Data queries and calls to other servers, which are Git servers, ArgoCD and
+configured data sources [`BuildUiAction`, `SharedCalls`, `GitRefsProvider`,
+`QueryLimitTest`, `SharedCallsTest`, `docs/design.md`, section 17]:
 
 | Limit | Value |
 |---|---|
-| Queries being answered at one time, all users and providers together | 50. The next one gets HTTP 503 at once, with `Jenkins is answering 50 data requests of forms already; try again shortly` |
 | The same call at one time (one repository's refs, or one source with the same arguments) | 1. Everyone who asks meanwhile shares its answer |
-| Time a request waits for such a call | 20 s, then the query fails with `... took longer than 20 s; try again shortly` |
+| Form requests that wait for another server at one time | 50. One signed-in user takes at most 25 of those places, and so does one source, ArgoCD server or Git remote. A request answered from a cache or by `jenkinsRuns` takes none |
+| A request over that limit | HTTP 503 at once, with `Jenkins is busy loading data for other forms. Try again in a few seconds.` A form that uses `ui.watch` asks again later |
+| Time one form request waits, over all the calls it needs | 20 s, then the query fails with `... took longer than 20 s; try again shortly` |
 | How long a failed call is remembered | 10 s. Viewers get the failure without a new call |
+| A call that does not answer | Given up after 60 s. The next request starts a new call, and the old one's late failure is not remembered |
+| Git listings that forms started and that have not finished | 16, and 4 per signed-in user. A listing that hangs gives its place back after 60 s |
+| The check of a queued build against the repository | Never turned away by the limits above. It waits at most 60 s, then Jenkins cancels the build and logs the reason |
+| Queries `/build-ui/query` answers at one time, all providers together | 100. The next one gets the same 503 |
 
-The limit of 50 is a constant in the code. No setting or system property
-changes it.
+The 50 is the default of the system property
+`io.jenkins.plugins.buildui.SharedCalls.maxWaiting`. Set another number as
+a Java option when you start Jenkins
+(`-Dio.jenkins.plugins.buildui.SharedCalls.maxWaiting=20`). The other
+numbers are constants in the code. A Git listing that hangs keeps a thread
+of the shared pool until git-client's own timeout, 10 minutes by default.
+The rows above bound how many such threads there can be (`docs/design.md`,
+section 17; the hang itself was not tested).
 
 Configured data sources and ArgoCD [`HttpJson`, `HttpDataSource`,
 `AnswerCache`, `ArgoCdAppProvider`]:
@@ -295,6 +370,7 @@ log recorder for that name at level `FINE` under *Manage Jenkins* »
 |---|---|---|---|
 | `...QueueGuard` | WARNING | `Not scheduling <job>: parameter <name>: <reasons>` | A build was refused because its value, or the default, fails the schema |
 | `...RefGuard` | WARNING | `Cancelling a queued build of <job>: <reasons>` | A queued build was cancelled after the check against the repository |
+| `...SharedCalls` | WARNING | `<work> has not answered for 20 s`, or `60 s` for the check of a queued build. `<work>` is `listing refs of <URL without user or token>`, `asking data source '<id>'` or `asking ArgoCD server '<name>'` | A request gave up waiting for a call to another server. Logged once per call |
 | `...FormFrom` | WARNING, with stack trace | `Could not read formFrom '<path>' of <job>` | Reading a form folder failed for a reason the browser is not told |
 | `...FormFrom` | FINE | `Read formFrom '<path>' of <job> at <revision>` and the reason of an ordinary failure | Each uncached read |
 | `...Runtimes` | WARNING | `Unknown build-ui runtime '<id>' in <owner>; using preact11-htm3` | A stored job or build names a runtime that does not exist |
@@ -305,19 +381,70 @@ log recorder for that name at level `FINE` under *Manage Jenkins* »
 The plugin logs nothing in these cases today:
 
 - a data query, whoever asked and whatever the answer;
-- a query refused with 503 because 50 were being answered;
-- a call to a data source, ArgoCD or a Git server that fails or times out.
-  The person sees the error in the form, and that is all;
+- a query refused with 503, over a limit or while calls are paused;
+- a query refused with 403 or hidden by *Visible to*;
+- a call to a data source, ArgoCD or a Git server that answers with an
+  error. The person sees the error in the form, and that is all;
 - form code sent for approval, approved or denied. Script Security's page
   shows the pending list;
-- a change of the settings above, and a source or server that cannot work;
+- a change of the settings above, a *Visible to* the plugin rewrote after a
+  rename, and a source or server that cannot work;
 - a sandbox token that was refused.
 
-So when someone reports "the form says try again shortly", the system log
-has nothing for you. Ask for the exact text and the time.
+When someone reports "took longer than 20 s; try again shortly", look for
+the `SharedCalls` line: it names the server. For "Jenkins is busy loading
+data for other forms" the system log has nothing. Ask for the exact text
+and the time.
 
 A build refused by a timer or another job leaves only the `QueueGuard` or
 `RefGuard` line. The job page does not show it.
+
+## In an incident
+
+**A Git server, ArgoCD or a data source is in trouble, and Jenkins must
+stop calling it.** Pause the calls forms make to other servers. Run this
+under *Manage Jenkins* » *Script Console*:
+
+```groovy
+io.jenkins.plugins.buildui.SharedCalls.maxWaiting = 0
+```
+
+The pause holds until you set the number back to 50 or restart Jenkins. To
+start Jenkins paused, pass
+`-Dio.jenkins.plugins.buildui.SharedCalls.maxWaiting=0`.
+
+While calls are paused [`SharedCalls`,
+`SharedCallsTest.anAdminCanPauseCallsToOtherServersAndFormsAreToldWhy`,
+`docs/design.md`, section 17]:
+
+- Forms still draw. A query that needs another server answers 503 with
+  `An administrator paused requests to other servers.` `ui.query` rejects
+  with that sentence, so a form that shows query errors shows it.
+- Answers that are still in a cache keep coming, and `jenkinsRuns` works,
+  because it asks no other server.
+- Builds in the queue are still checked against the repository.
+- A build started from the form or with `buildWithParameters` is checked
+  on the request. For a job whose schema has `x-git-ref`, that check needs
+  the job's refs. While they are not in the cache (30 s), the request gets
+  400 with that sentence as the reason. A build of such a job from a
+  timer or another job is still queued and checked. This comes from
+  reading `UiParameterDefinition` and `SharedCalls`. No test covers it.
+- The pause covers every source, ArgoCD server and Git listing at once. To
+  stop one source only, remove it from the settings.
+- The pause does not cover `formFrom`. Jenkins still reads form folders
+  from the repository, within the limits under "Forms from the repository"
+  [`FormFrom`].
+
+The test sets the field as the console line does. Nobody has run the
+console line on a Jenkins with this code.
+
+**A form's code does something it should not.** Turn on *Require approval
+of form code*. From the next page view, a form whose code no administrator
+has approved shows a notice and the JSON field, and its code does not run.
+At first that is every form with code. Builds keep working through the
+JSON field. A page that is already open keeps the code it loaded
+[`FormApproval`,
+`FormApprovalTest.requiredApprovalHoldsBackTheCodeUntilAnAdminApprovesIt`].
 
 ## Login proxies and more than one controller
 
@@ -339,8 +466,9 @@ behind a proxy.
 
 **More than one controller process behind one address.** The plugin keeps
 this state in the memory of one Jenkins process: the form code it serves by
-hash, sandbox tokens, cached answers and failures, the record of which code
-it already sent for approval, and the checks of queued builds. A sandboxed
+hash, sandbox tokens, cached answers and failures, the count of waiting
+requests behind the limits above, the record of which code it already sent
+for approval, and the checks of queued builds. A sandboxed
 form needs its three requests (page, frame, module) to reach the same
 process, and the frame's requests carry no cookie a balancer could route
 by. Run the plugin on one controller. Nobody has tested it with more.
@@ -352,7 +480,9 @@ it, and restart Jenkins. `CHANGELOG.md` lists what changed.
 
 - Job configurations and build records need no migration so far. Settings
   saved by older code load with their old behaviour
-  [`DataSourcesTest`].
+  [`DataSourcesTest`]. A source or server saved before *Visible to* existed
+  has the field empty, so it stays open to everyone with Overall/Read until
+  you set it.
 - After a restart the code store is empty. It fills again as people open
   pages [`SurfacesTest`].
 - If *Require approval of form code* is on, check the pending list after an
