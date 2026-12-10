@@ -62,6 +62,17 @@ export default async function mount({ root, ui, runtime, signal }) {
   `query(providerId, args, { signal })`, plus read-only `job`, `name` and
   `schema`. The RFC's `validate` and `subscribe` join only if a real form
   needs them.
+- `setValue(undefined)` throws a `TypeError`, shows the message under the
+  form until the form sets its next value, and leaves the value as it was
+  (decided 2026-12-10, before a release fixes the contract). JSON has no
+  `undefined`: on the page the JSON field held the text `undefined`, which
+  the controller refused on submit as not JSON, and a sandboxed form kept
+  its old value without a word, so a form looked alive to its author and
+  the build got something else. Only `undefined` as the whole value
+  throws. A value that loses something inside (a `Set`, `NaN`, an
+  `undefined` property) is submitted as JSON keeps it, and the preview
+  says what was lost (section 15). (Tested, `e2e/host.spec.mjs`, on the
+  page and in the frame.)
 
 Lifecycle rules:
 
@@ -475,7 +486,7 @@ LTS line. Every raise goes in `CHANGELOG.md`.
 Size budgets (gzip): host 6 KB, sandbox boot script 2.5 KB, `preact11-htm3`
 8 KB, `schema-form` 9 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 68 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 4.7, 2.1, 6.7, 7.4, 23.4, 19.5 and 66.7 KB
+taken in the commit that raises it. Today: 5.0, 2.4, 6.7, 7.4, 23.4, 19.5 and 66.7 KB
 (Vue 3.5.46 and Alpine 3.17.6). The host
 budget went from 3 to 4 KB with the sandbox, whose frame setup and message
 handling added 1 KB to `host.js`, and to 4.5 KB with `jenkins-look.css`,

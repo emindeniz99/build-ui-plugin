@@ -82,4 +82,37 @@ for (const sandbox of [false, true]) {
     await expect(line).toHaveCount(0);
     await expect(root).not.toHaveAttribute('aria-busy');
   });
+
+  test(`ui.setValue(undefined) throws and says so under the form, and the value stays what it was, ${where}`, async ({ page, request }) => {
+    // JSON has no undefined. The page used to put the text "undefined" in the field, which the controller
+    // refuses as "not JSON" on submit; the frame kept the old value and told nobody. Either way the form
+    // looked alive to its author and the build got something else.
+    const name = `undefined-${sandbox ? 'boxed' : 'direct'}`;
+    await pipelineJob(request, name, `
+      pipeline { agent none
+        parameters { uiParameter(name: 'CFG', sandbox: ${sandbox}, runtime: 'none', module: '''export default function mount({ root, ui }) {
+          root.innerHTML = '<button type="button" name="good">good</button><button type="button" name="bad">bad</button>'
+          root.querySelector('[name=good]').addEventListener('click', () => ui.setValue({ picked: true }))
+          root.querySelector('[name=bad]').addEventListener('click', () => ui.setValue(undefined))
+        }''') }
+        stages { stage('s') { steps { echo 'ok' } } } }`);
+    await build(request, name);
+    const thrown = [];
+    page.on('pageerror', (e) => thrown.push(`${e.name}: ${e.message}`));
+    await page.goto(`job/${name}/build?delay=0sec`);
+    const form = sandbox ? page.frameLocator('.build-ui-root iframe') : page.locator('.build-ui-root');
+    const textarea = page.locator('textarea.build-ui-value');
+    await form.locator('[name=good]').click();
+    await expect(textarea).toHaveValue(/"picked": true/);
+
+    await form.locator('[name=bad]').click();
+    await expect(form.getByRole('alert')).toContainText('ui.setValue(undefined): JSON has no undefined');
+    // Nothing caught it, so the browser's console has it with the line of the module.
+    await expect.poll(() => thrown).toEqual([expect.stringMatching(/^TypeError: ui\.setValue\(undefined\)/)]);
+    expect(JSON.parse(await textarea.inputValue())).toEqual({ picked: true });
+
+    // The next value the form sets is the value again, so the line goes.
+    await form.locator('[name=good]').click();
+    await expect(form.getByRole('alert')).toHaveCount(0);
+  });
 }

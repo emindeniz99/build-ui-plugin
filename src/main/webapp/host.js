@@ -57,14 +57,33 @@ function parseJson(text, fallback) {
   try { return JSON.parse(text); } catch { return fallback; }
 }
 
+// For the form's author. Without the throw the field held the text "undefined".
+const NO_UNDEFINED = 'ui.setValue(undefined): JSON has no undefined, so the value stays as it was. Pass null or {} instead.';
+
+function errorBox(text) {
+  const box = document.createElement('div');
+  box.className = 'build-ui-error';
+  box.setAttribute('role', 'alert');
+  box.textContent = text;
+  return box;
+}
+
 function makeUi(el, textarea, signal) {
   let value = parseJson(textarea.value, {});
+  let refused;
   const ui = {
     name: el.dataset.name,
     job: el.dataset.job || '',
     schema: el.dataset.schema ? parseJson(el.dataset.schema, null) : null,
     get value() { return value; },
     setValue(next) {
+      refused?.remove();
+      if (next === undefined) {
+        // Under the form, until its next value.
+        refused = errorBox(`This form has an error, so its value did not change.\n${NO_UNDEFINED}`);
+        el.shadowRoot.append(refused);
+        throw new TypeError(NO_UNDEFINED);
+      }
       value = next;
       textarea.value = JSON.stringify(next, null, 2);
     },
@@ -124,13 +143,9 @@ function showTextarea(textarea, shown) {
 
 function showError(el, textarea, error) {
   showTextarea(textarea, true);
-  const box = document.createElement('div');
-  box.className = 'build-ui-error';
-  box.setAttribute('role', 'alert');
   // A panel's textarea is read-only.
   const what = textarea.readOnly ? 'This panel could not load; its data is shown below.' : 'This form could not load, so edit the JSON value below instead.';
-  box.textContent = `${what}\n${error && error.message ? error.message : error}`;
-  el.shadowRoot.replaceChildren(box);
+  el.shadowRoot.replaceChildren(errorBox(`${what}\n${error && error.message ? error.message : error}`));
   console.error('[build-ui]', el.dataset.name, error);
 }
 

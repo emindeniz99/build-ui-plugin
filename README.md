@@ -302,7 +302,7 @@ export default async function mount({ root, ui, runtime, signal }) {
 | Name | What it is |
 |---|---|
 | `root` | The element to draw into, inside a shadow root |
-| `ui.value` / `ui.setValue(next)` | The current JSON value; `setValue` changes what the form submits |
+| `ui.value` / `ui.setValue(next)` | The current JSON value; `setValue` changes what the form submits. `setValue(undefined)` throws a `TypeError` |
 | `ui.query(id, args)` | Calls a server-side data provider as the current user; returns parsed JSON |
 | `ui.watch(id, args, onAnswer, { every })` | Calls `ui.query` now and then every `every` ms; returns a function that stops it ([below](#live-data-uiwatch)) |
 | `ui.job`, `ui.name`, `ui.schema` | Full name of the job, the parameter name, the parsed schema |
@@ -889,7 +889,11 @@ Edit the Jenkinsfile, a `formFrom` file or the data file and the page reloads.
 JSON cannot hold (`undefined`, a function, `NaN`, a `Set`, a `Map` or a
 `Date`), Jenkins submits the changed value without a word. The preview says
 next to the JSON what `setValue` got and what JSON kept, for example
-`setValue got a Set at /services; JSON keeps {}`.
+`setValue got a Set at /services; JSON keeps {}`. `ui.setValue(undefined)`
+is different, because JSON has nothing to submit for it: on Jenkins and in
+the preview it throws a `TypeError`, the form shows the message under
+itself, and the value stays as it was. Pass `null` or `{}` for an empty
+value.
 
 When a form throws while it loads, Jenkins and the preview show the message
 and the JSON field in its place. On Jenkins only the browser console has the

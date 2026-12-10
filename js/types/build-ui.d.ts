@@ -121,7 +121,10 @@ export type OnAnswer<T> = (answer: T | undefined, error: Error | null) => void;
 export interface Ui<V = any> {
   /** The current value, parsed from the JSON field. */
   readonly value: V;
-  /** Replaces the value the form submits. */
+  /**
+   * Replaces the value the form submits. Throws a TypeError for `undefined`, which JSON cannot hold, and
+   * leaves the value as it was; pass `null` or `{}` for an empty value.
+   */
   setValue(next: V): void;
   /** Calls a data provider on the controller as the current user; rejects with the provider's error message. */
   query<P extends keyof Providers>(provider: P, ...rest: {} extends Providers[P]['args']

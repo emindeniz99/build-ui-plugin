@@ -32,6 +32,10 @@ history.
   will be, in a sandboxed frame too. Before, it showed the raw JSON field,
   or nothing for a sandboxed form. The JSON field comes back when a form
   cannot load.
+- `ui.setValue(undefined)` throws a `TypeError`, and the form shows the
+  message. Before, the form submitted the text `undefined`, which the
+  controller refuses, or kept its old value in a sandboxed frame, both
+  without a word to the author.
 - Forms also mount in the in-page Build dialog of Jenkins's "New job page"
   experiment, where Jenkins loads a page's scripts as classic scripts.
 - Single-file forms and panels: `html` may hold the whole form or panel.

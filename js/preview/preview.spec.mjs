@@ -82,7 +82,8 @@ export default function mount({ root, ui }) {
 test('a value that JSON cannot hold gets a warning next to the JSON, and the next whole value clears it', async ({ page }) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'build-ui-preview-e2e-'));
   // On Jenkins each of these is submitted changed and without a word: a Set as {}, NaN as null, a Date as
-  // text, undefined and a function not at all. The form looks alive and the build gets another value.
+  // text, undefined and a function inside a value not at all. The form looks alive and the build gets
+  // another value. Only setValue(undefined) itself is loud: it throws, on Jenkins and here.
   writeFileSync(path.join(dir, 'Jenkinsfile'), `uiParameter(name: 'LOSSY', runtime: 'none', module: '''
 export default function mount({ root, ui }) {
   const values = {
@@ -121,9 +122,15 @@ export default function mount({ root, ui }) {
     await page.locator('button[name="many"]').click();
     await expect(lost).toHaveCount(6);
     await expect(lost.last()).toHaveText('and 3 more');
-    await page.locator('button[name="nothing"]').click();
-    await expect(lost).toHaveText(['setValue got undefined; JSON keeps nothing']);
     expect(problems, problems.join('\n')).toEqual([]);
+    // host.js refuses undefined as the whole value: the form says so, the click handler gets a TypeError,
+    // and the value next to the form stays the last one.
+    const many = Array.from({ length: 8 }, () => null);
+    await expect.poll(() => value(page, 'LOSSY')).toEqual(many);
+    await page.locator('button[name="nothing"]').click();
+    await expect(page.getByRole('alert')).toContainText('ui.setValue(undefined): JSON has no undefined');
+    expect(problems).toEqual([expect.stringMatching(/^pageerror: ui\.setValue\(undefined\)/)]);
+    expect(JSON.parse(await page.locator('textarea.build-ui-value').inputValue())).toEqual(many);
   } finally {
     await preview.close();
     rmSync(dir, { recursive: true });
