@@ -173,6 +173,54 @@ class GitRefsProviderTest {
     }
 
     @Test
+    void theRefCacheDropsWhatNobodyCanReadAnyMoreAndHoldsABoundedNumberOfRefs() {
+        // 256 branch jobs of one repository each held a copy of its refs: 1.8 GB at 40 000 refs.
+        GitRefsProvider.clearCache();
+        long now = System.currentTimeMillis();
+        GitRefsProvider.remember("old\nurl\n", Map.of("refs/heads/main", "0".repeat(40)), now - GitRefsProvider.CACHE_MILLIS);
+        GitRefsProvider.remember("new\nurl\n", Map.of("refs/heads/main", "0".repeat(40)), now);
+        assertEquals(1, GitRefsProvider.cacheSize(), "an entry past its time stayed in memory");
+
+        GitRefsProvider.clearCache();
+        Map<String, String> many = new java.util.HashMap<>();
+        for (int i = 0; i < GitRefsProvider.CACHE_REFS / 2; i++) {
+            many.put("refs/tags/build-" + i, "0".repeat(40));
+        }
+        for (int job = 0; job < 5; job++) {
+            GitRefsProvider.remember("branch-job-" + job + "\nurl\n", many);
+        }
+        assertEquals(2, GitRefsProvider.cacheSize());
+        assertEquals(GitRefsProvider.CACHE_REFS, GitRefsProvider.cachedRefs());
+
+        many.put("refs/tags/one-more", "0".repeat(40));
+        many.putAll(many.keySet().stream().collect(java.util.stream.Collectors.toMap(k -> k + "-again", k -> "0".repeat(40))));
+        GitRefsProvider.remember("huge\nurl\n", many);
+        assertEquals(2, GitRefsProvider.cacheSize(), "a listing larger than the whole budget is answered and not kept");
+        GitRefsProvider.clearCache();
+    }
+
+    @Test
+    void pullRequestAndChangeRefsAreNeverFetchedOrHeld(JenkinsRule j) throws Exception {
+        // A host keeps a ref or two per pull request; on a busy repository they outnumber branches and tags many times.
+        git("update-ref", "refs/pull/1/head", "HEAD");
+        git("update-ref", "refs/pull/1/merge", "HEAD");
+        git("update-ref", "refs/changes/01/1/1", "HEAD");
+        try {
+            job(j, "app", "");
+            GitRefsProvider.clearCache();
+            JsonNode refs = query(j.createWebClient(), "{\"job\":\"app\"}");
+            int branchesAndTags = refs.get("total").get("branches").asInt() + refs.get("total").get("tags").asInt();
+            assertTrue(branchesAndTags >= 9, "the listing lost branches or tags: " + refs.get("total"));
+            assertEquals(branchesAndTags, GitRefsProvider.cachedRefs());
+        } finally {
+            git("update-ref", "-d", "refs/pull/1/head");
+            git("update-ref", "-d", "refs/pull/1/merge");
+            git("update-ref", "-d", "refs/changes/01/1/1");
+            GitRefsProvider.clearCache();
+        }
+    }
+
+    @Test
     void xGitRefUnderAdditionalPropertiesIsEnforcedToo(JenkinsRule j) throws Exception {
         // Schema.check accepts x-git-ref there, so leaving it unchecked would be a rule the author believes in but nobody enforces.
         WorkflowJob job = job(j, "app", "");

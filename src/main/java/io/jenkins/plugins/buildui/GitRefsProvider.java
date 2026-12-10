@@ -20,6 +20,7 @@ import hudson.scm.SCM;
 import hudson.security.ACL;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -62,6 +63,12 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
     static final int MAX_SEARCH = 100;
     /** Repositories with many tags take MBs each, so the cache keeps only the most recently used. */
     static final int CACHE_ENTRIES = 256;
+    /**
+     * Branch jobs of one repository each hold their own copy of its refs, so a
+     * count of entries alone let 256 jobs of a repository with 40 000 refs hold
+     * 1.8 GB. About 35 MB at the measured 175 bytes a ref.
+     */
+    static final int CACHE_REFS = 200_000;
     private static final Map<String, Cached> CACHE = new LinkedHashMap<>(64, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, Cached> eldest) {
@@ -234,7 +241,8 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
                 client.addDefaultCredentials(credentials);
             }
             Map<String, String> refs = new TreeMap<>();
-            for (Map.Entry<String, ObjectId> e : client.getRemoteReferences(url, null, false, false).entrySet()) {
+            // Branches and tags only: a host's pull request and change refs can outnumber them many times.
+            for (Map.Entry<String, ObjectId> e : client.getRemoteReferences(url, null, true, true).entrySet()) {
                 refs.put(e.getKey(), e.getValue().name());
             }
             remember(key, refs);
@@ -261,14 +269,47 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
     }
 
     static void remember(String key, Map<String, String> refs) {
+        remember(key, refs, System.currentTimeMillis());
+    }
+
+    static void remember(String key, Map<String, String> refs, long now) {
         synchronized (CACHE) {
-            CACHE.put(key, new Cached(System.currentTimeMillis(), refs));
+            // Nothing reads an entry past its time, so it only holds memory.
+            CACHE.values().removeIf(old -> now - old.at() >= CACHE_MILLIS);
+            CACHE.remove(key);
+            if (refs.size() > CACHE_REFS) {
+                return;
+            }
+            CACHE.put(key, new Cached(now, refs));
+            int held = 0;
+            for (Cached entry : CACHE.values()) {
+                held += entry.refs().size();
+            }
+            // Least recently used first; the entry just added is last.
+            for (Iterator<Cached> oldestFirst = CACHE.values().iterator(); held > CACHE_REFS;) {
+                held -= oldestFirst.next().refs().size();
+                oldestFirst.remove();
+            }
         }
     }
 
     static int cacheSize() {
         synchronized (CACHE) {
             return CACHE.size();
+        }
+    }
+
+    /** The refs the cache holds, over all its entries. For tests. */
+    static int cachedRefs() {
+        synchronized (CACHE) {
+            return CACHE.values().stream().mapToInt(entry -> entry.refs().size()).sum();
+        }
+    }
+
+    /** Empties the cache, as a controller restart does. For tests. */
+    static void clearCache() {
+        synchronized (CACHE) {
+            CACHE.clear();
         }
     }
 

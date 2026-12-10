@@ -79,6 +79,8 @@ history.
   Viewers who ask at the same moment share one call, a query waits at most
   20 seconds, a failure is remembered for 10 seconds, and Jenkins answers at
   most 50 queries at a time (the next one gets HTTP 503).
+- `gitRefs` fetches and holds branches and tags only, never a host's pull
+  request refs, and its cache holds at most 200 000 refs.
 - Other plugins can add providers and a `formFrom` reader, and serve
   libraries that forms on the page import:
   [`docs/extending.md`](./docs/extending.md). Every public class outside

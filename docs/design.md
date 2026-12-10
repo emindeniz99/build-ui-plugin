@@ -1173,6 +1173,12 @@ configured source make:
   next one 503 at once (Tested: `QueryLimitTest`). Forms can then hold a
   quarter of the default pool, never all of it.
 
+`gitRefs` asks the remote for branches and tags only, drops a cached
+listing when its 30 s end, and holds at most 200 000 refs over all jobs:
+a host's pull request refs can outnumber branches many times, and 256
+branch jobs of a repository with 40 000 refs held 1.8 GB (Measured with
+synthetic refs, 175 bytes a ref).
+
 ### Not built (decided 2026-12-03)
 
 - Server push (SSE or WebSocket). Polling through `ui.query` keeps the
