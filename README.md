@@ -184,6 +184,8 @@ shows a whole folder.
   step. The form then shows the reason and its JSON field, and the
   controller refuses values and defaults with the same reason. It never
   falls back to older content.
+- The Rebuild plugin's form reads the folder as *Build with Parameters*
+  does and starts from the old build's value.
 - The Jenkinsfile must not set `module`, `html`, `css`, `schema` or
   `defaultJson` next to `formFrom`. The path takes letters, digits, `.`, `_`
   and `-` between `/`, at most 200 characters, with no `..` and no leading

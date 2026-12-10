@@ -53,7 +53,8 @@ public final class FormFrom {
 
     private static final Pattern PATH = Pattern.compile("[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*");
 
-    static final String UNSUPPORTED_INPUT = "formFrom works on Build with Parameters only; the input step cannot read a form from the repository";
+    static final String UNSUPPORTED_INPUT = "formFrom works where a new build of the job starts, on Build with Parameters and Rebuild;"
+            + " the input step cannot read a form from the repository, so write its form inline";
 
     /** The files of a formFrom folder at one revision; a file that does not exist is null. */
     public record Files(String revision, @CheckForNull String module, @CheckForNull String html, @CheckForNull String css,

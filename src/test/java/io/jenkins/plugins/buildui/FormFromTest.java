@@ -647,6 +647,62 @@ class FormFromTest {
         j.waitForCompletion(run);
     }
 
+    @Test
+    void rebuildShowsTheFormOfTheBranchHeadWithTheOldValueAndChecksWhatItSubmits() throws Exception {
+        // Rebuild's form sits on a page of a build. formFrom refused every such page with a reason
+        // that names the input step, so whoever clicked Rebuild on yesterday's deployment read
+        // about a step the job does not use and got a JSON field. A rebuild starts a new build of
+        // the job, and that reads the branch head as Build with Parameters does.
+        write("forms/cfg/form.mjs", module("v1"));
+        write("forms/cfg/schema.json", "{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\",\"maximum\":3}}}");
+        write("forms/cfg/default.json", "{\"n\":1}");
+        commit("form");
+        WorkflowJob job = scmJob("p");
+        assertEquals(201, buildWithParameters("job/p/", "{\"n\":2}").getWebResponse().getStatusCode());
+        j.waitUntilNoActivity();
+        WorkflowRun second = job.getBuildByNumber(2);
+
+        String page = RebuildLike.form(j, second);
+        assertTrue(page.contains("data-module=\"" + key(module("v1"), "mjs") + "\""), page);
+        assertTrue(page.contains("{&quot;n&quot;:2}") || page.contains("{\"n\":2}"), "the form must start from the old build's value: " + page);
+
+        assertEquals(302, RebuildLike.submit(j, second, "CFG", "{\"n\":3}").getWebResponse().getStatusCode());
+        j.waitUntilNoActivity();
+        j.assertLogContains("CFG={\"n\":3}", job.getBuildByNumber(3));
+        Page bad = RebuildLike.submit(j, second, "CFG", "{\"n\":9}");
+        assertEquals(400, bad.getWebResponse().getStatusCode());
+        assertTrue(bad.getWebResponse().getContentAsString().contains("/n: must be <= 3"), bad.getWebResponse().getContentAsString());
+        assertEquals(3, job.getLastBuild().getNumber(), "a value the committed schema refuses started a build");
+    }
+
+    @Test
+    void aFormOnABuildsPageReadsOnlyTheFolderItsJobDefinesForThatParameter() throws Exception {
+        // The pages of a build are also where an input step asks. Its parameters come from the running
+        // script, not from the job's definition, so a form there reads a folder only when the job
+        // defines that very parameter with that very folder: what Build with Parameters shows anyway.
+        // Without the rule a paused build could show, and take its schema from, any folder it names.
+        write("forms/cfg/form.mjs", module("v1"));
+        write("forms/other/form.mjs", module("other"));
+        write("Jenkinsfile", """
+                properties([parameters([uiParameter(name: 'CFG', formFrom: 'forms/cfg')])])
+                input message: 'go', parameters: [uiParameter(name: 'CFG', formFrom: 'forms/other'), uiParameter(name: 'OTHER', formFrom: 'forms/cfg')]
+                """);
+        commit("forms and an input step");
+        WorkflowJob job = j.createProject(WorkflowJob.class, "p");
+        job.setDefinition(new CpsScmFlowDefinition(scm(), "Jenkinsfile"));
+        WorkflowRun run = job.scheduleBuild2(0).waitForStart();
+        j.waitForMessage("Input requested", run);
+        JenkinsRule.WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false);
+        wc.getOptions().setJavaScriptEnabled(false);
+        String page = wc.goTo("job/p/1/input/").getWebResponse().getContentAsString();
+        assertEquals(2, page.split(Pattern.quote(FormFrom.UNSUPPORTED_INPUT), -1).length - 1,
+                "the same name with another folder, and another name with the job's folder, must both be refused: " + page);
+        assertFalse(page.contains("build-ui-root"), page);
+        assertNull(ContentStore.get(key(module("other"), "mjs")), "a folder the job does not define became servable");
+        run.doStop();
+        j.waitForCompletion(run);
+    }
+
     // ---- (e) path validation ------------------------------------------------
 
     @Test

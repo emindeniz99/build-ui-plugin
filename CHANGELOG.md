@@ -45,6 +45,8 @@ history.
 - A GET of `job/<name>/api/json` never reads the repository for a `formFrom`
   default and keeps listing the parameter while the repository is down. It
   shows the default as the form or a build last read it, or `{}`.
+- The Rebuild plugin's form shows a `formFrom` form with the old build's
+  value and checks what it submits against the committed `schema.json`.
 - When the 10-second `formFrom` cache expires, a multibranch branch job asks
   the source only for the branch head and reads the files again when it
   moved: 2 SCM API calls where a folder with all five files cost 14.

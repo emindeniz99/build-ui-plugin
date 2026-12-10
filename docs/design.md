@@ -709,7 +709,7 @@ in `script-src` instead of `'self'`, and the same markup as `srcdoc`.
 
 ## 14. Forms from the repository and single-file forms (Tested)
 
-`FormFromTest` (JenkinsRule, 20 tests), `SingleFileHtmlTest` (15 plain unit
+`FormFromTest` (JenkinsRule, 22 tests), `SingleFileHtmlTest` (15 plain unit
 tests), eleven checker tests and `js/e2e/form-from.spec.mjs` cover this
 section, with local Git repositories. The measurements below were taken on
 Jenkins 2.541.1; CI runs the tests on 2.541.1 and 2.580.3, and the browser
@@ -827,6 +827,21 @@ branch head when *Build with Parameters* opens.
    carries a mark, and `QueueGuard` refuses to queue a marked value, so a
    GET from another plugin that starts a build cannot run it with a default
    nobody read (Tested, `FormFromTest`).
+9. On a page of a build, a form reads the folder only when that build's
+   job defines a parameter of the same name with the same `formFrom`, and
+   it reads for that job (`run.getParent()`), whatever job the definition
+   object came from (since 2026-12-10). That is the Rebuild plugin's form:
+   it shows the job's definition, copied with the old build's value as its
+   default, through the definition's own view, and submits through
+   `createValue` of the job's definition (Fact: `parameterized.jelly` and
+   `RebuildAction.doConfigSubmit` in the source of Rebuild 338). Until then
+   every form under a build was refused with a reason that names the input
+   step, Rebuild's included. An `input` step's parameter comes from the
+   running script, so it stays refused, as does any other form on a
+   build's page (Tested: the job's name with another folder, and another
+   name with the job's folder). One case passes the rule: an `input` step
+   that asks for the job's own parameter, same name and same folder, gets
+   the job's form.
 
 Single-file form (`SingleFileHtml`): before anything reaches `ContentStore`,
 the controller splits `html` or `form.html`, and a `uiPanel`'s `html` too
@@ -930,6 +945,18 @@ JenkinsRule on Jenkins 2.541.1, Git plugin 5.10.1, scm-api 728, git 2.43.0,
   trusted change request read its own tip.
 - A change to whom the source trusts shows up when the 10-second entry
   expires, as a push does.
+- The suite tests Rebuild through `RebuildLike`, a test action that makes
+  the plugin's two calls on a page of a build, not with the plugin: Rebuild
+  needs matrix-project, whose junit plugin (1425, from BOM 7002) needs
+  Jenkins 2.541.3, and the baseline is 2.541.1. Tested once by hand, not
+  in a suite (2026-12-10, Rebuild 338 on Jenkins 2.541.3, JenkinsRule): for
+  a build started through `buildWithParameters`, `rebuild/parameterized`
+  showed the folder's form with the old value, `rebuild/configSubmit`
+  started a build with a valid value and answered 400 with the schema's
+  reason for an invalid one. A build whose value was made in code as a
+  plain `StringParameterValue` got Rebuild's own text field instead of
+  the form: Rebuild picks its page by the value's class, so an inline
+  form gets the same (read in its source, not run).
 
 ## 15. Local preview and module types (Tested)
 

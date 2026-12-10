@@ -266,17 +266,36 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
     }
 
     /**
+     * The job whose repository a request reads this formFrom folder from. On a
+     * page of a build, only a form that starts a new build of that build's job
+     * reads (the Rebuild plugin's): the job must define a parameter of this
+     * name with this folder, and the job is the build's, whatever job this
+     * definition came from. An input step's parameter belongs to no job and
+     * has no branch head to read, so it is refused.
+     */
+    @CheckForNull
+    private Job<?, ?> formJob(StaplerRequest2 req) {
+        Run<?, ?> run = req.findAncestorObject(Run.class);
+        if (run == null) {
+            return req.findAncestorObject(Job.class);
+        }
+        Job<?, ?> job = run.getParent();
+        ParametersDefinitionProperty property = job.getProperty(ParametersDefinitionProperty.class);
+        if (property != null && property.getParameterDefinition(getName()) instanceof UiParameterDefinition own
+                && formFrom.equals(own.formFrom)) {
+            return job;
+        }
+        throw new IllegalArgumentException(FormFrom.UNSUPPORTED_INPUT);
+    }
+
+    /**
      * The code a page shows, read once per request so that one page shows one
-     * version even if the cache expires while it renders. The input step has
-     * no branch head to read, so formFrom is refused there.
+     * version even if the cache expires while it renders.
      */
     private FormCode requestCode() {
         StaplerRequest2 req = Stapler.getCurrentRequest2();
         if (formFrom == null || req == null) {
             return code(req == null ? null : req.findAncestorObject(Job.class));
-        }
-        if (req.findAncestorObject(Run.class) != null) {
-            throw new IllegalArgumentException(FormFrom.UNSUPPORTED_INPUT);
         }
         String key = "build-ui.code." + System.identityHashCode(this);
         Object memo = req.getAttribute(key);
@@ -287,7 +306,7 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
             throw new IllegalArgumentException(error);
         }
         try {
-            FormCode c = code(req.findAncestorObject(Job.class));
+            FormCode c = code(formJob(req));
             req.setAttribute(key, c);
             return c;
         } catch (IllegalArgumentException e) {
@@ -447,8 +466,12 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
 
     private UiParameterValue create(String value, @CheckForNull Job<?, ?> job) {
         StaplerRequest2 req = Stapler.getCurrentRequest2();
-        if (formFrom != null && req != null && req.findAncestorObject(Run.class) != null) {
-            throw new InvalidValueException("Invalid value for parameter '" + getName() + "': " + FormFrom.UNSUPPORTED_INPUT);
+        if (formFrom != null && req != null) {
+            try {
+                job = formJob(req);
+            } catch (IllegalArgumentException e) {
+                throw new InvalidValueException("Invalid value for parameter '" + getName() + "': " + e.getMessage());
+            }
         }
         List<String> errors = errorsFor(value, job);
         if (!errors.isEmpty()) {

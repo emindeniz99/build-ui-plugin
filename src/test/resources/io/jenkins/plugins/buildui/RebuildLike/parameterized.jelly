@@ -1,0 +1,20 @@
+<?jelly escape-by-default='true'?>
+<!--
+  The lines of the Rebuild plugin's RebuildAction/parameterized.jelly that show a
+  parameter it has no page of its own for: the job's definition, copied with the
+  old build's value as its default, through the definition's own view.
+-->
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler" xmlns:l="/lib/layout" xmlns:f="/lib/form">
+  <l:layout title="Rebuild">
+    <l:main-panel>
+      <f:form method="post" action="configSubmit" name="config" tableClass="parameters">
+        <j:forEach var="parameterDefinition" items="${it.definitions}">
+          <j:set var="parameterValue" value="${it.values.getParameter(parameterDefinition.name)}"/>
+          <j:if test="${parameterValue != null}">
+            <st:include it="${parameterDefinition.copyWithDefaultValue(parameterValue)}" page="${parameterDefinition.descriptor.valuePage}"/>
+          </j:if>
+        </j:forEach>
+      </f:form>
+    </l:main-panel>
+  </l:layout>
+</j:jelly>
