@@ -1424,7 +1424,8 @@ configured source make:
   `GitRefsProviderTest.aBuildStartedWhileCallsArePausedIsCheckedInTheQueueAndNotRefused`,
   `anInputStepRefusesATagItCannotCheckWhileCallsArePaused`; each fails
   when its half of the rule is removed). Cost: a wrong ref is then
-  refused in the queue and not on the page.
+  refused in the queue and not on the form's page; the job's page lists
+  the refusal afterwards (section 5, `Refusals`).
 - git-client lists refs through JGit with its global timeout, 10 minutes
   by default (Fact: `JGitAPIImpl.getRemoteReferences` in git-client 6.6.1
   passes `CliGitAPIImpl.TIMEOUT`). A thread blocked in a socket read does

@@ -436,8 +436,9 @@ While calls are paused [`SharedCalls`,
 - A build started from the form or with `buildWithParameters` is accepted
   without the ref check the request would make, and the queue makes it. A
   value that names no branch or tag never starts: the build leaves the
-  queue, and the log has a `RefGuard` line with the reason. The same holds
-  while a limit is reached
+  queue, the job page lists it under *Builds that did not start*, and the
+  log has a `RefGuard` line with the reason. The same holds while a limit
+  is reached
   [`GitRefsProviderTest.aBuildStartedWhileCallsArePausedIsCheckedInTheQueueAndNotRefused`].
 - An `input` step has no queue item, so its request is the only check.
   While calls are paused it refuses an `x-git-ref` value it cannot check,
