@@ -15,6 +15,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import jenkins.model.Jenkins;
 import jenkins.util.SystemProperties;
 import org.kohsuke.stapler.Stapler;
@@ -41,7 +43,9 @@ import org.springframework.security.core.Authentication;
  *       starts another, so a server that is back answers although the old
  *       connection still hangs;</li>
  *   <li>a failure is remembered for {@link #FAILURE_MILLIS}, so a server that
- *       is down gets one call per period and not one per viewer.</li>
+ *       is down gets one call per period and not one per viewer;</li>
+ *   <li>the log gets one WARNING when a server starts to fail and one INFO
+ *       when it works again, and the cause of each failed call at FINE.</li>
  * </ul>
  *
  * <p>The answer does not depend on who asks: callers check permissions before
@@ -84,6 +88,19 @@ final class SharedCalls<T> {
     }
 
     /**
+     * A failure that is the server's answer to this one request, such as HTTP
+     * 404 for a name it does not have. The asker gets the message like any
+     * other; for the log the server works.
+     */
+    static final class Declined extends IllegalArgumentException {
+        private static final long serialVersionUID = 1L;
+
+        Declined(String message) {
+            super(message);
+        }
+    }
+
+    /**
      * Who asks. A form's request is limited and has one deadline for all the
      * calls it makes; Jenkins itself (a queue check on a pool thread) is not
      * limited and waits as long as a call may take.
@@ -115,7 +132,7 @@ final class SharedCalls<T> {
         final String startedBy;
         final CompletableFuture<T> future = new CompletableFuture<>();
         boolean givenUp;
-        boolean warned;
+        boolean late;
 
         Running(long since, String startedBy) {
             this.since = since;
@@ -136,6 +153,13 @@ final class SharedCalls<T> {
     private final Map<String, Failure> failures = new LinkedHashMap<>() {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, Failure> eldest) {
+            return size() > MAX_FAILURES;
+        }
+    };
+    /** What fails right now, by {@code what}, with the time of its last failure. */
+    private final Map<String, Long> failing = new LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
             return size() > MAX_FAILURES;
         }
     };
@@ -206,7 +230,7 @@ final class SharedCalls<T> {
                 if (asker.form()) {
                     fromForms.add(started);
                 }
-                executor.execute(() -> run(key, started, call));
+                executor.execute(() -> run(key, what, started, call));
                 mine = started;
             }
         }
@@ -218,7 +242,10 @@ final class SharedCalls<T> {
             }
             return mine.future.get(left, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
-            warnOnce(mine, what, bound);
+            // A request that spent its time on an earlier call says nothing about this server.
+            if (mine.since + bound <= asker.deadline()) {
+                late(mine, what, bound);
+            }
             // The call goes on; its answer or its failure is there for whoever asks next.
             throw new IllegalArgumentException(what + " took longer than " + bound / 1000 + " s; try again shortly");
         } catch (InterruptedException e) {
@@ -244,14 +271,57 @@ final class SharedCalls<T> {
         }
     }
 
-    private synchronized void warnOnce(Running<T> call, String what, long bound) {
-        if (!call.warned) {
-            call.warned = true;
-            LOGGER.warning(() -> oneLine(what) + " has not answered for " + bound / 1000 + " s");
+    private synchronized void late(Running<T> call, String what, long bound) {
+        if (!call.late) {
+            call.late = true;
+            failed(what, "no answer after " + bound / 1000 + " s", null);
         }
     }
 
-    private void run(String key, Running<T> mine, Supplier<T> call) {
+    /**
+     * The log says when a server starts to fail and when it works again, not
+     * once per call: a form that many people have open asks every few seconds.
+     * Holds the lock.
+     */
+    private void failed(String what, String message, Throwable failure) {
+        if (failing.put(what, System.currentTimeMillis()) == null) {
+            LOGGER.warning(() -> oneLine(what + " started to fail: " + message)
+                    + ". Its next failures are logged at FINE until it works again.");
+        }
+        LOGGER.fine(() -> oneLine(what + " failed: " + message) + causes(failure));
+    }
+
+    /** Holds the lock. */
+    private void answered(String what) {
+        Long last = failing.get(what);
+        // Not while a failure is still remembered: one argument that fails among others that work must not fill the log.
+        if (last != null && System.currentTimeMillis() - last >= FAILURE_MILLIS) {
+            failing.remove(what);
+            LOGGER.info(() -> oneLine(what) + " works again");
+        }
+    }
+
+    private static final Pattern URL = Pattern.compile("[A-Za-z][A-Za-z0-9+.-]*://\\S+");
+
+    /**
+     * The causes of a failure for the log, in one line. A message of the JDK
+     * or of JGit can quote the URL that was asked, so every URL in it loses
+     * its user and password as in the browser's message, and its query.
+     */
+    static String causes(Throwable failure) {
+        StringBuilder b = new StringBuilder();
+        for (Throwable t = failure == null ? null : failure.getCause(); t != null && b.length() < 2000; t = t.getCause()) {
+            b.append("; ").append(t.getClass().getName());
+            if (t.getMessage() != null) {
+                b.append(": ").append(URL.matcher(t.getMessage()).replaceAll(url -> Matcher.quoteReplacement(
+                        GitRefsProvider.withoutUserInfo(url.group()).replaceFirst("[?#].*", ""))));
+            }
+        }
+        // Another server wrote part of this text; it may be long.
+        return oneLine(b.substring(0, Math.min(b.length(), 2000)));
+    }
+
+    private void run(String key, String what, Running<T> mine, Supplier<T> call) {
         T answer = null;
         Throwable failure = null;
         try {
@@ -267,6 +337,14 @@ final class SharedCalls<T> {
                 // Insertion order decides what goes first, so a key that fails again moves to the end.
                 failures.remove(key);
                 failures.put(key, new Failure(System.currentTimeMillis(), String.valueOf(reason.getMessage())));
+                if (reason instanceof Declined) {
+                    LOGGER.fine(() -> oneLine(what + " was told: " + reason.getMessage()));
+                    answered(what);
+                } else {
+                    failed(what, String.valueOf(reason.getMessage()), reason);
+                }
+            } else if (!mine.givenUp && failure == null) {
+                answered(what);
             }
         }
         // Only now: a caller that sees the future done must also find the failure remembered.
@@ -330,5 +408,6 @@ final class SharedCalls<T> {
     /** Forgets remembered failures, as {@link #FAILURE_MILLIS} passing does. For tests. */
     synchronized void forgetFailures() {
         failures.clear();
+        failing.replaceAll((what, last) -> last - FAILURE_MILLIS);
     }
 }

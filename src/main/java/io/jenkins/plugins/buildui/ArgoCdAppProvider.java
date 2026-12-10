@@ -87,7 +87,7 @@ public class ArgoCdAppProvider extends DataProvider {
         switch (answer.status()) {
             case 200 -> { }
             case 401, 403 -> throw new IllegalArgumentException(who + " refused the token");
-            case 404 -> throw new IllegalArgumentException("ArgoCD has no application '" + app + "'");
+            case 404 -> throw new SharedCalls.Declined("ArgoCD has no application '" + app + "'");
             default -> throw new IllegalArgumentException("ArgoCD answered HTTP " + answer.status());
         }
         return HttpJson.json(answer, who);

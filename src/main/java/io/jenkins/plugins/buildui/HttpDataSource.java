@@ -230,7 +230,11 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
             throw new IllegalArgumentException(who + " refused the credential (HTTP " + answer.status() + ")");
         }
         if (answer.status() < 200 || answer.status() > 299) {
-            throw new IllegalArgumentException(who + " answered HTTP " + answer.status());
+            String message = who + " answered HTTP " + answer.status();
+            // Most 4xx answers are about these arguments, such as a name the source does not have: it works.
+            throw answer.status() / 100 == 4 && answer.status() != 407 && answer.status() != 429
+                    ? new SharedCalls.Declined(message)
+                    : new IllegalArgumentException(message);
         }
         JsonNode result = project(HttpJson.json(answer, who), items, wanted, who);
         if (cacheSeconds > 0) {

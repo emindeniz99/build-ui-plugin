@@ -610,6 +610,15 @@ Anyone with Overall/Read can query a source, as with the other providers.
 `fields` is how an admin keeps the rest of an answer, such as a pod's
 environment, out of the browser.
 
+When a data source, an ArgoCD server or a Git remote starts to fail, the
+controller log gets one WARNING with the message the form shows, and one
+INFO when it works again. For the cause of each failed call, such as which
+certificate Jenkins refused, add a log recorder for
+`io.jenkins.plugins.buildui` at `FINE` under *Manage Jenkins* » *System
+Log*. A URL in the log has no user name, password or query. An answer about
+one request, such as HTTP 404 for a name the server does not have, is at
+`FINE` only.
+
 A source is for reads. Never point a `POST` source at a mutation or another
 call that changes something: every form a viewer opens can query it in their
 name, and a link on another site can send their browser to the query URL.
@@ -710,7 +719,8 @@ With approval on:
   pending list holds one entry per form, so a new push replaces the older
   pending version.
 - A `schema-form` parameter with no module, HTML or CSS needs no approval.
-- The code goes to the pending list the first time someone opens the form.
+- The code goes to the pending list the first time someone opens the form,
+  and the controller log gets one INFO line that names the job and the form.
   Code an admin denies stays hidden and is not listed again until it changes
   or Jenkins restarts.
 - Opening a form approves nothing, for an admin too. Where script-security

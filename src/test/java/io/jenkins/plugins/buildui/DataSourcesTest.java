@@ -12,6 +12,7 @@ import com.sun.net.httpserver.HttpServer;
 import hudson.util.FormValidation;
 import hudson.util.Secret;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -25,6 +26,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
 import java.util.stream.Collectors;
 import jenkins.model.Jenkins;
 import org.htmlunit.Page;
@@ -37,6 +39,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.LogRecorder;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
@@ -90,6 +93,8 @@ class DataSourcesTest {
                 exchange.sendResponseHeaders(302, -1);
             } else if (path.startsWith("/locked")) {
                 exchange.sendResponseHeaders(401, -1);
+            } else if (path.startsWith("/gone")) {
+                exchange.sendResponseHeaders(404, -1);
             } else {
                 byte[] body = (path.startsWith("/graphql") ? DEPLOYMENTS : PODS).getBytes(StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(200, body.length);
@@ -207,6 +212,37 @@ class DataSourcesTest {
         HttpJson.CALLS.forgetFailures();
         query("locked", "{}");
         assertEquals(2, requests.size(), "after the period the upstream is asked again");
+    }
+
+    @Test
+    void theLogSaysOnceWhichSourceFailsAndWhyButNeverItsQueryOrCredential() throws Exception {
+        // A form shows "could not reach data source 'down' (ConnectException)" and no more. The
+        // administrator needs the cause to act on it, and the log is the one place that may hold it.
+        int closed;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            closed = socket.getLocalPort();
+        }
+        HttpDataSource down = new HttpDataSource("down", "http://127.0.0.1:" + closed + "/status?key=s3cret");
+        down.setCredentialsId("k8s-token");
+        BuildUiConfiguration.get().setDataSources(List.of(down, new HttpDataSource("gone", base + "/gone/{x}")));
+        try (LogRecorder log = new LogRecorder().record(SharedCalls.class, Level.FINE).capture(100)) {
+            for (int i = 0; i < 2; i++) {
+                assertEquals("{\"error\":\"could not reach data source 'down' (ConnectException)\"}", body(query("down", "{}")));
+                HttpJson.CALLS.forgetFailures();
+            }
+            // The source answered; that it has no 'a' is not an outage.
+            assertEquals("{\"error\":\"data source 'gone' answered HTTP 404\"}", body(query("gone", "{\"x\":\"a\"}")));
+
+            List<String> lines = log.getRecords().stream().map(r -> r.getLevel() + " " + r.getMessage()).toList();
+            assertEquals(List.of("WARNING asking data source 'down' started to fail: could not reach data source 'down' (ConnectException)."
+                    + " Its next failures are logged at FINE until it works again."),
+                    lines.stream().filter(line -> !line.startsWith("FINE")).toList());
+            String all = String.join("\n", lines);
+            assertTrue(all.contains("FINE asking data source 'down' failed: could not reach data source 'down' (ConnectException);"
+                    + " java.util.concurrent.ExecutionException: java.net.ConnectException"), all);
+            assertTrue(all.contains("FINE asking data source 'gone' was told: data source 'gone' answered HTTP 404"), all);
+            assertFalse(all.contains("s3cret") || all.contains("t0ken"), all);
+        }
     }
 
     @Test

@@ -88,6 +88,11 @@ history.
   answers the next request. Setting
   `io.jenkins.plugins.buildui.SharedCalls.maxWaiting` to 0 pauses calls to
   other servers.
+- The controller log says when a data source, an ArgoCD server or a Git
+  remote starts to fail (one WARNING) and when it works again (one INFO).
+  A log recorder for `io.jenkins.plugins.buildui` at `FINE` shows the cause
+  of each failed call; a URL in it has no user name, password or query.
+  One INFO names the job and the form whose code waits for approval.
 - `gitRefs` fetches and holds branches and tags only, never a host's pull
   request refs, and its cache holds at most 200 000 refs.
 - Other plugins can add providers and a `formFrom` reader, and serve

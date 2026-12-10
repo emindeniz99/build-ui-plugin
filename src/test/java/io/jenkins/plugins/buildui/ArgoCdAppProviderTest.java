@@ -16,6 +16,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
 import org.htmlunit.Page;
 import org.htmlunit.html.DomElement;
 import org.htmlunit.html.DomNode;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.LogRecorder;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
 @WithJenkins
@@ -126,6 +128,17 @@ class ArgoCdAppProviderTest {
         assertTrue(missing.getWebResponse().getContentAsString().contains("ArgoCD has no application 'web-old'"));
         Page unknown = query("{\"app\":\"web\",\"server\":\"staging\"}");
         assertTrue(unknown.getWebResponse().getContentAsString().contains("no ArgoCD server 'staging' is configured"));
+    }
+
+    @Test
+    void aMissingApplicationIsNotLoggedAsAServerThatFails() throws Exception {
+        // ArgoCD answered: the name in a Jenkinsfile is wrong. A WARNING would send an administrator
+        // after an outage that does not exist, once for every form with a mistyped name.
+        try (LogRecorder log = new LogRecorder().record(SharedCalls.class, Level.FINE).capture(100)) {
+            assertEquals(400, query("{\"app\":\"web-old\"}").getWebResponse().getStatusCode());
+            assertEquals(List.of("FINE asking ArgoCD server 'default' was told: ArgoCD has no application 'web-old'"),
+                    log.getRecords().stream().map(r -> r.getLevel() + " " + r.getMessage()).toList());
+        }
     }
 
     @Test

@@ -10,6 +10,7 @@ import hudson.security.ACLContext;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.logging.Logger;
 import org.jenkinsci.plugins.scriptsecurity.scripts.ApprovalContext;
 import org.jenkinsci.plugins.scriptsecurity.scripts.Language;
 import org.jenkinsci.plugins.scriptsecurity.scripts.ScriptApproval;
@@ -25,6 +26,8 @@ import org.kohsuke.accmod.restrictions.NoExternalUse;
  */
 @Restricted(NoExternalUse.class)
 public final class FormApproval {
+
+    private static final Logger LOGGER = Logger.getLogger(FormApproval.class.getName());
 
     private FormApproval() {}
 
@@ -76,7 +79,13 @@ public final class FormApproval {
         try (ACLContext ignored = ACL.as2(ACL.SYSTEM2)) {
             approval.configuring(text, language, context, false);
         }
-        return approval.isScriptApproved(text, language);
+        boolean approved = approval.isScriptApproved(text, language);
+        if (!approved) {
+            // The names come from a Jenkinsfile. Never the code: it is on the approval page, and a log is read by more people.
+            LOGGER.info(() -> SharedCalls.oneLine("The code of form '" + form + "'" + (job == null ? "" : " of job '" + job.getFullName() + "'")
+                    + " waits for approval under Manage Jenkins » In-process Script Approval"));
+        }
+        return approved;
     }
 
     /** Form key to the hash of the code last submitted for it. */

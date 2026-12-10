@@ -1287,8 +1287,28 @@ configured source make:
   the hung threads at 160. And a queue check is never turned away by a
   limit, because `RefGuard` cancels the build when its check fails; it
   waits at most 60 s, then cancels with the reason (before: 10 minutes).
-- The first request that gives up on a call logs one WARNING, "... has
-  not answered for 20 s".
+- The log gets two lines per outage, not one per call. `SharedCalls` keeps
+  what fails by the name of the work and the server ("asking data source
+  'pods'", "listing refs of <URL without its user part>"). The first
+  failure logs one WARNING, "... started to fail: <the browser's
+  message>"; a request that gave up after 20 s on a call that hangs counts
+  as one ("no answer after 20 s"), unless the request spent its time on an
+  earlier call. One INFO, "... works again", follows the first answer that
+  comes at least 10 s after the last failure, so one argument that fails
+  among others that work does not fill the log. Every failed call is at
+  FINE with its chain of causes (class names and messages). A JDK or JGit
+  message can quote the URL, so each URL in that text loses its user part
+  (`GitRefsProvider.withoutUserInfo`) and its query; all text is one line
+  (Tested: `SharedCallsTest`, `DataSourcesTest`).
+- An answer about one request is no outage: ArgoCD's 404 for an
+  application and a source's 4xx (other than 401, 403, 407 and 429) go to
+  the browser and to FINE, and count as an answer of the server (Tested:
+  `ArgoCdAppProviderTest`, `DataSourcesTest`). Limit: a source that
+  answers 5xx for one argument and 200 for others can log a WARNING and an
+  INFO in turns, at most one pair per 10 s.
+- `FormApproval` logs one INFO when a form's code goes to the pending
+  list. It names the job and the form, never the code (Tested:
+  `FormApprovalTest`).
 - `/build-ui/query` itself answers at most 100 queries at a time, half of
   the pool, for a provider of another plugin that waits without a limit
   of its own (Tested: `QueryLimitTest`).

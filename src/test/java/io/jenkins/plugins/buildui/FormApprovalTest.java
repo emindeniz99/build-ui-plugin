@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.attribute.FileTime;
 import java.util.List;
+import java.util.logging.Level;
 import jenkins.model.Jenkins;
 import org.htmlunit.HttpMethod;
 import org.htmlunit.WebRequest;
@@ -24,6 +25,7 @@ import org.jenkinsci.plugins.workflow.job.WorkflowRun;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.LogRecorder;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
@@ -129,6 +131,20 @@ class FormApprovalTest {
         assertTrue(page.contains("data-module=\"" + moduleKey(module("v1")) + "\""), "approved form must render");
         assertFalse(page.contains(NOTICE));
         assertNotNull(ContentStore.get(moduleKey(module("v1"))));
+    }
+
+    @Test
+    void theLogSaysOnceWhichFormWaitsAndNeverShowsItsCode() throws Exception {
+        // The author sees a notice on the form; the administrator was told nothing and found waiting
+        // code only by opening the approval page. The code itself stays out: more people read a log.
+        BuildUiConfiguration.get().setRequireApproval(true);
+        try (LogRecorder log = new LogRecorder().record(FormApproval.class, Level.INFO).capture(100)) {
+            defineForm(module("v1"));
+            formPageAs("dev");
+            formPageAs("dev");
+            assertEquals(List.of("The code of form 'CFG' of job 'p' waits for approval under Manage Jenkins » In-process Script Approval"),
+                    log.getRecords().stream().map(r -> r.getMessage()).toList());
+        }
     }
 
     @Test
