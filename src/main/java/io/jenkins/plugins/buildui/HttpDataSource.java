@@ -575,12 +575,16 @@ public class HttpDataSource implements Describable<HttpDataSource> {
         return out;
     }
 
-    /** Keeps what the admin listed: the list at {@code items}, and in each element (or the answer) the fields. */
+    /**
+     * Keeps what the admin listed: the list at {@code items}, and in each
+     * element (or the answer) the fields. An answer that is an array is the
+     * list when no pointer names one; a pointer cannot say "the answer itself".
+     */
     static JsonNode project(JsonNode answer, String items, Map<String, String> fields, String who) {
-        if (items == null) {
+        if (items == null && (fields.isEmpty() || !answer.isArray())) {
             return fields.isEmpty() ? answer : pick(answer, fields);
         }
-        JsonNode list = at(answer, items);
+        JsonNode list = items == null ? answer : at(answer, items);
         if (!list.isArray()) {
             throw new IllegalArgumentException(who + " answered without a list at " + items);
         }

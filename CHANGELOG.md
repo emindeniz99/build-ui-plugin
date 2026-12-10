@@ -65,8 +65,9 @@ history.
   JCasC: a URL template whose `{placeholders}` the form fills, `GET` or a
   JSON `POST` body (for GraphQL), a *Secret text*, *Username with password*
   or *Certificate* credential, argument patterns, and a projection that
-  keeps only the listed fields. Kubernetes, Prometheus or an internal API
-  connect without a plugin release.
+  keeps only the listed fields, from one object, from a list inside the
+  answer or from an answer that is itself a list. Kubernetes, Prometheus or
+  an internal API connect without a plugin release.
 - Two data sources with one ID, or two ArgoCD servers with one name, are
   refused on the settings page. Configuration as Code logs a WARNING for
   them, and the first answers.
