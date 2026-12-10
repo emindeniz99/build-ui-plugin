@@ -33,7 +33,8 @@ test('a form in core\'s in-page Build dialog mounts, although core loads host.js
 
   await expect(page.locator('.build-ui-root[data-mounted="true"]')).toHaveCount(2);
   await expect(page.locator('textarea.build-ui-value').first()).toBeHidden();
-  await page.getByLabel('TWO').fill('x');
+  // Exact: the JSON field next to the form is named "TWO as JSON".
+  await page.getByLabel('TWO', { exact: true }).fill('x');
   await expect(page.locator('textarea.build-ui-value').nth(1)).toHaveValue(/"typed": "x"/);
   // Two script tags, so core loaded host.js twice. It must start once: each start watches the whole page.
   expect(looks).toHaveLength(1);

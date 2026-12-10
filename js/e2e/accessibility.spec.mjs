@@ -113,8 +113,8 @@ test.describe('accessibility', () => {
     await page.goto(`job/a11y-panel/${n}/`);
     await expect(page.locator('.build-ui-container p')).toHaveText('staging');
     await expect(page.getByRole('alert')).toContainText('boom');
-    // A failed panel shows its data in a read-only field, which needs a name as well.
-    await expect(page.getByRole('textbox', { name: 'Broken as JSON' })).toBeVisible();
+    // A failed panel shows its data as text, and that block needs a name as well.
+    await expect(page.getByRole('group', { name: 'Broken as JSON' })).toBeVisible();
     expect(await axe(page)).toEqual([]);
   });
 });
