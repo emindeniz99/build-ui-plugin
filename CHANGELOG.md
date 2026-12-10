@@ -109,8 +109,10 @@ history.
   at most half of those places, and the next request gets HTTP 503. A Git
   listing that hangs is given up after 60 seconds, so a server that is back
   answers the next request. Setting
-  `io.jenkins.plugins.buildui.SharedCalls.maxWaiting` to 0 pauses calls to
-  other servers.
+  `io.jenkins.plugins.buildui.SharedCalls.maxWaiting` to 0 pauses the calls
+  forms make to other servers. A build someone starts during the pause, or
+  while a limit is reached, is not refused for an `x-git-ref` value nobody
+  could check: it is queued, and the queue checks it like any other build.
 - `gitRefs` fetches and holds branches and tags only, never a host's pull
   request refs, and its cache holds at most 200 000 refs.
 - Other plugins can add providers and a `formFrom` reader, and serve

@@ -429,13 +429,20 @@ While calls are paused [`SharedCalls`,
   with that sentence, so a form that shows query errors shows it.
 - Answers that are still in a cache keep coming, and `jenkinsRuns` works,
   because it asks no other server.
-- Builds in the queue are still checked against the repository.
-- A build started from the form or with `buildWithParameters` is checked
-  on the request. For a job whose schema has `x-git-ref`, that check needs
-  the job's refs. While they are not in the cache (30 s), the request gets
-  400 with that sentence as the reason. A build of such a job from a
-  timer or another job is still queued and checked. This comes from
-  reading `UiParameterDefinition` and `SharedCalls`. No test covers it.
+- Builds in the queue are still checked against the repository. That
+  check lists the job's refs when they are not in the cache (30 s), so
+  starting a build of a job whose schema has `x-git-ref` still calls the
+  Git server, at most one call per job and repository at a time.
+- A build started from the form or with `buildWithParameters` is accepted
+  without the ref check the request would make, and the queue makes it. A
+  value that names no branch or tag never starts: the build leaves the
+  queue, and the log has a `RefGuard` line with the reason. The same holds
+  while a limit is reached
+  [`GitRefsProviderTest.aBuildStartedWhileCallsArePausedIsCheckedInTheQueueAndNotRefused`].
+- An `input` step has no queue item, so its request is the only check.
+  While calls are paused it refuses an `x-git-ref` value it cannot check,
+  with 400 and that sentence, and the build keeps waiting
+  [`GitRefsProviderTest.anInputStepRefusesATagItCannotCheckWhileCallsArePaused`].
 - The pause covers every source, ArgoCD server and Git listing at once. To
   stop one source only, remove it from the settings.
 - The pause does not cover `formFrom`. Jenkins still reads form folders
