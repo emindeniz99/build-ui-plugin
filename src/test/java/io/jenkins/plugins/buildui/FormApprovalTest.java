@@ -132,6 +132,29 @@ class FormApprovalTest {
     }
 
     @Test
+    void anAdminWhoOnlyOpensThePageDoesNotApproveTheCode() throws Exception {
+        // script-security can approve what an admin saves (both switches below, off by default). A
+        // form is "saved" by whoever opens it first, so a contributor pushed new code, sent an admin
+        // the link, and the page view approved the code and ran it in the admin's session.
+        boolean allow = ScriptApproval.ALLOW_ADMIN_APPROVAL_ENABLED;
+        boolean auto = ScriptApproval.ADMIN_AUTO_APPROVAL_ENABLED;
+        ScriptApproval.ALLOW_ADMIN_APPROVAL_ENABLED = true;
+        ScriptApproval.ADMIN_AUTO_APPROVAL_ENABLED = true;
+        try {
+            BuildUiConfiguration.get().setRequireApproval(true);
+            defineForm(module("v1"));
+
+            String page = formPageAs("admin");
+            assertTrue(page.contains(NOTICE), "the admin's view must show the notice, not the form");
+            assertFalse(page.contains("data-module="), "unapproved code must not be referenced");
+            assertEquals(1, pending().size(), "the code waits for a decision an admin takes on the approval page");
+        } finally {
+            ScriptApproval.ALLOW_ADMIN_APPROVAL_ENABLED = allow;
+            ScriptApproval.ADMIN_AUTO_APPROVAL_ENABLED = auto;
+        }
+    }
+
+    @Test
     void aChangedModuleNeedsAFreshApprovalAndReplacesItsOldPendingEntry() throws Exception {
         BuildUiConfiguration.get().setRequireApproval(true);
         defineForm(module("v1"));

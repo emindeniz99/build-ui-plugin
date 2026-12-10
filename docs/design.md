@@ -141,6 +141,15 @@ validates them and nobody approves them. Choices and the facts behind them:
   `configuring()` for a non-admin at all, and does not remember the hash:
   that call also drops the form's pending entry, and a remembered hash
   stopped a later admin view from listing the form.
+- `configuring()` runs as SYSTEM. With `ALLOW_ADMIN_APPROVAL_ENABLED` and
+  `ADMIN_AUTO_APPROVAL_ENABLED` both on, it approves at once for a caller
+  with Administer (Fact: bytecode of script-security 1412; both are off by
+  default). For Groovy that caller saved the script. For a form the caller
+  opened a page, so a contributor could push code, send an admin the link,
+  and the view approved the code and ran it in the admin's session. SYSTEM
+  is never auto-approved, so the code waits on the approval page (Tested,
+  `anAdminWhoOnlyOpensThePageDoesNotApproveTheCode`). The *Force sandbox*
+  check above still runs as the viewer.
 - Data sources are not part of the approved text: providers check the
   viewer's permissions on every query, and an admin configures the ArgoCD
   servers.

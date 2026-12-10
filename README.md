@@ -710,6 +710,10 @@ With approval on:
   pending list; views by other users before or after leave the list as it is.
 
 ### Sandboxed forms (optional)
+- Opening a form approves nothing, for an admin too. Where script-security
+  approves what an admin saves (`ALLOW_ADMIN_APPROVAL_ENABLED` with
+  `ADMIN_AUTO_APPROVAL_ENABLED`), form code still waits on the approval
+  page.
 
 A form or panel with `sandbox: true` runs its module, HTML and CSS inside
 `<iframe sandbox="allow-scripts">` instead of on the Jenkins page. To sandbox

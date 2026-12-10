@@ -5,6 +5,8 @@ import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.ExtensionList;
 import hudson.model.Job;
+import hudson.security.ACL;
+import hudson.security.ACLContext;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -69,7 +71,11 @@ public final class FormApproval {
             context = context.withItem(job);
         }
         // Returns approved without asking when Jenkins security is off, as for Groovy scripts.
-        approval.configuring(text, language, context, false);
+        // As SYSTEM: with script-security's ADMIN_AUTO_APPROVAL_ENABLED, configuring() approves for a
+        // caller with Administer. For Groovy that caller saved the script; here it only opened a page.
+        try (ACLContext ignored = ACL.as2(ACL.SYSTEM2)) {
+            approval.configuring(text, language, context, false);
+        }
         return approval.isScriptApproved(text, language);
     }
 

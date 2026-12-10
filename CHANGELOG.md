@@ -144,6 +144,8 @@ history.
 #### Sandbox (optional)
 
 - `sandbox: true` on `uiParameter` or `uiPanel` runs the form's code in
+- Opening a form approves nothing, also for an admin on a Jenkins where
+  script-security approves what admins save.
   `<iframe sandbox="allow-scripts">`: no cookies, no Jenkins API, no access to
   the page. The code reaches Jenkins only through `ui.query`, which the page
   runs with the viewer's session. Works for build forms, `input` steps and
