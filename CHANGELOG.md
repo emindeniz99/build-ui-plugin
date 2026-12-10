@@ -72,6 +72,10 @@ history.
 - Two data sources with one ID, or two ArgoCD servers with one name, are
   refused on the settings page. Configuration as Code logs a WARNING for
   them, and the first answers.
+- At each start, once the jobs are loaded, the log has one WARNING for each
+  data source or ArgoCD server whose saved settings cannot work: an invalid
+  URL template or body, a credential that is missing, or a *Visible to*
+  that names no folder or job. The line never holds the URL.
 - *Visible to* on a data source or an ArgoCD server: the name of a folder or
   job whose readers alone may query it. For everyone else it answers as if
   it were not configured. Empty keeps it open to everyone with Overall/Read.

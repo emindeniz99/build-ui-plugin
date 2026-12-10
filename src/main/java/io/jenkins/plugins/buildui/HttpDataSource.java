@@ -200,6 +200,31 @@ public class HttpDataSource implements Describable<HttpDataSource> {
         this.visibleTo = VisibleTo.clean(visibleTo);
     }
 
+    /**
+     * Why no query of this source can work as it is saved; empty when nothing
+     * is known to be wrong. For the log at start: no message quotes the URL or
+     * the body, so none carries a password or a token.
+     */
+    List<String> problems() {
+        List<String> out = new ArrayList<>();
+        String problem = templateProblem(url);
+        if (problem != null) {
+            out.add("its URL template is invalid (" + problem + ")");
+        }
+        problem = bodyProblem(getMethod(), Util.fixEmptyAndTrim(body));
+        if (problem != null) {
+            out.add("its body is invalid (" + problem + ")");
+        }
+        if (credentialsId != null && credential(credentialsId) == null) {
+            out.add("its credential '" + credentialsId + "' is missing");
+        }
+        problem = VisibleTo.problem(visibleTo);
+        if (problem != null) {
+            out.add(problem);
+        }
+        return out;
+    }
+
     DataProvider provider() {
         return new DataProvider() {
             @Override

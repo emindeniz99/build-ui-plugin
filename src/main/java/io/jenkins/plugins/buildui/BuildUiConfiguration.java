@@ -2,6 +2,8 @@ package io.jenkins.plugins.buildui;
 
 import hudson.BulkChange;
 import hudson.Extension;
+import hudson.init.InitMilestone;
+import hudson.init.Initializer;
 import hudson.model.Item;
 import hudson.model.listeners.ItemListener;
 import java.io.IOException;
@@ -165,6 +167,30 @@ public class BuildUiConfiguration extends GlobalConfiguration {
     private static void warn(String problem) {
         if (problem != null) {
             LOGGER.warning(() -> SharedCalls.oneLine(problem));
+        }
+    }
+
+    /**
+     * One WARNING for each source or server that cannot answer as it is saved.
+     * Configuration as Code and a file on disk are never checked when they are
+     * read, so without this the first sign is a form's error days later. Runs
+     * once jobs are loaded, because "Visible to" names one of them. Not fatal:
+     * a check that fails must never keep Jenkins from starting.
+     */
+    @Initializer(after = InitMilestone.JOB_LOADED, fatal = false)
+    public static void warnAboutSettingsThatCannotWork() {
+        BuildUiConfiguration config = get();
+        for (HttpDataSource source : config.getDataSources()) {
+            cannotWork("Data source '" + source.getId() + "'", source.problems());
+        }
+        for (ArgoCdServer server : config.getArgoCdServers()) {
+            cannotWork("ArgoCD server '" + server.getName() + "'", server.problems());
+        }
+    }
+
+    private static void cannotWork(String what, List<String> problems) {
+        if (!problems.isEmpty()) {
+            warn(what + " cannot work as it is saved: " + String.join("; ", problems) + ". Change it under Manage Jenkins » System » Build UI.");
         }
     }
 

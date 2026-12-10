@@ -213,7 +213,8 @@ item can query [`VisibleTo`, `VisibleToTest`]:
 - The field follows a rename or a move of the item, and the plugin saves
   the new name. After the item is deleted nobody can query, until the field
   names an item that exists. So a folder or job created later under the
-  deleted name opens the source to its readers.
+  deleted name opens the source to its readers. The log names such a source
+  at the next start of Jenkins ([Logs](#logs)).
 - With Configuration as Code the YAML keeps the name it has. After a
   rename, change the name in the YAML too, or the next reload brings the
   old one back.
@@ -282,8 +283,13 @@ So, before you save a source:
 
 The settings page and JCasC accept a source that cannot work, for example
 one whose credential ID does not exist. Nothing is logged when you save it.
-The first query shows the error (`the credential of data source '<id>' is
-missing`), so try a new source once. Open
+At each start, once Jenkins has loaded its jobs, the log has one WARNING for
+each source and each ArgoCD server with an invalid URL template or body, a
+credential that is missing or a *Visible to* that names no folder or job
+([Logs](#logs)) [`SettingsAtStartTest`]. That check does not cover the
+patterns, the fields or the kind of the credential, and a reload of the
+YAML is not a start. The first query shows every such error (`the
+credential of data source '<id>' is missing`), so try a new source once. Open
 `<jenkins>/build-ui/query/<id>?args=<url-encoded JSON>` in your browser, for
 example `.../build-ui/query/pods?args=%7B%22namespace%22%3A%22shop%22%7D`.
 `<jenkins>/build-ui/query/dataSources` lists the IDs you can query, so ask
@@ -396,6 +402,7 @@ log recorder for that name at level `FINE` under *Manage Jenkins* »
 | `...SharedCalls` | FINE | `<work> was told: <reason>` | The server answered about one request: HTTP 404 from ArgoCD, or 4xx from a data source other than 401, 403, 407 and 429. Not counted as a failure |
 | `...FormApproval` | INFO | `The code of form '<name>' of job '<job>' waits for approval under Manage Jenkins » In-process Script Approval` | A form's or panel's code went to the pending list. Once per version of the code, and again after a restart while it still waits. The code is never logged |
 | `...BuildUiConfiguration` | WARNING | `More than one data source has the ID '<id>'. Only the first of them answers, so give each its own.` The same for `ArgoCD server has the name` | Configuration as Code set such a list, or Jenkins loaded one from disk |
+| `...BuildUiConfiguration` | WARNING | `Data source '<id>' cannot work as it is saved: <problems>. Change it under Manage Jenkins » System » Build UI.` The same for `ArgoCD server '<name>'`. The problems are `its URL template is invalid (<why>)`, `its body is invalid (<why>)`, `its credential '<credential ID>' is missing` and `it is visible to '<name>', and no folder or job has that name`. The URL and the body are never logged | Once per source or server at each start, after Jenkins has loaded its jobs |
 | `...FormFrom` | WARNING, with stack trace | `Could not read formFrom '<path>' of <job>` | Reading a form folder failed for a reason the browser is not told |
 | `...FormFrom` | FINE | `Read formFrom '<path>' of <job> at <revision>` and the reason of an ordinary failure | Each uncached read |
 | `...Runtimes` | WARNING | `Unknown build-ui runtime '<id>' in <owner>; using preact11-htm3` | A stored job or build names a runtime that does not exist |
@@ -410,8 +417,10 @@ The plugin logs nothing in these cases today:
 - a query refused with 403 or hidden by *Visible to*;
 - form code approved or denied. Script Security's page shows the pending
   list;
-- a change of the settings above, a *Visible to* the plugin rewrote after a
-  rename, and a source or server that cannot work;
+- a change of the settings above, and a *Visible to* the plugin rewrote
+  after a rename;
+- a source or server that cannot work, between the save and the next start
+  of Jenkins;
 - a sandbox token that was refused.
 
 When someone reports "took longer than 20 s; try again shortly", look for

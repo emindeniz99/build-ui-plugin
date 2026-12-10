@@ -644,6 +644,11 @@ Log*. A URL in the log has no user name, password or query. An answer about
 one request, such as HTTP 404 for a name the server does not have, is at
 `FINE` only.
 
+At each start, once Jenkins has loaded its jobs, the log has one WARNING for
+each data source and each ArgoCD server whose saved settings cannot work: an
+invalid URL template or body, a credential that is missing, or a *Visible
+to* that names no folder or job.
+
 A source is for reads. Never point a `POST` source at a mutation or another
 call that changes something: every form a viewer opens can query it in their
 name, and a link on another site can send their browser to the query URL.
