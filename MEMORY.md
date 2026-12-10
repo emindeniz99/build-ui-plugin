@@ -8,21 +8,16 @@ Learnings entries; git history keeps them.
 ## Now
 
 Feature-complete for 0.1.0; not released (owner, 2026-12-09: no release
-yet). Counts and the last passing CI runs are in README » Status and »
-Release. Main also has single-file panels and the fixes of the 2026-12-09
-security audit (frame document guard, errors without URLs or credentials,
-a size-bounded answer cache, one shared HTTP client, length-marked
-approval text). CI builds the plugin on 2.541.1 (Java 17) and 2.580.3
-(Java 21 and 25) and runs the browser suite with Playwright 1.65.2 in
-Chromium, Firefox and WebKit. The JS tooling needs Node 24 (exact patch in
-`.tool-versions`) and pnpm 12.26.0; the container's Node 22 cannot run the
-package scripts. Locally
-only `/opt/pw-browsers/chromium` exists: run the browser suites with
-`CHROMIUM_EXECUTABLE_PATH` (CONTRIBUTING); Firefox and WebKit run only in
-CI. Open items: `docs/design.md` section 10. Repository settings only the
-owner can change (README » Release): the Actions pull-request permission
-release-please needs, Dependabot alerts, secret scanning, private
-vulnerability reporting.
+yet). The 2026-12-10 role review (seven roles, two rounds, six builders)
+landed: what it built and left is in
+`docs/research/2026-12-10-role-review/README.md`. Open from it: round 3
+(roles review the result), the README cut to about 250 lines (C19), the
+owner's six questions in that note. CI builds 2.541.1 (Java 17) and 2.580.3
+(Java 21 and 25), runs the browser suite in three engines and the secured
+suite in Chromium. The JS tooling needs Node 24 (exact patch in
+`.tool-versions`) and pnpm 12.26.0. Locally only Chromium exists
+(`CHROMIUM_EXECUTABLE_PATH`, CONTRIBUTING). Repository settings only the
+owner can change are listed in README » Release.
 
 ## Decisions
 
@@ -72,12 +67,10 @@ vulnerability reporting.
 - 2026-12-10: a GET other than `buildWithParameters` never reads a formFrom default: it gets the last one read or `{}`, marked so that QueueGuard refuses it; other methods read as before (the CLI over HTTP and the script console start builds on a POST). On a page of a build, formFrom reads only when the build's job defines that parameter with that folder (Rebuild); an input step stays refused
 - 2026-12-10: refused and cancelled builds show on the job's page from memory (`Refusals`: 5 per job, 500 jobs, Item/Read, gone after a restart); the checker's warning names the job page
 - 2026-12-10: a second browser suite, `js/e2e-secured` (`pnpm --dir js e2e:secured`), runs against a Jenkins with security on that JCasC sets up from `js/e2e-secured/jenkins.yaml`: local users, project matrix from `matrix-auth` (test scope, version from the BOM on both lines). The main suite keeps its Jenkins without security, where approval, a 403 and *Visible to* cannot fail (design.md section 3, CONTRIBUTING)
+- 2026-12-10: an input step answered on a page that names no job (another plugin's URL) refuses an `x-git-ref` or `formFrom` value: no repository to ask and no queue item for RefGuard; a job's own parameter on such a request (the CLI) is still checked in the queue
 
 ## Learnings
 
-- 2026-12-03: in Jelly `${%…}` text, parentheses are message arguments and `}` ends the expression: `ui.query('ID', args)` or `{service}` in a description made the whole settings page answer 500. Such text goes in help-<field>.html
-- 2026-12-03: Dependabot's JS group changes the vendored runtime bundles, which it cannot rebuild, so `vendor:check` fails on its pull request: rebuild with `pnpm vendor` on its branch, then merge. A bundle that conflicts with `main` is rebuilt from the merged sources, never merged by hand
-- 2026-12-03: WebKit ("TypeError: Load failed") and Firefox 159 ("NetworkError when attempting to fetch resource.", `NS_BINDING_ABORTED`) report a fetch that a navigation cancels (Jenkins's buildHistory poll after Build) as an unhandled error, before Playwright sees the navigation; watch() drops it only when a main-frame commit follows within 2 s. The trace artifact's `*-trace.network` names the aborted request (CI run 47143372847)
 - 2026-12-03: JCasC replaces every `${...}` in its YAML, `jobs:` scripts included; an unknown one becomes "" with only a WARNING, so a form module there needs `^${`. Its env secret source reads a system property before the env var, so tests set secrets with System.setProperty
 - 2026-12-03: HtmlUnit throws on GET `job/X/build`, which Jenkins answers with 405 and the form; read it with `withThrowExceptionOnFailingStatusCode(false)`
 - 2026-12-03: in a Job DSL script, a closure variable called `name` hides `name(...)`: "No signature of method: java.lang.String.call()"
@@ -94,7 +87,9 @@ vulnerability reporting.
 - 2026-12-10: Rebuild cannot be a test dependency at 2.541.1: it needs matrix-project, whose junit plugin 1425 (BOM 7002) needs Jenkins 2.541.3, and `validate-hpi` fails. `RebuildLike` makes its two calls; a one-off run with the plugin works with `-Djenkins.version=2.541.3`. Rebuild picks its page by the value's class, so a plain `StringParameterValue` gets its own text field
 - 2026-12-10: `mvn -o compile spotbugs:check` runs SpotBugs alone in two minutes; it flags a `@CheckForNull` record accessor that is tested and then called again
 - 2026-12-10: `hpi:run` starts Jenkins as a child process inside its home, so `CASC_JENKINS_CONFIG` and `-DJENKINS_HOME` need full paths; with `-DJENKINS_HOME=target/x` Jenkins ran in `target/x/target/x` with no plugins and security off. Jenkins 2.541.1 answers a login POST without the login page's crumb with a redirect to `loginError`, so the secured suite signs in on the page and uses that browser's session for its API calls. Playwright reports no request for the sandbox frame's `boot.js`, only for the module
+- 2026-12-10: the gitRefs listing cache is static and lives 30 s, so two JenkinsRule tests in one class that list the same repository for jobs of the same name share it: the second test finds its tag without a call. Give each test its own job name
+- 2026-12-10: an input step with parameters prints "Input requested", not its message; wait for it by ID through `InputAction.getExecutions()`
 
 ## Done
 
-- 2026-12-09: updated Node (26.14.0), pnpm (12.26.0), zizmor (1.33.1), Alpine (3.17.6), Playwright (1.65.2) and the CI line (2.580.3, BOM 7436, Java 21 and 25); merged single-file panels and the security audit fixes; README screenshots (js/lab/readme-shots.mjs); a GraphQL and a Prometheus source answered through Jenkins (design.md section 17); locally 203 Java (1 skipped, SpotBugs clean), 50 Node, 3 preview and 58 Chromium e2e tests pass on 2.541.1
+- 2026-12-10: role review landed (role-review note); locally on 2.541.1: `mvn verify` 299 Java tests (1 skipped), SpotBugs clean after one fix, 84 Node tests; browser suites left to CI
