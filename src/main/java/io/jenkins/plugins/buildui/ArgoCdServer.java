@@ -73,6 +73,14 @@ public class ArgoCdServer extends AbstractDescribableImpl<ArgoCdServer> {
         }
 
         @POST
+        public FormValidation doCheckName(@QueryParameter String value) {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+            return Util.fixEmptyAndTrim(value) == null
+                    ? FormValidation.error("Enter a name. Without one, this server is saved as 'default'")
+                    : FormValidation.ok();
+        }
+
+        @POST
         public FormValidation doCheckUrl(@QueryParameter String value) {
             Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             try {

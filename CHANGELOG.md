@@ -71,7 +71,7 @@ history.
   `http:` gets the clear-text warning only when the source sends a
   credential, a pattern that does not compile comes with the regular
   expression's error, and a wrong line with its number and the form a line
-  takes.
+  takes. An ArgoCD server without a name is flagged.
 - `ui.query('dataSources')` lists what a form can query, so a form shows
   live data where it is configured and stays quiet elsewhere.
 - `ui.watch(id, args, onAnswer)` polls a provider (every 10 s by default, 5 s

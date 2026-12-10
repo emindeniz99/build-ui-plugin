@@ -173,6 +173,29 @@ class ArgoCdAppProviderTest {
         assertEquals("Not a URL. Use the form https://argocd.example.com", bad.getMessage());
     }
 
+    /**
+     * A server without a name was accepted without a word and saved as 'default', so the admin never learned what
+     * forms have to pass as server. The field has to say it, and the check has to be wired to the field.
+     */
+    @Test
+    void aServerWithoutANameIsFlaggedOnTheSettingsPage() throws Exception {
+        ArgoCdServer.DescriptorImpl descriptor = j.jenkins.getDescriptorByType(ArgoCdServer.DescriptorImpl.class);
+        hudson.util.FormValidation empty = descriptor.doCheckName(" ");
+        assertEquals(hudson.util.FormValidation.Kind.ERROR, empty.kind);
+        // FormValidation keeps its message escaped for HTML.
+        assertEquals("Enter a name. Without one, this server is saved as 'default'", empty.getMessage().replace("&#039;", "'"));
+        assertEquals(hudson.util.FormValidation.Kind.OK, descriptor.doCheckName("staging").kind);
+        // The check answers POST only, so a field that asks with GET would never show the message.
+        DomElement field = null;
+        for (DomElement input : j.createWebClient().goTo("manage/configure").getElementsByName("_.name")) {
+            if (input.getAttribute("checkUrl").contains("ArgoCdServer/checkName")) {
+                field = input;
+            }
+        }
+        assertTrue(field != null, "the name field has no check");
+        assertEquals("post", field.getAttribute("checkMethod"));
+    }
+
     @Test
     void deletingTheLastServerOnTheSettingsPageRemovesIt() throws Exception {
         // A form with no servers sends no argoCdServers key at all, so the setter never ran and the
