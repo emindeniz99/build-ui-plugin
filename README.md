@@ -843,7 +843,8 @@ pnpm --dir js check path/to/Jenkinsfile
 ```
 
 Run it from the root of this repository; `--help` prints the usage and the
-exit codes. Pass Jenkinsfiles, not folders. Paths are relative to the
+exit codes. To run it where your Jenkinsfile lives, see
+[In your own repository](#in-your-own-repository). Pass Jenkinsfiles, not folders. Paths are relative to the
 directory you run the command from. A `formFrom` path is relative to the
 repository root of the Jenkinsfile: the Git top level of the
 Jenkinsfile, or its directory outside Git. When that folder exists on disk,
@@ -1042,6 +1043,106 @@ The command runs TypeScript 6.0.3 with `checkJs`, the browser's DOM types and
 `strict` off. It reads `.js` and `.mjs` files. A module written inside a
 Jenkinsfile or a `form.html` has no file of its own for TypeScript to read,
 so keep it in `form.mjs` to check it.
+
+### In your own repository
+
+Your Jenkinsfile lives in another repository, and its CI should run the
+checker there. From the first release on, each GitHub Release carries
+`build-ui-tools.tar.gz` and its SHA-256 next to `build-ui.hpi`. The archive
+holds `check`, `preview`, `typecheck` and the files they read: the types, the
+plugin's `host.js` and its runtime bundles. It holds no Java sources and no
+tests. Take the archive of the release your Jenkins runs, because the tools
+carry that release's rules and runtimes.
+
+You need Node 22.13 or newer with npm, and no pnpm. In the root of your
+repository:
+
+```bash
+release=https://github.com/emindeniz99/build-ui-plugin/releases/download/v0.1.0
+curl -fsSLO "$release/build-ui-tools.tar.gz"
+curl -fsSLO "$release/build-ui-tools.tar.gz.sha256"
+sha256sum -c build-ui-tools.tar.gz.sha256
+tar -xzf build-ui-tools.tar.gz
+npm ci --prefix build-ui-tools --ignore-scripts
+```
+
+The archive unpacks into `build-ui-tools/`; add that folder and
+`build-ui-tools.tar.gz*` to your `.gitignore`. `npm ci` installs esbuild and
+TypeScript into it, at the versions this repository tests with. The
+archive's `package-lock.json` holds the SHA-512 of each package, and `npm ci`
+refuses a package that does not match. The tools need no install script, so
+`--ignore-scripts` runs none. Then:
+
+```bash
+node build-ui-tools/js/scripts/check.mjs Jenkinsfile
+node build-ui-tools/js/preview/server.mjs Jenkinsfile --data preview-data.json
+node build-ui-tools/js/scripts/typecheck.mjs forms/deploy/form.mjs
+```
+
+The commands take the arguments and print the results described above, and
+they read paths relative to the directory you run them from. Their `--help`
+texts name this repository's commands (`pnpm --dir js check`); read those as
+the commands here. The folder's `package.json` has the three as
+scripts, so `npm --prefix build-ui-tools run check -- Jenkinsfile` runs the
+same check. The types are in `build-ui-tools/js/types/build-ui.d.ts`: point a
+module's `@type` import there, or copy the file next to your forms.
+
+In CI, write the archive's SHA-256 into the job. The checksum file of the
+release catches a broken download. A checksum in your repository also
+catches an archive that someone replaced. A GitHub Actions job:
+
+```yaml
+jobs:
+  build-form:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: |
+          curl -fsSLO https://github.com/emindeniz99/build-ui-plugin/releases/download/v0.1.0/build-ui-tools.tar.gz
+          echo "<SHA-256 of the archive>  build-ui-tools.tar.gz" | sha256sum -c -
+          tar -xzf build-ui-tools.tar.gz
+          npm ci --prefix build-ui-tools --ignore-scripts
+          node build-ui-tools/js/scripts/check.mjs Jenkinsfile
+```
+
+The same as a Jenkins stage, on an agent that has Node, npm and curl:
+
+```groovy
+stage('Check the build form') {
+  steps {
+    sh '''
+      curl -fsSLO https://github.com/emindeniz99/build-ui-plugin/releases/download/v0.1.0/build-ui-tools.tar.gz
+      echo "<SHA-256 of the archive>  build-ui-tools.tar.gz" | sha256sum -c -
+      tar -xzf build-ui-tools.tar.gz
+      npm ci --prefix build-ui-tools --ignore-scripts
+      node build-ui-tools/js/scripts/check.mjs Jenkinsfile
+    '''
+  }
+}
+```
+
+No release exists yet (2026-12-10), so the download answers 404 today.
+Until the first release, clone this repository at the commit your
+`build-ui.hpi` was built from and run the tools from the clone, with Node
+24.24.0 and pnpm 12.26.0 (CONTRIBUTING):
+
+```bash
+git clone https://github.com/emindeniz99/build-ui-plugin.git
+pnpm --dir build-ui-plugin/js install --frozen-lockfile
+pnpm --dir build-ui-plugin/js check Jenkinsfile
+```
+
+With Node 22.13 or newer and no pnpm, write the archive from the clone and
+go on with `tar -xzf` above:
+`node build-ui-plugin/js/scripts/pack-tools.mjs --version 0.1.0 --out .`
+One commit and version give the same bytes each time (measured with Node
+22.13.0, 22.23.5 and 24.24.0 on Linux x64), so you can compare the SHA-256
+it prints with a release's checksum.
 
 ### CSP and styling
 
