@@ -241,4 +241,62 @@ Reading the table against the replies:
 
 ## What was built
 
-TODO(lead): list of commits per item, and what was left for later.
+Each item has at least one test that fails without the change, unless its line says otherwise.
+
+| Item | Commits | What changed |
+|---|---|---|
+| B1 | 2c7f0d8 | The parameter view prints the description escaped once. |
+| B2 | 6676536 | A build's Parameters page shows the value as indented JSON; the queue shows 200 characters. |
+| B3 | 722f283 | Internal public types carry `@Restricted(NoExternalUse.class)`. |
+| B4 | 15df7b3, 47b981b, e381b57, 9d48b26 | Shared calls: a request thread waits a bounded time, at most 50 wait, 25 per user or server, `maxWaiting=0` pauses. A Build click during a pause is queued and checked there. |
+| N1 | b2cf1b2 | An administrator's page view no longer approves form code. |
+| N2 | 5def029, e9fd24d | A CDATA section in single-file HTML is refused by the controller and the checker. |
+| N3, N19 | 0100127 | `gitRefs` holds to the limits a checkout of the job has: no local path, the job's own credential lookup. |
+| N4 | ae4899d | A value with text after its JSON document is refused. |
+| N5 | 7f3b592 | A regular expression has a time budget; a check that throws cancels the queued build. |
+| N6 | b15db18 | The preview refuses POSTs from other sites and strips control bytes from its log. |
+| N7 | c09e664 | Size limits on inline code, `uiPanel` and the content store. |
+| N8 | 937cc37 | Sandbox files answer with an ETag and 304. |
+| N9 | 23b8a18, cd0e964, 3a4503a, 46728e4, 6150fd4, ea71303, b5bdcc5, 0362779, 204856d, c01ebfa, 142e138, 5c587bc | The small UX set: labels, focus, forced colours, spacing, settings messages, a failed panel's data as text. |
+| N10 | f34a438 | `fields` works on each element of a list answer. |
+| N11 | 5c7cea6 | The docs say that weekly 2.591 enforces its CSP by default. No CI leg runs such a line; the docs say so. |
+| N12 | 0c647f1, a178bbe, 2e0b6df, c288e13, 46a4500, 7f50628, cf94353, 4087787, ea010b1, 5397bd7, and the README cut | Admin page, trust model, SECURITY.md, cookbook with a preview test per recipe, migration page, "Start a build without the form". |
+| N13 | 2c8b0e6 | One WARNING when a source starts failing, one INFO when it recovers. |
+| N14 | e521a2c, 0fe63a6 | Rebuild's form reads a `formFrom` folder; tests for Rebuild, Replay, the CLI and a restarted `input`. Rebuild is a stand-in test action, not the plugin itself. |
+| N15 | e76aac7 | A browser's refused value gets a Jenkins page with the reason, status 400. |
+| N16 | 5ac8ed9 | "at least 1 character" in the singular. |
+| N17 | 7af23f5 | Duplicate source IDs and server names are refused. |
+| N18 | a60002d, 22d3bb7 | One save per settings submit; no deprecated API calls. |
+| C1a | 184cd4a | "Loading the form…" in place of raw JSON. |
+| C1b | 76f9d6d | The entered value comes back after a refused submit. |
+| C1d | 294a689 | `ui.setValue(undefined)` throws. |
+| C3a | f960929 | A schema alone draws a form with `schema-form`. |
+| C3b | de065b6 | While a form's code waits for approval, an object schema draws the form with `schema-form`; the JSON field is one click away. |
+| C5a | d0e6a05, 729df80 | A job's page lists its last five refused builds for readers of the job. |
+| C7 | d5ef262, ef15ae2, 53297ac | "Visible to" on a data source and an ArgoCD server, tested with the Folders plugin. |
+| C10 | b4dcbba | The extension API is marked Beta; `argoCdApp` and the eval runtimes are labelled experimental. |
+| C14 (part) | dbabfb6 | A WARNING at start for a source or server that cannot work. |
+| Round 2: classic script | c9ac668 | `host.js` loads in the new job page's Build dialog. |
+| Lead, input step | 6c04ddf | An `input` step answered on a page that names no job refuses an `x-git-ref` or `formFrom` value; before, any string passed as a tag there. |
+| Round 2: REST API | 6dcd15e, 3480547 | `api/json` no longer reads a `formFrom` default from the repository. |
+| Round 2: formFrom cost | 255fe78 | The files are read again only when the branch head moved: 14 SCM calls on the first read, 2 after the cache expires. |
+| Round 2: logins | 1c1848f, 20cc535, 3b07a59, 586d62c | A browser suite against a Jenkins with users and permissions, in CI on both lines. |
+| Round 2: tools | 2904858, d65ea03, 592ad20 | The checker, preview and types as an archive on each release. |
+| Checker | 450078e, f43cc2f, b17ebef, 334b041, 0024f3d, 533091f | A default that fails its schema, a Jenkinsfile that does not compile, conditional keywords, a missing `setValue`, usage texts, located schema errors. |
+| Preview | 3e5d4c1, 496e37e, 33c4698, 15a6429, d95e055, e55969b, 1e08f32, 8bca2d1, d73e141 | Slow and failing fixtures, fixture shape, typo hints, the description, lossy values, the Jenkinsfile line of a mount error, three browser engines in CI. |
+| Examples | 08806f1, 72958f0, 03404e8, 4aed81e | "Could not load" apart from "none", phone width, selection without colour, the tag a form submits. |
+
+Left for later, by decision or for lack of time:
+
+- Round 3 (each role reviews what was built) did not run. The questions
+  prepared for it are open: the paused Build click, value restore keeping
+  JSON in `sessionStorage` after an accepted submit, the tools archive's
+  own lockfile parser and tar writer, Rebuild's form reading `formFrom`.
+- C19, the README cut to about 250 lines, and a page for the person who
+  starts builds.
+- C1c (errors that speak to the build user first), C2, C5b, C6, C8, C9,
+  C12 (a Map step), C13, C14 (a Test button), C17: voted later or left to
+  the owner.
+- Rebuild is tested through a stand-in action; the plugin itself needs
+  Jenkins 2.541.3.
+- No CI leg runs a Jenkins line that enforces its CSP by default.
