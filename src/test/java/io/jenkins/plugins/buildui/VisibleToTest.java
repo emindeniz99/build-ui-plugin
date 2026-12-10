@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.cloudbees.hudson.plugins.folder.Folder;
 import com.sun.net.httpserver.HttpServer;
 import hudson.model.FreeStyleProject;
 import hudson.model.Item;
@@ -165,6 +166,22 @@ class VisibleToTest {
         assertEquals("{\"error\":\"data source 'pods' is visible to 'team-b', and no folder or job has that name\"}", body(admin),
                 "an administrator must see why, or a typo in the settings looks like a missing source");
         assertFalse(body(query("admin", "dataSources", "{}")).contains("pods"));
+    }
+
+    @Test
+    void aFolderOfTheFoldersPluginHidesItsJobsTheSameWay() throws Exception {
+        // The harness's MockFolder hands out a child without asking who looks. This is the folder controllers run.
+        Folder real = j.jenkins.createProject(Folder.class, "team-b");
+        real.createProject(FreeStyleProject.class, "deploy");
+        pods.setVisibleTo("team-b/deploy");
+
+        assertEquals(200, status(query("alice", "pods", "{\"namespace\":\"web\"}")));
+        Page hidden = query("bob", "pods", "{\"namespace\":\"web\"}");
+        assertEquals(404, status(hidden), body(hidden));
+        assertEquals(body(query("bob", "nothing", "{\"namespace\":\"web\"}")).replace("nothing", "pods"), body(hidden),
+                "a hidden source must answer like a missing one");
+        assertEquals(403, status(query("carol", "pods", "{\"namespace\":\"web\"}")));
+        assertEquals(1, calls.get(), "only alice's query may reach the other server");
     }
 
     @Test

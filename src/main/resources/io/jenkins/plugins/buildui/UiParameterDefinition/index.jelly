@@ -43,7 +43,8 @@
           <p class="build-ui-pending">${%The code of this form waits for approval by an administrator under In-process Script Approval. Until then, enter the value as JSON.}</p>
         </j:otherwise>
       </j:choose>
-      <textarea name="value" class="jenkins-input build-ui-value" rows="6" spellcheck="false">${it.initialJson}</textarea>
+      <!-- The entry's title is not a label element, so the field carries its own name for screen readers. -->
+      <textarea name="value" class="jenkins-input build-ui-value" rows="6" spellcheck="false" aria-label="${it.name} ${%as JSON}">${it.initialJson}</textarea>
       <j:if test="${approved}">
         <script type="module" src="${resURL}/plugin/build-ui/host.js"/>
       </j:if>

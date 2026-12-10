@@ -435,8 +435,10 @@ While calls are paused [`SharedCalls`,
   from the repository, within the limits under "Forms from the repository"
   [`FormFrom`].
 
-The test sets the field as the console line does. Nobody has run the
-console line on a Jenkins with this code.
+The test sets the field as the console line does. The console line was run
+once by hand, on 2026-12-10 on Jenkins 2.541.1: a `gitRefs` query answered
+from the cache for 30 s, then 503 with the sentence above, `jenkinsRuns` kept
+answering, and setting the number back to 50 brought `gitRefs` back.
 
 **A form's code does something it should not.** Turn on *Require approval
 of form code*. From the next page view, a form whose code no administrator

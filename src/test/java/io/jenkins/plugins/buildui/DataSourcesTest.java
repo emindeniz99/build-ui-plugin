@@ -296,7 +296,50 @@ class DataSourcesTest {
         HttpDataSource.DescriptorImpl descriptor = j.jenkins.getDescriptorByType(HttpDataSource.DescriptorImpl.class);
         assertEquals(FormValidation.Kind.ERROR, descriptor.doCheckId("jenkinsRuns").kind);
         assertEquals(FormValidation.Kind.OK, descriptor.doCheckId("pods").kind);
-        assertEquals(FormValidation.Kind.ERROR, descriptor.doCheckUrl("https://{host}/x").kind);
+        assertEquals(FormValidation.Kind.ERROR, descriptor.doCheckUrl("https://{host}/x", null).kind);
+    }
+
+    /**
+     * The warning is about the credential. An admin who picked none was told that a credential they do not have
+     * travels in clear text, which reads as a fault in the source they are setting up.
+     */
+    @Test
+    void plainHttpWarnsAboutClearTextOnlyWhenTheSourceSendsACredential() {
+        HttpDataSource.DescriptorImpl descriptor = j.jenkins.getDescriptorByType(HttpDataSource.DescriptorImpl.class);
+        FormValidation withCredential = descriptor.doCheckUrl("http://api.example.com/pods", "k8s-token");
+        assertEquals(FormValidation.Kind.WARNING, withCredential.kind);
+        assertEquals("The credential travels in clear text over http", withCredential.getMessage());
+        assertEquals(FormValidation.Kind.OK, descriptor.doCheckUrl("http://api.example.com/pods", "").kind);
+        assertEquals(FormValidation.Kind.OK, descriptor.doCheckUrl("https://api.example.com/pods", "k8s-token").kind);
+    }
+
+    /**
+     * The check is the admin's only feedback before a form fails, and "invalid pattern" alone does not say what to
+     * fix. The regular expression's own error does.
+     */
+    @Test
+    void theSettingsSayWhyAPatternDoesNotCompile() {
+        HttpDataSource.DescriptorImpl d = j.jenkins.getDescriptorByType(HttpDataSource.DescriptorImpl.class);
+        assertEquals("This source has an invalid pattern for 'service': Unclosed character class",
+                text(d.doCheckPatterns("service = [a-z", "https://api.example.com/{service}", null)));
+    }
+
+    /**
+     * "Has a fields line 1 that is not 'name = value'" named the line but not what a line looks like, and a pointer
+     * is not any value. The message gives the form the field's help and the README use.
+     */
+    @Test
+    void theSettingsSayWhichLineIsWrongAndWhatALineLooksLike() {
+        HttpDataSource.DescriptorImpl d = j.jenkins.getDescriptorByType(HttpDataSource.DescriptorImpl.class);
+        assertEquals("Line 1 of the fields of this source is not 'name = /json/pointer'",
+                text(d.doCheckFields("name /metadata/name")));
+        assertEquals("Line 2 of the patterns of this source is not 'name = regular expression'",
+                text(d.doCheckPatterns("service = [a-z]+\n[0-9]+", "https://api.example.com/{service}", null)));
+    }
+
+    /** FormValidation keeps its message escaped for HTML. */
+    private static String text(FormValidation validation) {
+        return validation.getMessage().replace("&#039;", "'");
     }
 
     @Test
