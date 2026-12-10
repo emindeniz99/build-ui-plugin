@@ -192,7 +192,9 @@ shows a whole folder.
   and the JSON limits below for the JSON files, and 20 seconds per read.
 - A read stays cached for 10 seconds per job and folder. The page, the
   submit check and the queue check use the same read, so they see the same
-  `schema.json` within that window.
+  `schema.json` within that window. After it, a multibranch branch job asks
+  the repository only where the branch head is, and reads the files again
+  when it moved. A *Pipeline script from SCM* job reads the files again.
 - When the build that first defines the parameter reads `params`, Pipeline
   asks the new parameter for its default, so that build reads `default.json`.
   A missing folder or a broken file then fails that build with the reason.

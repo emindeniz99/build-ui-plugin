@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,12 +12,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 import hudson.ExtensionList;
 import hudson.model.FreeStyleProject;
 import hudson.model.Item;
+import hudson.model.Job;
 import hudson.model.ParametersAction;
 import hudson.model.ParametersDefinitionProperty;
 import hudson.model.Queue;
 import hudson.model.Result;
 import hudson.model.RootAction;
 import hudson.model.StringParameterValue;
+import hudson.model.TaskListener;
 import hudson.model.queue.QueueTaskFuture;
 import hudson.plugins.git.BranchSpec;
 import hudson.plugins.git.GitSCM;
@@ -205,7 +208,7 @@ class FormFromTest {
         // Within the cache window the page keeps the version it read.
         assertTrue(formPage("job/p/").contains(key(module("v1"), "mjs")), "the cache must spare the SCM a read per page view");
 
-        FormFrom.clearCache(); // what the window's end does
+        FormFrom.expireCache(); // what the window's end does
         page = formPage("job/p/");
         assertTrue(page.contains("data-module=\"" + key(module("v2"), "mjs") + "\""), "the pushed module must show up without a build");
         assertTrue(page.contains("data-html=\"" + key("<p>v2</p>", "html.txt") + "\""));
@@ -241,7 +244,7 @@ class FormFromTest {
 
         write("forms/cfg/form.mjs", module("main-v2"));
         commit("form v2");
-        FormFrom.clearCache();
+        FormFrom.expireCache();
         assertTrue(formPage("job/mb/job/main/").contains("data-module=\"" + key(module("main-v2"), "mjs") + "\""));
         assertEquals(1, main.getLastBuild().getNumber(), "no build may have run");
     }
@@ -303,7 +306,8 @@ class FormFromTest {
      * requested revision out into a temporary folder, the way a lightweight
      * read of a real SCM reads exactly the revision it is given.
      */
-    @TestExtension("aChangeRequestFromAnUntrustedAuthorGetsTheFormOfTheTrustedRevisionLikeItsJenkinsfile")
+    @TestExtension({"aChangeRequestFromAnUntrustedAuthorGetsTheFormOfTheTrustedRevisionLikeItsJenkinsfile",
+            "anExpiredEntryCostsOneLookupOfTheHeadAndReadsTheFilesAgainOnlyWhenItMoved"})
     public static final class MockFileSystems extends SCMFileSystem.Builder {
         @Override
         public boolean supports(SCM source) {
@@ -332,6 +336,7 @@ class FormFromTest {
 
         @Override
         public SCMFileSystem build(SCMSource source, SCMHead head, SCMRevision rev) throws IOException {
+            OPENS.incrementAndGet();
             MockSCMSource mock = (MockSCMSource) source;
             String identifier;
             if (rev instanceof MockSCMRevision r) {
@@ -395,13 +400,171 @@ class FormFromTest {
 
         @Override
         protected Type type() {
+            FILE_CALLS.incrementAndGet();
             return Files.isDirectory(path) ? Type.DIRECTORY : Files.isRegularFile(path) ? Type.REGULAR_FILE : Type.NONEXISTENT;
         }
 
         @Override
         public InputStream content() throws IOException {
+            FILE_CALLS.incrementAndGet();
             return Files.newInputStream(path);
         }
+    }
+
+    // ---- what an expired entry costs ----------------------------------------
+
+    /** What the reader asked the SCM API for. A real source answers each of these over the network. */
+    static final AtomicInteger FETCHES = new AtomicInteger();
+    static final AtomicInteger TRUST_LOOKUPS = new AtomicInteger();
+    static final AtomicInteger OPENS = new AtomicInteger();
+    static final AtomicInteger FILE_CALLS = new AtomicInteger();
+
+    /** The calls since the last look, and none left for the next. */
+    private static String calls() {
+        return "head lookups " + FETCHES.getAndSet(0) + ", trust lookups " + TRUST_LOOKUPS.getAndSet(0)
+                + ", opens " + OPENS.getAndSet(0) + ", file calls " + FILE_CALLS.getAndSet(0);
+    }
+
+    /** The mock source, counting the two calls that find the revision a branch job reads. */
+    public static final class CountingSource extends MockSCMSource {
+        CountingSource(MockSCMController c, String repository) {
+            super(c, repository, new MockSCMDiscoverBranches());
+        }
+
+        @Override
+        protected SCMRevision retrieve(SCMHead head, TaskListener listener) throws IOException, InterruptedException {
+            FETCHES.incrementAndGet();
+            return super.retrieve(head, listener);
+        }
+
+        @Override
+        public SCMRevision getTrustedRevision(SCMRevision revision, TaskListener listener) throws IOException, InterruptedException {
+            TRUST_LOOKUPS.incrementAndGet();
+            return super.getTrustedRevision(revision, listener);
+        }
+
+        @Override
+        public SCMSourceDescriptor getDescriptor() {
+            return Jenkins.get().getDescriptorByType(MockSCMSource.DescriptorImpl.class);
+        }
+    }
+
+    @Test
+    void anExpiredEntryCostsOneLookupOfTheHeadAndReadsTheFilesAgainOnlyWhenItMoved() throws Exception {
+        // Build with Parameters is a page people reload, and a source such as GitHub answers every file
+        // over the network from a budget the whole controller shares. While the cached folder did not
+        // know its revision, each expiry read all five files again although nothing was pushed.
+        // docs/design.md section 14 records the numbers asserted here.
+        try (MockSCMController c = MockSCMController.create()) {
+            c.createRepository("repo");
+            c.addFile("repo", "master", "jenkinsfile", "Jenkinsfile", JENKINSFILE.getBytes(StandardCharsets.UTF_8));
+            c.addFile("repo", "master", "module", "forms/cfg/form.mjs", module("v1").getBytes(StandardCharsets.UTF_8));
+            c.addFile("repo", "master", "html", "forms/cfg/form.html", "<p>v1</p>".getBytes(StandardCharsets.UTF_8));
+            c.addFile("repo", "master", "css", "forms/cfg/form.css", "p { margin: 0 }".getBytes(StandardCharsets.UTF_8));
+            c.addFile("repo", "master", "schema", "forms/cfg/schema.json", "{\"type\":\"object\"}".getBytes(StandardCharsets.UTF_8));
+            c.addFile("repo", "master", "default", "forms/cfg/default.json", "{}".getBytes(StandardCharsets.UTF_8));
+            WorkflowMultiBranchProject mp = j.createProject(WorkflowMultiBranchProject.class, "mb");
+            mp.getSourcesList().add(new BranchSource(new CountingSource(c, "repo")));
+            mp.scheduleBuild2(0).getFuture().get(60, TimeUnit.SECONDS);
+            j.waitUntilNoActivity();
+            WorkflowJob master = mp.getItem("master");
+            assertNotNull(master, "branch indexing must create the master job");
+            FormFrom.clearCache();
+            calls();
+
+            FormCode v1 = FormFrom.read(master, "forms/cfg");
+            assertEquals(module("v1"), v1.module());
+            assertEquals("head lookups 1, trust lookups 1, opens 1, file calls 11", calls(),
+                    "a first read finds the revision once, then asks for the folder and for each of the five files and its content");
+            assertSame(v1, FormFrom.read(master, "forms/cfg"));
+            assertEquals("head lookups 0, trust lookups 0, opens 0, file calls 0", calls(), "within the window nothing is asked");
+
+            FormFrom.expireCache();
+            assertSame(v1, FormFrom.read(master, "forms/cfg"), "the head did not move, so the folder read at it still stands");
+            assertEquals("head lookups 1, trust lookups 1, opens 0, file calls 0", calls(),
+                    "an expired entry must cost the lookup of the head and no file");
+
+            c.addFile("repo", "master", "v2", "forms/cfg/form.mjs", module("v2").getBytes(StandardCharsets.UTF_8));
+            assertSame(v1, FormFrom.read(master, "forms/cfg"), "a push shows up after the window, not within it");
+            FormFrom.expireCache();
+            assertEquals(module("v2"), FormFrom.read(master, "forms/cfg").module(), "a push must show up once the entry expired");
+            assertEquals("head lookups 1, trust lookups 1, opens 1, file calls 11", calls(), "a moved head is read in full, with one lookup");
+        }
+    }
+
+    /** A reader that knows its revision, as {@link ScmFormReader} does for a branch job. */
+    private static final class RevisionReader implements FormFrom.Reader, FormFrom.Revisions {
+        String head = "r1";
+        String schema = "{\"type\":\"object\"}";
+        boolean down;
+        final List<String> asked = new ArrayList<>();
+
+        @Override
+        public Object revision(Job<?, ?> job) {
+            asked.add("revision");
+            return head;
+        }
+
+        @Override
+        public FormFrom.Files read(Job<?, ?> job, String path) {
+            throw new AssertionError("a reader that named a revision must be asked for the files at it");
+        }
+
+        @Override
+        public FormFrom.Files read(Job<?, ?> job, String path, Object revision) throws IOException {
+            asked.add("read " + revision);
+            if (down) {
+                throw new IOException("connection refused");
+            }
+            return new FormFrom.Files(revision.toString(), module(revision.toString()), null, null, schema, null);
+        }
+
+        List<String> asked() {
+            List<String> was = List.copyOf(asked);
+            asked.clear();
+            return was;
+        }
+    }
+
+    @Test
+    void anEntryOutlivesItsWindowOnlyWithWhatTheFilesOfItsRevisionGave() throws Exception {
+        // An entry that holds while the head stays put must hold only what cannot change while it does.
+        // A failed read can pass a second later; kept for the revision it would show its error until
+        // the next push. A broken file cannot mend without a push, so reading it again is a wasted call.
+        RevisionReader reader = new RevisionReader();
+        ExtensionList<FormFrom.Reader> readers = ExtensionList.lookup(FormFrom.Reader.class);
+        readers.removeAll(new ArrayList<>(readers));
+        readers.add(reader);
+        FreeStyleProject p = jobWithFormFrom("p");
+
+        reader.down = true;
+        assertThrows(IllegalArgumentException.class, () -> FormFrom.read(p, "forms/cfg"));
+        assertEquals(List.of("revision", "read r1"), reader.asked());
+        reader.down = false;
+        FormFrom.expireCache();
+        assertEquals(module("r1"), FormFrom.read(p, "forms/cfg").module(), "a failed read must not stand for the revision");
+        assertEquals(List.of("revision", "read r1"), reader.asked());
+
+        reader.head = "r2";
+        reader.schema = "{ not JSON";
+        FormFrom.expireCache();
+        String broken = assertThrows(IllegalArgumentException.class, () -> FormFrom.read(p, "forms/cfg")).getMessage();
+        assertTrue(broken.contains("schema.json"), broken);
+        assertEquals(List.of("revision", "read r2"), reader.asked());
+        FormFrom.expireCache();
+        assertEquals(broken, assertThrows(IllegalArgumentException.class, () -> FormFrom.read(p, "forms/cfg")).getMessage());
+        assertEquals(List.of("revision"), reader.asked(), "a broken file at an unchanged revision was read again");
+
+        reader.head = "r3";
+        reader.schema = "{\"type\":\"object\"}";
+        FormFrom.expireCache();
+        assertEquals(module("r3"), FormFrom.read(p, "forms/cfg").module(), "the push that mends the file must show up");
+        assertEquals(List.of("revision", "read r3"), reader.asked());
+
+        // A changed configuration may point the job at another repository whose head has the same name.
+        p.updateByXml((Source) new StreamSource(new StringReader(p.getConfigFile().asString())));
+        assertEquals(module("r3"), FormFrom.read(p, "forms/cfg").module());
+        assertEquals(List.of("revision", "read r3"), reader.asked(), "an entry outlived the configuration it was read with");
     }
 
     // ---- (c) schema.json and default.json -----------------------------------
@@ -424,7 +587,7 @@ class FormFromTest {
 
         write("forms/cfg/schema.json", "{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\",\"maximum\":10}}}");
         commit("allow up to 10");
-        FormFrom.clearCache();
+        FormFrom.expireCache();
         assertEquals(2, job.getLastBuild().getNumber());
         assertEquals(201, buildWithParameters("job/p/", "{\"n\":5}").getWebResponse().getStatusCode());
         j.waitUntilNoActivity();
@@ -562,7 +725,7 @@ class FormFromTest {
 
         write("forms/cfg/form.html", "<p>x</p><script type=\"module\">" + module("v2") + "</script>");
         commit("v2");
-        FormFrom.clearCache();
+        FormFrom.expireCache();
         assertTrue(formPage(dev, "job/p/").contains(FormApprovalTest.NOTICE), "an approval must not carry over to pushed code");
         assertEquals(1, pending().size(), "one pending entry per form");
         assertTrue(pending().get(0).script.contains(module("v2")));
@@ -826,7 +989,7 @@ class FormFromTest {
         write("forms/cfg/form.html", "<script type=\"module\">" + module("a") + "</script>");
         write("forms/cfg/form.mjs", module("b"));
         commit("two modules");
-        FormFrom.clearCache();
+        FormFrom.expireCache();
         String page = formPage("job/p/");
         assertTrue(page.contains("and the form has form.mjs too"), page);
         assertFalse(page.contains("build-ui-root"));

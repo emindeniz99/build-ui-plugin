@@ -709,7 +709,7 @@ in `script-src` instead of `'self'`, and the same markup as `srcdoc`.
 
 ## 14. Forms from the repository and single-file forms (Tested)
 
-`FormFromTest` (JenkinsRule, 18 tests), `SingleFileHtmlTest` (15 plain unit
+`FormFromTest` (JenkinsRule, 20 tests), `SingleFileHtmlTest` (15 plain unit
 tests), eleven checker tests and `js/e2e/form-from.spec.mjs` cover this
 section, with local Git repositories. The measurements below were taken on
 Jenkins 2.541.1; CI runs the tests on 2.541.1 and 2.580.3, and the browser
@@ -749,9 +749,12 @@ branch head when *Build with Parameters* opens.
    step, gets an error naming what is supported. The job's own credentials
    stay on the controller; the browser sends nothing that picks the
    repository, branch or path.
-3. `FormFrom` caches one result per job and folder for 10 seconds, at most
-   256 entries, failures included, so a broken folder does not cost a fetch
-   per page view. Concurrent requests share one read in progress. A read
+3. `FormFrom` caches one result per job and folder, at most 256 entries,
+   failures included, so a broken folder does not cost a fetch per page
+   view. For 10 seconds an entry answers without a call to the reader.
+   After that the reader says which revision the job reads now, and the
+   files are read again only when that changed (item 4). Concurrent
+   requests share one read in progress. A read
    runs on a pool thread under `ACL.SYSTEM2` and a caller waits at most 20
    seconds; a read that takes longer keeps going and fills the cache for
    the next request. The browser sees the reader's own reasons and what is
@@ -767,11 +770,31 @@ branch head when *Build with Parameters* opens.
    read at the trusted revision for an untrusted change request never
    serves another job, and a trusted head's entry never serves an
    untrusted one.
-4. The brief asked for a cache per job and resolved head revision. The key
-   is the job and folder instead, and the entry records the revision for the
-   log: `SCMFileSystem` reports a revision only after `of()` has resolved the
-   head (Fact: the API's signatures in scm-api 728), so knowing the revision
-   costs the same open as reading the files.
+4. An entry carries the revision its files were read at (since 2026-12-10).
+   When it has expired, `FormFrom` first asks the reader for the revision
+   the job reads now (`FormFrom.Revisions`, an internal interface that
+   `ScmFormReader` implements). When the answer equals the entry's, the
+   entry is good for another 10 seconds and no file is read. Otherwise the
+   reader reads the folder at exactly that revision, so the files always
+   belong to the revision kept with them. `ScmFormReader` answers with the
+   revision of item 2 for a branch job: `source.fetch(head)`, then
+   `getTrustedRevision`, and null when the source says that revision is not
+   deterministic. A push and a change to whom the source trusts both change
+   the answer, so both are read. Only what the files gave is kept for a
+   revision: their content, or what is wrong with it. A read that failed
+   and a reason from the reader are asked again at the next expiry, since
+   they can pass while the head stays where it is (Tested, `FormFromTest`).
+   The `ItemListener` of item 3 also drops the entries of a job, and of
+   every job inside a folder, when its configuration is saved: another
+   repository may give other files the same revision. Until 2026-12-10 the
+   key was the job and folder alone and every expiry read all the files,
+   for the reason recorded on 2026-10-27: `SCMFileSystem` reports a
+   revision only after `of()` has resolved the head. That still holds for a
+   *Pipeline script from SCM* job, which reads through
+   `SCMFileSystem.of(job, scm)`: Git's file system reports the revision it
+   was opened with, and there it is opened with none (Fact:
+   `GitSCMFileSystem.getRevision()` in the bytecode of Git plugin 5.10.1).
+   So such a job reads its files at every expiry, as before.
 5. A page reads the form once per request (a request attribute), so the
    module, HTML, CSS and schema on one page come from one read. The text
    then goes into `ContentStore` like inline fields: content-hash URLs,
@@ -864,6 +887,17 @@ JenkinsRule on Jenkins 2.541.1, Git plugin 5.10.1, scm-api 728, git 2.43.0,
   are the parameter definitions, `hudson.cli.BuildCommand` and
   `jenkins.model.ParameterizedJobMixIn`, which calls it before it queues
   (Fact: bytecode search). No queue class calls it.
+- What an expired entry costs, counted in SCM API calls (`FormFromTest`,
+  2026-12-10, scm-api's `MockSCMSource` with a file system that counts, a
+  branch job whose folder holds all five files). The first read made 14
+  calls: one `fetch` of the head, one `getTrustedRevision`, one
+  `SCMFileSystem.of`, and 11 on files (the folder's type, then the type and
+  the content of each file). A read within the 10 seconds made none. A read
+  after the 10 seconds with the head where it was made 2, the `fetch` and
+  `getTrustedRevision`; until 2026-12-10 it made 14. A read after a push
+  made 14. How many network requests one of these calls costs is the
+  source's business and was not measured against GitHub, GitLab or
+  Bitbucket.
 
 ### Limits
 
@@ -871,6 +905,10 @@ JenkinsRule on Jenkins 2.541.1, Git plugin 5.10.1, scm-api 728, git 2.43.0,
   Inline Pipeline scripts, freestyle jobs and the `input` step show the
   error and the JSON field, and refuse values.
 - A push shows up when the 10-second entry expires, not at once.
+- Only a branch job is spared the files while its head stays where it is.
+  A *Pipeline script from SCM* job reads them again at every expiry
+  (Mechanism 4), and so does a branch job whose source reports revisions
+  that are not deterministic; that one looks the head up twice per read.
 - A read happens on the request thread for page views and form submits,
   and on the caller's thread for defaults without a request, each bounded
   by 20 seconds. A `build` step that needs a default blocks its Pipeline's
@@ -1509,6 +1547,11 @@ Read in `FormFrom` and `ScmFormReader`:
   read that takes longer goes on and fills the cache.
 - One read per job and folder is cached for 10 seconds, failures included,
   at most 256 entries. The page, the submit check and `RefGuard` share it.
+- After the 10 seconds a reader from another plugin is read again. Only
+  `ScmFormReader` is first asked for the revision (section 14, Mechanism
+  4), through an interface that is not API. A job that another reader
+  hands to `ScmFormReader` is read again too, because `FormFrom` asks the
+  first reader only. Not decided: whether `Reader` gets the revision call.
 - A read returns `Files`: the revision it read, for the log, and the text of
   `form.mjs`, `form.html`, `form.css`, `schema.json` and `default.json`,
   null for a file that does not exist. build-ui parses the JSON files with
