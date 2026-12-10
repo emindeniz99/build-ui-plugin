@@ -101,7 +101,8 @@ history.
   build page. The JSON field a form falls back to has a name for screen
   readers. Forms work with the keyboard, typing "/" included, and a field
   that takes focus scrolls clear of Jenkins's sticky Build bar; colors follow
-  the Jenkins theme and meet 4.5:1 contrast.
+  the Jenkins theme and meet 4.5:1 contrast, and focus keeps an outline in
+  forced-colours mode (Windows High Contrast).
 - A Jenkinsfile checker: `pnpm --dir js check <file>`.
 - A local preview: `pnpm --dir js preview <Jenkinsfile or
   formFrom folder>` renders the forms with the plugin's own `host.js` and

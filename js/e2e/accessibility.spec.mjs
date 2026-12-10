@@ -173,6 +173,32 @@ test('a field that takes focus in a long form is never under Jenkins\'s sticky B
   expect(covered).toEqual([]);
 });
 
+test('keyboard focus stays visible in forced-colours mode', async ({ page, request }) => {
+  // Windows High Contrast drops box-shadow, which is how jenkins-look.css draws focus. With no
+  // outline either, a keyboard user in that mode cannot tell which field or button has focus.
+  await pipelineJob(request, 'forced-colors', `
+    pipeline { agent none
+      parameters { uiParameter(name: 'CFG', runtime: 'none', module: \'\'\'export default function mount({ root }) {
+        root.innerHTML = '<label>Name <input name="name"></label> <button type="button">Go</button>'
+      }\'\'\') }
+      stages { stage('s') { steps { echo 'ok' } } } }`);
+  await build(request, 'forced-colors');
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.goto('job/forced-colors/build?delay=0sec');
+  const field = page.locator('.build-ui-root input[name="name"]');
+  await expect(field).toBeVisible();
+  test.skip(!(await page.evaluate(() => matchMedia('(forced-colors: active)').matches)), 'this browser does not emulate forced colours');
+  await field.focus();
+  await expect(field).toHaveCSS('outline-style', 'solid');
+  await expect(field).toHaveCSS('outline-width', '2px');
+  // Tab, so the button has focus from the keyboard: a click shows no ring, as in Jenkins.
+  await page.keyboard.press('Tab');
+  const button = page.locator('.build-ui-root button');
+  await expect(button).toBeFocused();
+  await expect(button).toHaveCSS('outline-style', 'solid');
+  await expect(button).toHaveCSS('outline-width', '2px');
+});
+
 test('forms follow the Jenkins theme colors, so a dark theme stays readable', async ({ page, request }) => {
   await pipelineJob(request, 'theme', `
     pipeline { agent none
