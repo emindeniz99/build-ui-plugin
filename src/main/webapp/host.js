@@ -161,6 +161,20 @@ async function mountOne(el) {
   shadow.append(loading);
   el.setAttribute('aria-busy', 'true');
   showTextarea(textarea, false);
+  // What the user entered survives a submit the controller refuses: kept here at every submit, put back when the
+  // controller says it refused this job's form (data-refused), removed whenever the form loads.
+  const key = `build-ui:${el.dataset.job}:${el.dataset.name}`;
+  if (el.dataset.job && textarea.form) {
+    try {
+      const kept = sessionStorage.getItem(key);
+      sessionStorage.removeItem(key);
+      if (kept && el.dataset.refused === 'true') textarea.value = JSON.stringify(JSON.parse(kept), null, 2);
+    } catch { /* no storage, or not JSON: the form starts from its default */ }
+    textarea.form.addEventListener('submit', () => {
+      // 256 KiB of characters, the most the controller takes.
+      try { if (textarea.value.length <= 262144) sessionStorage.setItem(key, textarea.value); } catch { /* no storage */ }
+    }, { signal });
+  }
   // Outside the shadow root a key event's target is this host, not the field, so
   // page shortcuts that skip typing in fields (Jenkins's "/" focuses search) would
   // fire while someone types "feature/x". Character keys typed in a field ("/",

@@ -119,7 +119,7 @@ class UiParameterTest {
     @Test
     void aBrowserGetsARefusalAsAJenkinsPageThatShowsTheReasonAsText() throws Exception {
         strictJob();
-        WebResponse answer = submitAsBrowser("job/strict/build?delay=0sec", "{\"<img src=x onerror=alert(1)>\\nx\":1}");
+        WebResponse answer = submitAsBrowser(browser(), "job/strict/build?delay=0sec", "{\"<img src=x onerror=alert(1)>\\nx\":1}");
         String html = answer.getContentAsString();
         assertEquals(400, answer.getStatusCode(), html);
         assertEquals("text/html", answer.getContentType());
@@ -141,7 +141,7 @@ class UiParameterTest {
         for (int i = 0; i < 600; i++) {
             value.append(i == 0 ? "" : ",").append("\"p").append(i).append("\":1");
         }
-        WebResponse answer = submitAsBrowser("job/strict/build?delay=0sec", value + "}");
+        WebResponse answer = submitAsBrowser(browser(), "job/strict/build?delay=0sec", value + "}");
         assertEquals(400, answer.getStatusCode());
         String html = answer.getContentAsString();
         assertTrue(html.contains("/p0: no value is allowed here; /p1: no value is allowed here"), html);
@@ -275,13 +275,34 @@ class UiParameterTest {
         WorkflowRun run = ask.scheduleBuild2(0).waitForStart();
         j.waitForMessage("Input requested", run);
 
-        WebResponse answer = submitAsBrowser("job/ask/1/input/Go/submit", "{\"a\":1}");
+        WebResponse answer = submitAsBrowser(browser(), "job/ask/1/input/Go/submit", "{\"a\":1}");
         String html = answer.getContentAsString();
         assertEquals(400, answer.getStatusCode(), html);
         assertTrue(html.contains("<p>Invalid value for parameter 'CONFIG': /a: no value is allowed here"), html);
         assertTrue(html.contains("href=\"" + j.contextPath + "/job/ask/1/\""), html);
         run.doStop();
         j.waitForCompletion(run);
+    }
+
+    /**
+     * The page keeps what the user entered in the browser and puts it back after a refusal. Only the controller
+     * knows whether a submit was refused, so it tells the form's page, and it must stop telling once a submit is
+     * accepted: otherwise a fresh form would open with the values of the build before.
+     */
+    @Test
+    void theFormPageIsToldOfARefusedSubmitUntilASubmitIsAccepted() throws Exception {
+        strictJob();
+        JenkinsRule.WebClient wc = browser();
+        assertTrue(wc.goTo("job/strict/build?delay=0sec").getWebResponse().getContentAsString().contains("data-refused=\"false\""));
+
+        assertEquals(400, submitAsBrowser(wc, "job/strict/build?delay=0sec", "{\"a\":1}").getStatusCode());
+        assertTrue(wc.goTo("job/strict/build?delay=0sec").getWebResponse().getContentAsString().contains("data-refused=\"true\""));
+        // Another browser, another session: nothing of its own was refused.
+        assertTrue(browser().goTo("job/strict/build?delay=0sec").getWebResponse().getContentAsString().contains("data-refused=\"false\""));
+
+        assertTrue(submitAsBrowser(wc, "job/strict/build?delay=0sec", "{}").getStatusCode() < 400);
+        assertTrue(wc.goTo("job/strict/build?delay=0sec").getWebResponse().getContentAsString().contains("data-refused=\"false\""));
+        j.waitUntilNoActivity();
     }
 
     /** A job whose parameter CONFIG allows no property, so a refusal names what was sent. */
@@ -294,9 +315,13 @@ class UiParameterTest {
         strict.addProperty(new ParametersDefinitionProperty(d));
     }
 
+    /** A browser whose answers the tests read as text: no scripts, and a 400 is an answer. */
+    private JenkinsRule.WebClient browser() {
+        return j.createWebClient().withThrowExceptionOnFailingStatusCode(false).withJavaScriptEnabled(false);
+    }
+
     /** Posts a form's fields the way a browser does (the build form, or with "proceed" an input step's): it asks for a page. */
-    private WebResponse submitAsBrowser(String path, String value) throws Exception {
-        JenkinsRule.WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false).withJavaScriptEnabled(false);
+    private WebResponse submitAsBrowser(JenkinsRule.WebClient wc, String path, String value) throws Exception {
         WebRequest req = new WebRequest(URI.create(j.getURL() + path).toURL(), HttpMethod.POST);
         req.setAdditionalHeader("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
         req.setRequestParameters(new java.util.ArrayList<>(List.of(new NameValuePair("proceed", "Proceed"), new NameValuePair("json",

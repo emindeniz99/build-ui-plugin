@@ -19,6 +19,7 @@ import io.jenkins.plugins.buildui.json.Json;
 import io.jenkins.plugins.buildui.json.Schema;
 import hudson.security.ACL;
 import hudson.security.ACLContext;
+import jakarta.servlet.http.HttpSession;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -463,7 +464,24 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         if (value == null) {
             throw new InvalidValueException("No value for parameter '" + getName() + "'");
         }
-        return createValue(value.toString());
+        ParameterValue created = createValue(value.toString());
+        // Accepted, so the page has nothing to put back (isRefused). A later parameter of the form may still be refused.
+        HttpSession session = req.getSession(false);
+        if (session != null) {
+            session.removeAttribute(InvalidValueException.REFUSED);
+        }
+        return created;
+    }
+
+    /**
+     * True from when this session's browser had a value of this job's form refused until a form it submits is
+     * accepted. host.js then puts back what the user had entered, which it keeps in sessionStorage at every submit.
+     */
+    public boolean isRefused() {
+        StaplerRequest2 req = Stapler.getCurrentRequest2();
+        Job<?, ?> job = requestJob();
+        HttpSession session = req == null ? null : req.getSession(false);
+        return job != null && session != null && job.getFullName().equals(session.getAttribute(InvalidValueException.REFUSED));
     }
 
     /**

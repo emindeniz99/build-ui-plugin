@@ -37,7 +37,8 @@
                data-css="${it.cssKey}"
                data-html="${it.htmlKey}"
                data-schema="${it.formSchema}"
-               data-sandbox="${it.sandboxed}"/>
+               data-sandbox="${it.sandboxed}"
+               data-refused="${it.refused}"/>
         </j:when>
         <j:otherwise>
           <p class="build-ui-pending">${%The code of this form waits for approval by an administrator under In-process Script Approval. Until then, enter the value as JSON.}</p>

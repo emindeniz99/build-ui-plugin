@@ -22,6 +22,12 @@ import org.kohsuke.stapler.StaplerResponse2;
 @Restricted(NoExternalUse.class)
 public class InvalidValueException extends IllegalArgumentException implements HttpResponse {
 
+    /**
+     * Session attribute: the full name of the job whose form this session's browser last had refused. While it is
+     * set, the form's page puts back what the user had entered ({@link UiParameterDefinition#isRefused()}).
+     */
+    static final String REFUSED = "build-ui.refused";
+
     /** Core's error view repeats the message in an X-Error header, and Jetty allows 8 KB for all response headers. */
     private static final int MAX_ON_PAGE = 2000;
 
@@ -50,6 +56,9 @@ public class InvalidValueException extends IllegalArgumentException implements H
         req.setAttribute("message", message.length() > MAX_ON_PAGE ? message.substring(0, MAX_ON_PAGE) + "…" : message);
         Run<?, ?> run = req.findAncestorObject(Run.class);
         Job<?, ?> job = req.findAncestorObject(Job.class);
+        if (job != null) {
+            req.getSession().setAttribute(REFUSED, job.getFullName());
+        }
         rsp.forward(Jenkins.get(), (run != null ? run.getUrl() : job != null ? job.getUrl() : "") + "error", req);
     }
 }

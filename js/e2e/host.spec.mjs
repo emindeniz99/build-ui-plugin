@@ -1,7 +1,7 @@
 // What the host page does around a form: how host.js gets loaded, what the page shows
 // while a form loads, and what happens to the value when the controller refuses it.
 import { test, expect } from '@playwright/test';
-import { pipelineJob, build, watch } from './jenkins.mjs';
+import { pipelineJob, build, watch, waitForBuild } from './jenkins.mjs';
 
 test('a form in core\'s in-page Build dialog mounts, although core loads host.js there as a classic script', async ({ page, request }) => {
   // The "New job page" experiment puts the build form in a lazy dialog (lib/layout/dialog.jelly).
@@ -115,4 +115,87 @@ for (const sandbox of [false, true]) {
     await form.locator('[name=good]').click();
     await expect(form.getByRole('alert')).toHaveCount(0);
   });
+
+  test(`after a refused submit Jenkins shows the reason on a page of its own, and the form comes back with what was entered, ${where}`, async ({ page, request }) => {
+    // Someone who filled a long form and got one field wrong must not start again from the defaults,
+    // whether they press Back or follow the breadcrumb. And the form of the next build must not open
+    // with the values of this one.
+    const name = `refused-${sandbox ? 'boxed' : 'direct'}`;
+    await pipelineJob(request, name, `
+      pipeline { agent none
+        parameters { uiParameter(name: 'CFG', sandbox: ${sandbox}, runtime: 'none', defaultJson: '{"name":"start"}',
+          schema: '{"type":"object","properties":{"name":{"type":"string","maxLength":5}}}',
+          module: '''export default function mount({ root, ui }) {
+            root.innerHTML = '<label>Name <input></label>'
+            const input = root.querySelector('input')
+            input.value = ui.value.name
+            input.addEventListener('input', () => ui.setValue({ name: input.value }))
+          }''') }
+        stages { stage('s') { steps { echo 'ok' } } } }`);
+    await build(request, name);
+    const form = sandbox ? page.frameLocator('.build-ui-root iframe') : page.locator('.build-ui-root');
+    const input = form.getByLabel('Name');
+    const kept = () => page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('build-ui:')));
+    const submit = async () => {
+      const [answer] = await Promise.all([
+        page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes(`/job/${name}/build`)),
+        page.getByRole('button', { name: 'Build', exact: true }).click(),
+      ]);
+      return answer.status();
+    };
+
+    await page.goto(`job/${name}/build?delay=0sec`);
+    await expect(input).toHaveValue('start');
+    await input.fill('far too long');
+    expect(await submit()).toBe(400);
+    // Jenkins's own page: the reason, the job in the breadcrumbs, nothing of the form.
+    await expect(page.getByRole('heading', { name: 'Error' })).toBeVisible();
+    await expect(page.locator('#main-panel')).toContainText("Invalid value for parameter 'CFG': /name: must have at most 5 characters");
+    await expect(page.locator('.build-ui-root')).toHaveCount(0);
+
+    await page.goBack();
+    await expect(input).toHaveValue('far too long');
+    // Kept only until it was put back.
+    expect(await kept()).toEqual([]);
+
+    // Refused again, and back by the links this time: breadcrumb, then Build with Parameters.
+    await input.fill('still too long');
+    expect(await submit()).toBe(400);
+    await page.locator('#breadcrumbBar').getByRole('link', { name, exact: true }).click();
+    await page.getByRole('link', { name: 'Build with Parameters' }).click();
+    await expect(input).toHaveValue('still too long');
+
+    // Corrected and accepted: the next form starts from the default.
+    await input.fill('ok');
+    expect(await submit()).toBeLessThan(400);
+    await waitForBuild(request, name, 2);
+    await page.goto(`job/${name}/build?delay=0sec`);
+    await expect(input).toHaveValue('start');
+    expect(await kept()).toEqual([]);
+  });
 }
+
+test('the page keeps a submitted value per job and parameter, and none over 256 KiB', async ({ page, request }) => {
+  // The value waits in the browser's sessionStorage for a refusal. A parameter of the same name in another
+  // job must not get it, and one huge value must not fill the storage that every form on this Jenkins shares.
+  await pipelineJob(request, 'kept', `
+    pipeline { agent none
+      parameters { uiParameter(name: 'CFG', runtime: 'none', module: 'export default function mount({ root }) { root.textContent = "ready" }') }
+      stages { stage('s') { steps { echo 'ok' } } } }`);
+  await build(request, 'kept');
+  await page.goto('job/kept/build?delay=0sec');
+  await expect(page.locator('.build-ui-root[data-mounted="true"]')).toBeVisible();
+  // Submits without leaving the page, so the test can read what the page kept.
+  const keptFor = (value) => page.evaluate((v) => {
+    sessionStorage.clear();
+    const form = document.querySelector('form[name="parameters"]');
+    form.addEventListener('submit', (e) => e.preventDefault(), { once: true });
+    document.querySelector('textarea.build-ui-value').value = v;
+    form.requestSubmit();
+    return Object.fromEntries(Object.entries(sessionStorage).filter(([k]) => k.startsWith('build-ui:')).map(([k, kept]) => [k, kept.length]));
+  }, value);
+  const small = JSON.stringify({ pad: 'x'.repeat(1000) });
+  expect(await keptFor(small)).toEqual({ 'build-ui:kept:CFG': small.length });
+  expect(await keptFor(JSON.stringify({ pad: 'x'.repeat(262144 - 10) }))).toEqual({ 'build-ui:kept:CFG': 262144 });
+  expect(await keptFor(JSON.stringify({ pad: 'x'.repeat(262144 - 9) }))).toEqual({});
+});

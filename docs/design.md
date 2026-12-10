@@ -96,6 +96,31 @@ Lifecycle rules:
    When loading fails the textarea comes back with the error (rule 4). The
    textarea is hidden by script, so a page whose `host.js` never runs keeps
    it (Tested, `e2e/host.spec.mjs`, on the page and in the frame).
+7. A refused submit does not cost the user what they entered (Tested,
+   `e2e/host.spec.mjs` on the page and in the frame, `UiParameterTest`).
+   Measured before: Back from the 400 page reloaded the form with its
+   default. The page cannot see a refusal, because the answer to a form
+   POST replaces the page, and the 400 page is core's and runs no script
+   of the plugin. So the work is split:
+   - `host.js` keeps the textarea's JSON in `sessionStorage` at every
+     submit of the form, under `build-ui:<job>:<parameter>`, unless it is
+     longer than 256 KiB of characters, the most the controller accepts.
+     When a form loads, the host removes the entry, and puts it back into
+     the textarea through `JSON.parse` only if the root has
+     `data-refused="true"`. A sandboxed form gets it as its starting
+     value, like a default; the frame has no part in it.
+   - The controller remembers a refusal in the HTTP session: the job's
+     full name, set when `InvalidValueException` answers a browser, removed
+     when a value submitted from a form is accepted. `index.jelly` renders
+     `data-refused` from it.
+   So an accepted value stays in the tab's `sessionStorage` until the form
+   loads again in that tab or the tab closes, and is never put back. The
+   panel's rule was "store on a refused submit only"; storing earlier and
+   restoring only on the controller's word is the nearest the page can do.
+   Not covered: two tabs that submit the same job's form in one session
+   (the flag is one per session); a root without a job, as in core's lazy
+   Build dialog; a parameter that shows only the JSON textarea, where
+   `host.js` does not run.
 
 Authoring rule (Tested): `js/scripts/check.mjs` reports `import` statements in
 job code as errors. That is a dependency policy, not a security control; code
@@ -499,7 +524,7 @@ LTS line. Every raise goes in `CHANGELOG.md`.
 Size budgets (gzip): host 6 KB, sandbox boot script 2.5 KB, `preact11-htm3`
 8 KB, `schema-form` 9 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 68 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 5.0, 2.4, 6.7, 7.4, 23.4, 19.5 and 66.7 KB
+taken in the commit that raises it. Today: 5.2, 2.4, 6.7, 7.4, 23.4, 19.5 and 66.7 KB
 (Vue 3.5.46 and Alpine 3.17.6). The host
 budget went from 3 to 4 KB with the sandbox, whose frame setup and message
 handling added 1 KB to `host.js`, and to 4.5 KB with `jenkins-look.css`,
