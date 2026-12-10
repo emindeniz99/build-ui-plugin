@@ -708,7 +708,8 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
      */
     public boolean isDrawnFromSchema() {
         FormCode c = viewCodeOrNull();
-        return c != null && c.schema() != null && "object".equals(c.schema().node().path("type").asText());
+        Schema schema = c == null ? null : c.schema();
+        return schema != null && "object".equals(schema.node().path("type").asText());
     }
 
     /**
