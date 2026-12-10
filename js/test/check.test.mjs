@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkSource, splitHtml } from '../scripts/check.mjs';
+import { checkSource, FIELDS, splitHtml } from '../scripts/check.mjs';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const errors = (problems) => problems.filter((p) => p.level === 'error');
@@ -75,6 +75,20 @@ test('schema keywords come from the same contract the controller enforces', asyn
   ]);
 });
 
+test('a conditional keyword gets the way around it, not only the list of supported keywords', async () => {
+  // "Required when" is the commonest reason to want a schema; the keyword list alone left the author to find the workaround.
+  const hint = /; supported: type, enum, .*exclusiveMaximum\. The subset has no conditional keyword: leave the dependent property out of the value until it is valid, so that required refuses the value, or check it in the Pipeline$/;
+  for (const key of ['if', 'then', 'else', 'oneOf', 'anyOf', 'allOf', 'not', 'dependentRequired']) {
+    const p = errors(await checkSource(`uiParameter(name: 'C', runtime: 'schema-form', schema: '{"type":"object","${key}":{}}')`));
+    assert.equal(p.length, 1, key);
+    assert.match(p[0].message, new RegExp(`^uiParameter 'C': schema: keyword '${key}' is not supported`));
+    assert.match(p[0].message, hint, key);
+  }
+  // $ref is not a condition, so its message ends with the list, as the controller's does.
+  const [ref] = errors(await checkSource(`uiParameter(name: 'C', runtime: 'schema-form', schema: '{"type":"object","$ref":"#/x"}')`));
+  assert.match(ref.message, /exclusiveMaximum$/);
+});
+
 test('an x-git-ref kind the controller does not know is an error', async () => {
   const p = errors(await checkSource(`uiParameter(name: 'C', module: 'export default () => {}',
     schema: '{"type":"object","properties":{"a":{"type":"string","x-git-ref":"tag"},"b":{"type":"string","x-git-ref":"tga"}}}')`));
@@ -106,9 +120,9 @@ test('a runtime that needs eval is a warning: it breaks the day Jenkins enforces
   const contract = JSON.parse(read('../../src/main/resources/io/jenkins/plugins/buildui/contract.json'));
   assert.deepEqual([...contract.evalRuntimes].sort(), ['alpine3', 'vue3']);
   const p = await checkSource(`
-    uiParameter(name: 'A', runtime: 'vue3', module: 'export default () => {}')
+    uiParameter(name: 'A', runtime: 'vue3', module: 'export default ({ ui }) => ui.setValue({})')
     uiPanel title: 'B', runtime: 'alpine3', module: 'export default () => {}'
-    uiParameter(name: 'C', runtime: 'alpine3-csp', module: 'export default () => {}')`);
+    uiParameter(name: 'C', runtime: 'alpine3-csp', module: 'export default ({ ui }) => ui.setValue({})')`);
   assert.deepEqual(errors(p), []);
   assert.deepEqual(p.map((x) => x.message.split(';')[0]), [
     "uiParameter 'A': runtime 'vue3' needs eval",
@@ -142,7 +156,7 @@ test('comments and strings that merely mention uiParameter are ignored', async (
   const p = await checkSource(`
     // uiParameter(name: 'X')
     echo 'call uiParameter(name: here)'
-    uiParameter(name: 'C', module: 'export default () => {}')`);
+    uiParameter(name: 'C', module: 'export default ({ ui }) => ui.setValue({})')`);
   assert.deepEqual(p, []);
 });
 
@@ -247,13 +261,13 @@ test('JSON the controller refuses is an error: duplicate keys, nesting and size 
 
 test('sandbox takes a boolean, and is reported where it would sandbox nothing', async () => {
   assert.deepEqual(await checkSource(`
-    uiParameter(name: 'A', sandbox: true, module: 'export default () => {}')
+    uiParameter(name: 'A', sandbox: true, module: 'export default ({ ui }) => ui.setValue({})')
     uiPanel title: 'P', sandbox: false, module: 'export default () => {}'`), []);
   // A quoted 'true' is a string; the checker asks for the boolean the field declares.
   const p = await checkSource(`
-    uiParameter(name: 'B', sandbox: 'true', module: 'export default () => {}')
+    uiParameter(name: 'B', sandbox: 'true', module: 'export default ({ ui }) => ui.setValue({})')
     uiParameter(name: 'C', sandbox: true, runtime: 'schema-form', schema: '{"type":"object"}')
-    uiParameter(name: 'D', sandbox: params.SANDBOX, module: 'export default () => {}')`);
+    uiParameter(name: 'D', sandbox: params.SANDBOX, module: 'export default ({ ui }) => ui.setValue({})')`);
   assert.deepEqual(p.map((x) => [x.level, x.message]), [
     ['warning', "uiParameter 'B': sandbox is the string 'true'; write true or false without quotes"],
     ['warning', "uiParameter 'C': sandbox: true has no effect: this form runs no code of its own (no module, html or css)"],
@@ -270,7 +284,7 @@ test('a single-file html needs no module field, and its module script is checked
   assert.deepEqual(await checkSource(`uiParameter(name: 'C', html: '''<style>p { color: red }</style>
 <p>hi</p>
 <script type="module">
-export default function mount({ root }) { root.textContent = 'hi' }
+export default function mount({ root, ui }) { root.onchange = () => ui.setValue({ said: 'hi' }) }
 </script>''')`), []);
   const p = errors(await checkSource([
     "uiParameter(name: 'C', html: '''<p>hi</p>",
@@ -352,6 +366,23 @@ test('splitHtml refuses markup that hides the end of a text element or joins tex
   assert.match(first('<<script type=module>export default () => {}</script>img src=x onerror=alert(1)>'), /^html has a '<' right before <script>/);
 });
 
+test('splitHtml refuses a CDATA section, behind which svg and math could hide a handler', () => {
+  // HTML reads "<![CDATA[" as a comment up to the first '>', SVG and MathML as text up to "]]>".
+  // The handler check reads it the HTML way, so in each of these the browser would run a handler
+  // the check never saw. The same inputs as SingleFileHtmlTest.
+  const refused = ['html has a <![CDATA[ section; a browser reads it as a comment in HTML and as text inside <svg> and <math>,'
+    + ' so write the text without it'];
+  for (const html of [
+    `<svg><![CDATA[><!--]]>${RUNS}--></svg>`,
+    `<math><![CDATA[><!--]]>${RUNS}-->`,
+    `<svg><![CDATA[><a title="]]>${RUNS}"></svg>`,
+    '<svg><![CDATA[><!--]]><svg onload=alert(1)>-->',
+  ]) assert.deepEqual(splitHtml(html, 'html').errors, refused, html);
+  // A doctype, a comment or module code that merely holds the text, and lowercase (never CDATA to a browser) still pass.
+  assert.deepEqual(splitHtml('<!DOCTYPE html><!-- <![CDATA[ old ]]> --><p>x</p><![cdata[>'
+    + '<script type="module">export default () => "<![CDATA["</script>', 'html').errors, []);
+});
+
 test('splitHtml stays linear on text made to make a scanner backtrack or rescan', () => {
   // The same inputs as SingleFileHtmlTest. Reading the growing html string once per element made 40 000 styles take 3.5 s.
   const start = performance.now();
@@ -386,7 +417,7 @@ test('a formFrom folder on disk is checked like inline fields; a missing one is 
   const root = mkdtempSync(path.join(tmpdir(), 'build-ui-check-'));
   mkdirSync(path.join(root, 'forms/bad'), { recursive: true });
   writeFileSync(path.join(root, 'forms/bad/form.html'), '<p onclick="x()">hi</p>\n<script type="module">\nexport default function mount() {\n  nope(\n}\n</script>');
-  writeFileSync(path.join(root, 'forms/bad/form.mjs'), 'export default () => {}');
+  writeFileSync(path.join(root, 'forms/bad/form.mjs'), 'export default ({ ui }) => ui.setValue({})');
   writeFileSync(path.join(root, 'forms/bad/schema.json'), '{"type":"object","properties":{"a":{"$ref":"#"}}}');
   writeFileSync(path.join(root, 'forms/bad/default.json'), '{"a":1,"a":2}');
   const p = await checkSource(`
@@ -395,7 +426,8 @@ test('a formFrom folder on disk is checked like inline fields; a missing one is 
   assert.deepEqual(p.map((x) => [x.level, x.message.split(';')[0]]), [
     ['error', "uiParameter 'C': forms/bad/form.html uses the inline handler onclick="],
     ['error', "uiParameter 'C': forms/bad/form.html has a <script type=\"module\"> and the form has form.mjs too"],
-    ['error', "uiParameter 'C': forms/bad/schema.json: schema at /properties/a: keyword '$ref' is not supported"],
+    // A schema error carries the keyword's line and column in schema.json.
+    ['error', "uiParameter 'C': forms/bad/schema.json:1:37: schema at /properties/a: keyword '$ref' is not supported"],
     ['error', "uiParameter 'C': forms/bad/default.json: default.json has the key \"a\" twice in one object"],
     ['warning', `uiParameter 'M': formFrom folder 'forms/missing' is not under ${root}, so its files were not checked`],
   ]);
@@ -419,4 +451,219 @@ test('the CLI takes formFrom paths from the Git top level of the Jenkinsfile', (
   const r = cli(['ci/Jenkinsfile'], repo);
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stdout, /ci\/Jenkinsfile:1:\d+: error: uiParameter 'DEPLOY': forms\/deploy\/form\.html has a <script> without type="module"/);
+});
+
+// ---- a default against its schema -----------------------------------------
+// The controller accepts a job whose default fails the schema. Build #1 runs,
+// and then every build that would use the default (a timer, a webhook, the
+// build step) is refused with the reason only in the system log.
+
+const REFUSED = / Jenkins will refuse every build started without a value for this parameter \(a timer, a webhook, the build step, buildWithParameters without it\), and the reason appears only in the system log\./;
+
+test('a default that fails its schema is a warning that names the messages and the builds Jenkins refuses', async () => {
+  const p = (await checkSource(read('./fixtures/default-fails-schema.Jenkinsfile'))).map((x) => [x.level, x.line, x.message]);
+  // A warning, not an error: a job that people start only from its form may have no valid default on purpose (TICKET).
+  assert.deepEqual(p.map(([level, line, message]) => [level, line, message.split('. Jenkins ')[0]]), [
+    ['warning', 11, "uiParameter 'DEPLOY': defaultJson fails the schema: /branch: must have at least 1 characters; /services: must have at least 1 items"],
+    ['warning', 13, "uiParameter 'TICKET': the default {} (no defaultJson) fails the schema: /: is missing required property 'ticket'"],
+    // Java and JavaScript regular expressions differ, so a pattern miss alone is worded as "may".
+    ['warning', 20, "uiParameter 'VERSION': defaultJson may fail the schema: /tag: must match ^v[0-9]+$ (may differ on the controller, which runs pattern as a Java regular expression)"],
+  ]);
+  assert.match(p[0][2], REFUSED);
+  assert.match(p[0][2], /Make the default pass the schema; if people start this job only from its form, ignore this warning$/);
+  assert.match(p[2][2], / Jenkins may refuse every build started without a value/);
+});
+
+test('a default the checker cannot judge gets no verdict: a variable, bad JSON, a schema with errors', async () => {
+  // A wrong "fails the schema" would send the author after a default that is fine.
+  const p = await checkSource(`
+    uiParameter(name: 'A', schema: '{"type":"object","required":["a"]}', defaultJson: defaults, module: 'export default ({ ui }) => ui.setValue({})')
+    uiParameter(name: 'B', schema: '{"type":"object","required":["a"]}', defaultJson: '{"a":', module: 'export default ({ ui }) => ui.setValue({})')
+    uiParameter(name: 'C', schema: '{"type":"object","required":"a"}', module: 'export default ({ ui }) => ui.setValue({})')
+    uiParameter(name: 'D', schema: schemaText, defaultJson: '{}', module: 'export default ({ ui }) => ui.setValue({})')`);
+  assert.deepEqual(p.filter((x) => /the schema:/.test(x.message)), []);
+});
+
+test('a formFrom folder gets the same default check, with the file names', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'build-ui-check-default-'));
+  for (const name of ['both', 'none', 'fine']) mkdirSync(path.join(root, 'forms', name), { recursive: true });
+  const schema = '{"type":"object","required":["env"],"properties":{"env":{"enum":["dev","prod"]}}}';
+  for (const name of ['both', 'none', 'fine']) {
+    writeFileSync(path.join(root, 'forms', name, 'schema.json'), schema);
+    writeFileSync(path.join(root, 'forms', name, 'form.mjs'), 'export default ({ ui }) => ui.setValue({ env: "dev" })');
+  }
+  writeFileSync(path.join(root, 'forms/both/default.json'), '{"env":"qa"}');
+  writeFileSync(path.join(root, 'forms/fine/default.json'), '{"env":"dev"}');
+  const p = await checkSource(`
+    uiParameter(name: 'A', formFrom: 'forms/both')
+    uiParameter(name: 'B', formFrom: 'forms/none')
+    uiParameter(name: 'C', formFrom: 'forms/fine')`, { root });
+  assert.deepEqual(p.map((x) => [x.level, x.message.split('. Jenkins ')[0]]), [
+    ['warning', `uiParameter 'A': forms/both/default.json: default.json fails the schema: /env: must be one of ["dev","prod"]`],
+    ['warning', `uiParameter 'B': forms/none: the default {} (no default.json) fails the schema: /: is missing required property 'env'`],
+  ]);
+  assert.match(p[0].message, REFUSED);
+});
+
+// ---- Jenkinsfiles Jenkins cannot compile ----------------------------------
+// A green check followed by "WorkflowScript: startup failed" on every branch
+// is the worst answer the checker can give, so what Groovy or the declarative
+// validator refuses is an error here too.
+
+test('a field name Jenkins does not know is an error that names the nearest field', async () => {
+  // Jenkins: `Invalid parameter "default", did you mean "defaultJson"?`, and the build never starts.
+  const p = errors(await checkSource(read('./fixtures/unknown-fields.Jenkinsfile')));
+  assert.deepEqual(p.map((x) => [x.line, x.column, x.message]), [
+    [8, 7, "uiParameter 'DEPLOY': unknown field 'default'; did you mean 'defaultJson'?"],
+    [9, 7, "uiParameter 'DEPLOY': unknown field 'desciption'; did you mean 'description'?"],
+    // Nothing is close to "script", so the message lists what the call takes.
+    [10, 7, "uiParameter 'DEPLOY': unknown field 'script'; uiParameter takes name, description, runtime, formFrom, module, html, css, schema, defaultJson, sandbox"],
+    // A panel takes other fields than a parameter.
+    [16, 35, "uiPanel 'Summary': unknown field 'schema'; uiPanel takes title, runtime, module, html, css, data, sandbox"],
+  ]);
+});
+
+test('the known fields are the names Jenkins binds in UiParameterDefinition and UiPanelStep', () => {
+  // A name missing from the checker's table is a false error; an extra one passes a file Jenkins refuses.
+  const bound = (cls) => {
+    const java = read(`../../src/main/java/io/jenkins/plugins/buildui/${cls}.java`);
+    const [, constructor] = new RegExp(`@DataBoundConstructor\\s+public ${cls}\\(@NonNull String (\\w+)\\)`).exec(java);
+    const setters = [...java.matchAll(/@DataBoundSetter\s+public void set(\w)(\w*)\(/g)].map(([, first, rest]) => first.toLowerCase() + rest);
+    return [constructor, ...setters].sort();
+  };
+  // description is a @DataBoundSetter of Jenkins's ParameterDefinition, which UiParameterDefinition extends.
+  assert.deepEqual([...FIELDS.uiParameter].sort(), [...bound('UiParameterDefinition'), 'description'].sort());
+  assert.deepEqual([...FIELDS.uiPanel].sort(), bound('UiPanelStep'));
+});
+
+test('two arguments with no comma between them are an error at the second one', async () => {
+  // Groovy: "expecting ')', found 'defaultJson' @ line 8, column 7". The checker read both fields and said "no errors".
+  const p = await checkSource(read('./fixtures/missing-comma.Jenkinsfile'));
+  assert.deepEqual(p.map((x) => [x.level, x.line, x.column, x.message]), [
+    ['error', 8, 7, "uiParameter 'DEPLOY': a comma is missing before 'defaultJson', so Jenkins cannot compile the file"],
+  ]);
+  assert.deepEqual(errors(await checkSource(`uiPanel title: 'T' module: 'export default () => {}'`)).map((x) => x.message),
+    ["uiPanel 'T': a comma is missing before 'module', so Jenkins cannot compile the file"]);
+});
+
+test('a colon inside a value is not an argument name: a ? b : c, a map, a nested call', async () => {
+  // A false "unknown field" or "comma is missing" on valid Groovy would fail the author's CI for nothing.
+  const module = "'export default ({ ui }) => ui.setValue({})'";
+  for (const src of [
+    `uiParameter(name: 'A', module: flag ? a : b, css: 'p{}')`,
+    `uiParameter(name: 'A', description: flag ? 'x' : 'y', module: ${module})`,
+    `uiParameter(name: 'A', description: env?.TEAM ?: 'none', module: ${module})`,
+    `uiPanel(title: 'T', data: [a: 1], module: ${module})`,
+    `uiPanel title: 'T', data: readFile(file: 'd.json', encoding: 'UTF-8'), module: ${module}`,
+    `input message: 'Go?', parameters: [uiParameter(name: 'A', module: ${module})]`,
+  ]) assert.deepEqual(errors(await checkSource(src)), [], src);
+  // The module after a value in brackets is still read.
+  assert.match(errors(await checkSource(`uiPanel(title: 'T', data: (a), module: 'nope(')`))[0].message, /^uiPanel 'T': module: /);
+});
+
+test('a GString with code in ${...} is an error in module, html and css; a Groovy variable alone stays a warning', async () => {
+  // Jenkins: "WorkflowScript: 13: unexpected token: >". Groovy compiles each ${...} before the browser gets the text.
+  const p = await checkSource(read('./fixtures/gstring-module.Jenkinsfile'));
+  assert.deepEqual(p.map((x) => [x.level, x.line, x.column, x.message]), [
+    ['error', 13, 36, `uiParameter 'DEPLOY': module is a "..." GString: Groovy evaluates \${...} before the browser sees it, and compiles this one as Groovy code.`
+      + ` Use '...' or '''...'''. To insert a Groovy value on purpose, write only a variable in it, such as \${env.TEAM}`],
+    // An author may insert a Groovy value on purpose, so this keeps exit 0.
+    ['warning', 17, 15, `uiParameter 'TEAM': module is a "..." GString with \${...}; use '...' or '''...''' so the value is checked and fixed`],
+  ]);
+  const levels = async (src) => (await checkSource(src)).map((x) => [x.level, x.message.replace(/^\w+ '\w+': (\w+) .*/, '$1')]);
+  assert.deepEqual(await levels(`uiParameter(name: 'A', module: 'export default ({ ui }) => ui.setValue({})', html: "<p>\${a + b}</p>", css: "p { color: \${color()} }")`),
+    [['error', 'html'], ['error', 'css']]);
+  // Other fields hold no browser code, and \${ is a literal dollar for Groovy: both stay as they were.
+  assert.deepEqual(await levels('uiParameter(name: "A", description: "${a + b}", module: "export default ({ ui }) => ui.setValue(`\\${ui.value.x}`)")'), []);
+  assert.deepEqual(await levels(`uiParameter(name: 'A', schema: "\${a + b}", module: 'export default ({ ui }) => ui.setValue({})')`), [['warning', 'schema']]);
+});
+
+// ---- a form that never writes its value -------------------------------------
+// Only ui.setValue changes what a form submits. A form without it looks alive
+// in a demo and hands every build the default, and nothing else reports that.
+
+const NEVER_SETS = 'the module never mentions setValue, so the form always submits the default;'
+  + ' call ui.setValue(next) when the user changes a field. If a helper calls it, ignore this warning';
+
+test('a form whose module never mentions setValue is a warning: it would always submit the default', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'build-ui-check-setvalue-'));
+  mkdirSync(path.join(root, 'forms/quiet'), { recursive: true });
+  writeFileSync(path.join(root, 'forms/quiet/form.mjs'), 'export default ({ root }) => { root.textContent = "hi" }');
+  const p = await checkSource(`
+    uiParameter(name: 'A', module: 'export default ({ root }) => { root.textContent = "hi" }')
+    uiParameter(name: 'B', html: '<input name="branch"><script type="module">export default ({ root }) => root.firstChild.focus()</script>')
+    input message: 'Go?', parameters: [uiParameter(name: 'C', module: 'export default () => {}')]
+    uiParameter(name: 'D', formFrom: 'forms/quiet')`, { root });
+  assert.deepEqual(p.map((x) => [x.level, x.line, x.message]), [
+    ['warning', 2, `uiParameter 'A': ${NEVER_SETS}`],
+    ['warning', 3, `uiParameter 'B': ${NEVER_SETS}`],
+    // The form of an input step is the same form.
+    ['warning', 4, `uiParameter 'C': ${NEVER_SETS}`],
+    ['warning', 5, `uiParameter 'D': forms/quiet/form.mjs: ${NEVER_SETS}`],
+  ]);
+});
+
+test('no setValue warning for a panel, for schema-form, or for a module whose helper takes ui', async () => {
+  // A panel only reads ui.value and schema-form writes the value itself: a warning there would teach authors to skip it.
+  assert.deepEqual(await checkSource(`
+    uiPanel title: 'Summary', data: '{"env":"dev"}', module: 'export default ({ root, ui }) => { root.textContent = ui.value.env }'
+    uiPanel(title: 'Single', data: '{"env":"dev"}', html: '<p></p><script type="module">export default ({ root, ui }) => { root.firstChild.textContent = ui.value.env }</script>')
+    uiParameter(name: 'S', runtime: 'schema-form', schema: '{"type":"object"}')
+    uiParameter(name: 'H', module: 'const wire = (ui) => ui.setValue({}); export default ({ ui }) => wire(ui)')`), []);
+  // A module the checker cannot read gets no verdict on what it calls.
+  const p = await checkSource(`uiParameter(name: 'V', module: moduleText)`);
+  assert.deepEqual(p.map((x) => x.message), ["uiParameter 'V': module is not a plain string literal, so it was not checked"]);
+});
+
+// ---- messages that say where and what to do ---------------------------------
+
+test('the CLI answers --help with its usage and exit 0, and no arguments with the usage and exit 2', () => {
+  // `check --help` printed "--help: cannot read: ENOENT": the first thing a new author types must say what to pass.
+  const help = cli(['--help'], projectDir);
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /^usage: pnpm --dir js check <Jenkinsfile> \[more Jenkinsfiles\]\n/);
+  assert.match(help.stdout, /Exit status: 0 no errors \(warnings allowed\), 1 an error or a file with no\ncall to check, 2 no file given\.\n$/);
+  assert.equal(help.stderr, '');
+  const none = cli([], projectDir);
+  assert.equal(none.status, 2);
+  assert.equal(none.stdout, '');
+  assert.equal(none.stderr, help.stdout);
+});
+
+test('a folder given to the CLI is answered with what to pass, not with EISDIR', () => {
+  // The preview takes a formFrom folder, so an author tries the same here.
+  const r = cli(['examples/form-from/forms/deploy'], projectDir);
+  assert.equal(r.status, 1);
+  assert.deepEqual(r.stderr.trim().split('\n'),
+    ['examples/form-from/forms/deploy: is a folder; pass a Jenkinsfile. A formFrom folder is checked through the Jenkinsfile that names it']);
+});
+
+test('a schema error points at its own keyword, not at the first character of the schema', async () => {
+  // The keyword at fault can sit many lines below the start of the string; "7:15" for a keyword on line 18 cost the author a search.
+  const src = read('./fixtures/schema-keywords.Jenkinsfile');
+  const p = errors(await checkSource(src));
+  assert.deepEqual(p.map((x) => [x.line, x.message.replace(/; supported.*/, '')]), [
+    [15, "uiParameter 'DEPLOY': schema at /properties/note: keyword 'maxLen' is not supported"],
+    [16, "uiParameter 'DEPLOY': schema at /properties/services/items: unknown type \"strng\""],
+    [18, "uiParameter 'DEPLOY': schema: keyword 'if' is not supported"],
+  ]);
+  // Each column is the keyword's opening quote, also after the escapes on the "note" line.
+  const at = (x) => src.split('\n')[x.line - 1].slice(x.column - 1);
+  assert.deepEqual(p.map((x) => at(x).slice(0, 8)), ['"maxLen"', '"type": ', '"if": { ']);
+  // An error that has no keyword stays at the start of the schema string.
+  const [whole] = errors(await checkSource(`uiParameter(name: 'C', module: 'export default ({ ui }) => ui.setValue({})',\n  schema: '[]')`));
+  assert.deepEqual([whole.line, whole.column, whole.message], [2, 11, "uiParameter 'C': schema: a schema must be an object or a boolean"]);
+});
+
+test('a backslash that Groovy removed from inline JSON is explained, with what to write', async () => {
+  // '\\d' in a quoted schema reaches JSON as \d. "Bad escaped character in JSON at position 71" alone never mentions Groovy.
+  const schema = (pattern, quote = "'") => `uiParameter(name: 'C', runtime: 'schema-form', schema: ${quote}{"type":"object","properties":{"v":{"type":"string","pattern":"${pattern}"}}}${quote})`;
+  const [p] = errors(await checkSource(schema(String.raw`^\\d+$`)));
+  assert.match(p.message, /^uiParameter 'C': schema is not valid JSON: Bad escaped character in JSON at position \d+ \(line 1 column \d+\)\. Groovy reads /);
+  assert.ok(p.message.endsWith(String.raw`. Groovy reads \\ in a '...' string as one backslash, and JSON needs two for one: write four, as in \\\\d for the pattern \d`), p.message);
+  // Written as the message says, the schema is clean.
+  assert.deepEqual(errors(await checkSource(schema(String.raw`^\\\\d+$`))), []);
+  // In a slashy string Groovy removes no backslash, so the hint would be wrong there.
+  const [slashy] = errors(await checkSource(schema(String.raw`^\d+$`, '/')));
+  assert.match(slashy.message, /Bad escaped character in JSON at position \d+ \(line 1 column \d+\)$/);
 });

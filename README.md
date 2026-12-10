@@ -796,7 +796,10 @@ a timer, a script) waits in the queue while the controller reads
 - `pattern` is a Java regular expression. All patterns in one document
   share a 50 ms budget; past it the value is rejected. So is a value too
   long for a pattern that recurses once per character (`^(a|b)*$` on
-  100 000 characters).
+  100 000 characters). In a `schema` written in a `'…'` Groovy string,
+  write each backslash of a pattern four times, `\\\\d` for `\d`: Groovy
+  reads `\\` as one backslash, and JSON needs two for one. In
+  `schema.json`, write two.
 - `enum`, `const` and `uniqueItems` compare numbers by value, so `5.0`
   equals `5`.
 - Values over 32 KiB stay in `params` but do not become an environment
@@ -811,7 +814,8 @@ pnpm --dir js install   # once; the checker needs esbuild
 pnpm --dir js check path/to/Jenkinsfile
 ```
 
-Run it from the root of this repository. Paths are relative to the
+Run it from the root of this repository; `--help` prints the usage and the
+exit codes. Pass Jenkinsfiles, not folders. Paths are relative to the
 directory you run the command from. A `formFrom` path is relative to the
 repository root of the Jenkinsfile: the Git top level of the
 Jenkinsfile, or its directory outside Git. When that folder exists on disk,
@@ -819,7 +823,10 @@ the checker reads its files and checks them like inline fields; when it
 does not, you get a warning.
 
 The checker finds every `uiParameter` and `uiPanel` call and reports, with
-Jenkinsfile line numbers: module syntax errors, `import` statements, a missing
+Jenkinsfile line numbers (for a schema mistake, the line and column of the
+keyword at fault): a field name Jenkins does not know (with the
+nearest one it does), a missing comma between two fields,
+module syntax errors, `import` statements, a missing
 `export default`, the single-file rules for a form's or a panel's `html`
 (classic or `src` scripts, two module scripts, inline handlers), a bad `formFrom` path or
 inline fields next to it, schema keywords
@@ -829,9 +836,28 @@ Groovy escapes such as `\d` that Jenkins cannot compile, unknown
 runtimes, a `sandbox` that is not `true` or `false`, and `sandbox: true`
 on a form with no code to sandbox. A `pattern` that JavaScript cannot compile gets a warning, since
 the controller compiles it as Java. It warns about runtimes that need eval. It reads string literals only; a field built from
-variables or a `"${…}"` GString gets a warning. It does not check `defaultJson`
-against the schema; the controller does that when a build uses the default. A
+variables or a `"${…}"` GString gets a warning. In `module`, `html` and
+`css` a `${…}` that holds more than a Groovy variable such as `${env.TEAM}`
+is an error: Groovy compiles it before the browser sees the text, so the
+JavaScript in it stops the whole Jenkinsfile. Write those fields in `'…'` or
+`'''…'''`. A
 file with no `uiParameter` or `uiPanel` call fails the check.
+
+The checker also checks each parameter's default against its schema:
+`defaultJson`, `{}` when there is none, or the `default.json` of a `formFrom`
+folder on disk. A default that fails gets a warning, not an error. The
+controller accepts such a job and then refuses every build started without a
+value for the parameter (a timer, a webhook, the `build` step,
+`buildWithParameters` without it), and the reason appears only in the system
+log. If people start the job only from its form, ignore the warning. The
+check runs `pattern` as a JavaScript regular expression, so a default that
+only a `pattern` refuses "may fail", and it does not check `x-git-ref`.
+
+A `uiParameter` whose module or single-file script never mentions `setValue`
+gets a warning too: only `ui.setValue` changes what a form submits, so that
+form would always submit the default. The checker looks for the name alone.
+If a helper outside the module's text calls it, ignore the warning. Panels
+and `schema-form` parameters are exempt.
 
 ### Preview a form locally
 

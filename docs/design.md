@@ -225,7 +225,11 @@ validates them and nobody approves them. Choices and the facts behind them:
   check on the freestyle configuration page; `QueueGuard` refuses a build
   that would use an invalid default and logs the reason. The default getter
   itself does not throw, because the REST API exports it and a throwing
-  getter dropped the parameter from `job/<name>/api/json`.
+  getter dropped the parameter from `job/<name>/api/json`. `check.mjs` warns
+  about such a default before the push, with the preview's port of
+  `Schema.validate` (Tested: `js/test/check.test.mjs`). It is a warning
+  because a job that people start only from its form may have no valid
+  default on purpose, such as a required ticket number.
 - The form checks (`checkSchema`, `checkDefaultJson`) need Item/Configure,
   or Overall/Administer outside a job: the caller supplies both the schema
   and the value, so each check costs controller CPU.

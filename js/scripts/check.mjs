@@ -6,12 +6,14 @@
 //   node js/scripts/check.mjs path/to/Jenkinsfile [more files]
 //
 // It reads Groovy string literals only. A field built from variables or a
-// "${...}" GString cannot be checked and gets a warning instead.
+// "${...}" GString cannot be checked and gets a warning instead; code in the
+// ${...} of a module, html or css is an error, since Groovy compiles it.
 import { readFileSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { build } from 'esbuild';
+import { validate } from '../preview/schema.mjs';
 
 export const contract = JSON.parse(readFileSync(
   new URL('../../src/main/resources/io/jenkins/plugins/buildui/contract.json', import.meta.url), 'utf8'));
@@ -20,7 +22,8 @@ export const contract = JSON.parse(readFileSync(
 
 /**
  * Returns tokens: { type: 'id'|'str'|'num'|'punct', value, start, end, dynamic?, nl? } with comments skipped.
- * nl is true on a token that starts a new line.
+ * nl is true on a token that starts a new line. A dynamic string lists in `braces` the offset of each "${".
+ * A string's `shifts` holds [index in value, offset in src] after each escape, for sourceOffset().
  */
 export function tokenize(src) {
   const tokens = [];
@@ -42,13 +45,15 @@ export function tokenize(src) {
       let j = contentStart;
       let value = '';
       let dynamic = false;
+      const braces = [];
+      const shifts = [];
       while (j < src.length && !src.startsWith(close, j)) {
         const esc = dollar ? ['$$', '$/'].find((e) => src.startsWith(e, j)) : src.startsWith('\\/', j) && '\\/';
-        if (esc) { value += esc[1]; j += 2; continue; }
-        if (src[j] === '$' && /[{a-zA-Z_]/.test(src[j + 1] || '')) dynamic = true;
+        if (esc) { value += esc[1]; j += 2; shifts.push([value.length, j]); continue; }
+        if (src[j] === '$' && /[{a-zA-Z_]/.test(src[j + 1] || '')) { dynamic = true; if (src[j + 1] === '{') braces.push(j); }
         value += src[j++];
       }
-      push({ type: 'str', value, start: i, contentStart, end: j + close.length, dynamic });
+      push({ type: 'str', value, start: i, contentStart, end: j + close.length, dynamic, braces, shifts });
       i = j + close.length;
       continue;
     }
@@ -65,11 +70,13 @@ export function tokenize(src) {
       let j = contentStart;
       let value = '';
       let dynamic = false;
+      const braces = [];
+      const shifts = [];
       const badEscapes = [];
       while (j < src.length && !src.startsWith(quote, j)) {
         if (src[j] === '\\' && j + 1 < src.length) {
           const n = src[j + 1];
-          if (n === '\n') { j += 2; continue; } // line continuation
+          if (n === '\n') { j += 2; shifts.push([value.length, j]); continue; } // line continuation
           // Groovy 2.4, which Jenkins runs, accepts only these escapes (checked against groovy-all 2.4.21).
           const unicode = /^u+([0-9a-fA-F]{4})/.exec(src.slice(j + 1, j + 12));
           const octal = /^([0-3][0-7]{0,2}|[4-7][0-7]?)/.exec(src.slice(j + 1, j + 4));
@@ -87,13 +94,14 @@ export function tokenize(src) {
             value += '\\' + n;
             j += 2;
           }
+          shifts.push([value.length, j]);
           continue;
         }
-        if (c === '"' && src[j] === '$' && /[{a-zA-Z_]/.test(src[j + 1] || '')) dynamic = true;
+        if (c === '"' && src[j] === '$' && /[{a-zA-Z_]/.test(src[j + 1] || '')) { dynamic = true; if (src[j + 1] === '{') braces.push(j); }
         if (quote.length === 1 && src[j] === '\n') break; // unterminated single-line string
         value += src[j++];
       }
-      push({ type: 'str', value, start: i, contentStart, end: j + quote.length, dynamic, badEscapes });
+      push({ type: 'str', value, start: i, contentStart, end: j + quote.length, dynamic, braces, shifts, badEscapes });
       i = j + quote.length;
       continue;
     }
@@ -110,8 +118,9 @@ export function tokenize(src) {
   return tokens;
 }
 
-/** Finds calls to `names` and collects their named arguments: { name, start, args: { key: token | { nonLiteral, start } } }.
- * A plain `true` or `false` becomes { type: 'bool', value, start }. */
+/** Finds calls to `names` and collects their named arguments: { name, start, args: { key: token | { nonLiteral, start } }, keys }.
+ * A plain `true` or `false` becomes { type: 'bool', value, start }. keys lists each argument name as written:
+ * { key, start, comma }, with comma false when no ',' separates it from the argument before it. */
 export function findCalls(tokens, names) {
   const calls = [];
   for (let k = 0; k < tokens.length; k++) {
@@ -120,9 +129,11 @@ export function findCalls(tokens, names) {
     const paren = tokens[k + 1]?.value === '(';
     const commandStyle = tokens[k + 1]?.type === 'id' && tokens[k + 2]?.value === ':';
     if (!paren && !commandStyle) continue;
-    const call = { name: t.value, start: t.start, args: {} };
+    const call = { name: t.value, start: t.start, args: {}, keys: [] };
     let m = paren ? k + 2 : k + 1;
     let depth = 0;
+    let first = true; // the token starts an argument, where a name stands
+    let ternary = false; // this argument has a '?', so its `x :` is the else branch of a ? b : c, not a name
     for (; m < tokens.length; m++) {
       const u = tokens[m];
       // A command-style call ends at ';' or at a new line, unless the line
@@ -134,15 +145,23 @@ export function findCalls(tokens, names) {
         if (depth === 0) break;
         depth--;
       }
-      if (depth === 0 && u.type === 'id' && tokens[m + 1]?.value === ':') {
+      const top = depth === 0 && u.type === 'punct' ? u.value : '';
+      if (depth === 0 && u.type === 'id' && tokens[m + 1]?.value === ':' && (first || !ternary)) {
         const v = tokens[m + 2];
+        call.keys.push({ key: u.value, start: u.start, comma: first });
         // 'a' + b, '''x'''.stripIndent() and the like are not plain literals.
         const plain = !OPERATORS.has(tokens[m + 3]?.value);
         if (plain && v?.type === 'str') call.args[u.value] = v;
         else if (plain && v?.type === 'id' && (v.value === 'true' || v.value === 'false')) call.args[u.value] = { type: 'bool', value: v.value === 'true', start: v.start };
         else call.args[u.value] = { nonLiteral: true, start: u.start };
+        // The value's first token is skipped; a bracket it opens still counts, so `data: [a: 1]` adds no name.
+        if (v?.type === 'punct' && '([{'.includes(v.value)) depth++;
         m += 2;
+      } else if (top === '?' && !['.', ':', '['].includes(tokens[m + 1]?.value)) {
+        ternary = true; // not ?. ?: or ?[
       }
+      first = top === ',';
+      if (first) ternary = false;
     }
     calls.push(call);
     // A command-style call stops on the first token of the next statement; scan that token again.
@@ -157,20 +176,31 @@ const OPERATORS = new Set(['+', '.', '?', '*', '-', '[', '|', '&']);
 const CONTINUES = new Set([',', ':', '=', '+', '-', '*', '/', '%', '.', '?', '|', '&', '<', '>', '!', '~', '^']);
 const lineOf = (src, offset) => src.slice(0, offset).split('\n').length;
 const columnOf = (src, offset) => offset - src.lastIndexOf('\n', offset - 1);
+/** The offset in the source of character `at` of a string token's value; each escape makes the value shorter than its source. */
+const sourceOffset = (token, at) => {
+  const [index, offset] = token.shifts.findLast(([i]) => i <= at) ?? [0, token.contentStart];
+  return offset + at - index;
+};
 
 // ---- checks -------------------------------------------------------------
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+// Keywords an author reaches for to say "required when"; the list of supported keywords alone does not say what to do instead.
+const CONDITIONAL = ['if', 'then', 'else', 'oneOf', 'anyOf', 'allOf', 'not', 'dependentRequired'];
+
 // Mirrors Schema.check in the controller, which rejects these when the job is configured.
-export function checkSchema(schema, at, report) {
+// reportAt(level, message, path) also gets the keys from the root to the keyword at fault, for keyOffsets().
+export function checkSchema(schema, at, reportAt, path = []) {
   if (typeof schema === 'boolean') return;
   const where = `schema${at ? ' at ' + at : ''}`;
   if (!isObject(schema)) {
-    report('error', `${where}: a schema must be an object or a boolean`);
+    reportAt('error', `${where}: a schema must be an object or a boolean`, path);
     return;
   }
   for (const [key, value] of Object.entries(schema)) {
+    const here = [...path, key];
+    const report = (level, message) => reportAt(level, message, here);
     if (key === 'x-git-ref' && value !== true && !['branch', 'tag', 'any'].includes(value)) {
       report('error', `${where}: x-git-ref must be true, "branch", "tag" or "any"`);
     }
@@ -183,7 +213,9 @@ export function checkSchema(schema, at, report) {
     }
     if (contract.schemaAnnotations.includes(key) || key.startsWith('x-')) continue;
     if (!contract.schemaValidations.includes(key)) {
-      report('error', `${where}: keyword '${key}' is not supported; supported: ${contract.schemaValidations.join(', ')}`);
+      report('error', `${where}: keyword '${key}' is not supported; supported: ${contract.schemaValidations.join(', ')}`
+        + (CONDITIONAL.includes(key) ? '. The subset has no conditional keyword: leave the dependent property out of the value until it is valid,'
+          + ' so that required refuses the value, or check it in the Pipeline' : ''));
       continue;
     }
     if (key === 'type') {
@@ -196,9 +228,9 @@ export function checkSchema(schema, at, report) {
       if (!Array.isArray(value) || value.some((n) => typeof n !== 'string')) report('error', `${where}: required must be an array of names`);
     } else if (key === 'properties') {
       if (!isObject(value)) report('error', `${where}: properties must be an object`);
-      else for (const [name, sub] of Object.entries(value)) checkSchema(sub, `${at}/properties/${name}`, report);
+      else for (const [name, sub] of Object.entries(value)) checkSchema(sub, `${at}/properties/${name}`, reportAt, [...here, name]);
     } else if (key === 'items' || key === 'additionalProperties') {
-      checkSchema(value, `${at}/${key}`, report);
+      checkSchema(value, `${at}/${key}`, reportAt, here);
     } else if (key === 'pattern') {
       if (typeof value !== 'string') report('error', `${where}: pattern must be a string`);
       else if (value.length > contract.maxPatternLength) report('error', `${where}: pattern is longer than ${contract.maxPatternLength}`);
@@ -214,6 +246,34 @@ export function checkSchema(schema, at, report) {
       report('error', `${where}: ${key} must be a number`);
     }
   }
+}
+
+/**
+ * Where each key of valid JSON `text` starts: a Map from JSON.stringify(path) to the offset of the key's
+ * opening quote. path holds the keys from the root down to the key, with null for each array on the way.
+ */
+function keyOffsets(text) {
+  const offsets = new Map();
+  const path = []; // one entry per open object or array: its current key, null in an array
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '{' || c === '[') {
+      path.push(null);
+    } else if (c === '}' || c === ']') {
+      path.pop();
+    } else if (c === '"') {
+      let j = i + 1;
+      while (text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+      let k = j + 1;
+      while (/\s/.test(text[k] ?? '')) k++;
+      if (text[k] === ':') {
+        path[path.length - 1] = JSON.parse(text.slice(i, j + 1));
+        offsets.set(JSON.stringify(path), i);
+      }
+      i = j;
+    }
+  }
+  return offsets;
 }
 
 // The controller's limits (Json.java); a value over them is refused when the job is configured or run.
@@ -273,6 +333,33 @@ export function parseJson(field, text, report) {
   return value;
 }
 
+/**
+ * Warns when a parameter's default fails its schema. The controller accepts
+ * such a job, and QueueGuard and RefGuard then refuse every build that would
+ * use the default and only log why. `value` is undefined when the parameter
+ * sets no default (the controller uses {}), and `name` is the field or file
+ * the default comes from. x-git-ref needs the controller and is not checked.
+ */
+function checkDefault(schema, value, name, report) {
+  // checkSchema already reports a pattern that JavaScript cannot compile.
+  const messages = validate(schema, value === undefined ? {} : value)
+    .filter((m) => !m.includes('does not compile as a JavaScript regular expression'));
+  if (messages.length === 0) return;
+  // The controller runs pattern as a Java regular expression, so a miss found here may not be one there.
+  const pattern = (m) => m.includes(': must match ');
+  const sure = !messages.every(pattern);
+  report('warning', `${value === undefined ? `the default {} (no ${name})` : name} ${sure ? 'fails' : 'may fail'} the schema: `
+    + messages.map((m) => (pattern(m) ? `${m} (may differ on the controller, which runs pattern as a Java regular expression)` : m)).join('; ')
+    + `. Jenkins ${sure ? 'will' : 'may'} refuse every build started without a value for this parameter (a timer, a webhook,`
+    + ' the build step, buildWithParameters without it), and the reason appears only in the system log.'
+    + ' Make the default pass the schema; if people start this job only from its form, ignore this warning');
+}
+
+// Only ui.setValue changes what a form submits. The test is the name alone, so a module that
+// hands ui to code outside its text gets this warning without cause; the message says so.
+const NEVER_SETS = 'the module never mentions setValue, so the form always submits the default;'
+  + ' call ui.setValue(next) when the user changes a field. If a helper calls it, ignore this warning';
+
 async function checkModule(text, report, reportAt) {
   const imports = [];
   let result;
@@ -322,9 +409,9 @@ const hiddenEnd = (what, name) => `${what} has </${name} inside a tag or comment
 
 /**
  * The markup that starts at the '<' at lt, read as the HTML tokenizer reads it:
- * { end, startTag, handler }. end is exclusive, -1 when the text ends inside a
+ * { end, startTag, handler, cdata }. end is exclusive, -1 when the text ends inside a
  * tag, lt + 1 when the '<' is text. A start tag has its lowercase name and its
- * first on*= attribute.
+ * first on*= attribute. cdata marks "<![CDATA[", which splitHtml refuses.
  */
 function construct(html, lt) {
   const n = html.length;
@@ -341,7 +428,7 @@ function construct(html, lt) {
   if (next === '!' || next === '?' || next === '/') {
     // A doctype or a bogus comment, "</>" included: it ends at the first '>'.
     const gt = html.indexOf('>', lt + 2);
-    return { end: gt < 0 ? n : gt + 1 };
+    return { end: gt < 0 ? n : gt + 1, cdata: html.startsWith('<![CDATA[', lt) };
   }
   return { end: lt + 1 };
 }
@@ -435,12 +522,14 @@ export function splitHtml(html, what) {
   let moduleStart = -1;
   const css = [];
   let rest = '';
+  let cdata = false;
   let i = 0;
   while (i < html.length) {
     const lt = html.indexOf('<', i);
     if (lt < 0) { rest += html.slice(i); break; }
     rest += html.slice(i, lt);
     const c = construct(html, lt);
+    if (c.cdata) cdata = true;
     // The text ends inside a tag; the browser drops it.
     if (c.end < 0) { rest += html.slice(lt); break; }
     const name = c.startTag;
@@ -474,6 +563,12 @@ export function splitHtml(html, what) {
       moduleStart = gt + 1;
     }
   }
+  // HTML ends this "comment" at the first '>'; SVG and MathML read text up to "]]>", so what
+  // follows could be markup the handler check below never sees.
+  if (cdata) {
+    scriptErrors.push(`${what} has a <![CDATA[ section; a browser reads it as a comment in HTML and as text inside <svg> and <math>,`
+      + ' so write the text without it');
+  }
   const scan = scanHandlers(rest, TEXT_ELEMENTS);
   for (const name of scan.handlers) {
     handlerErrors.push(`${what} uses the inline handler ${name}=; Jenkins's CSP blocks it, attach the handler in the module`);
@@ -493,6 +588,28 @@ export function splitHtml(html, what) {
 const FORM_FROM_MAX_CHARS = 200;
 const FORM_FROM_MAX_CODE_BYTES = 512 * 1024;
 const FORM_FROM_FIELDS = ['module', 'html', 'css', 'schema', 'defaultJson'];
+
+// The named arguments Jenkins binds: the @DataBoundConstructor parameter and the @DataBoundSetter
+// names of UiParameterDefinition (description is ParameterDefinition's) and of UiPanelStep.
+export const FIELDS = {
+  uiParameter: ['name', 'description', 'runtime', 'formFrom', ...FORM_FROM_FIELDS, 'sandbox'],
+  uiPanel: ['title', 'runtime', 'module', 'html', 'css', 'data', 'sandbox'],
+};
+// Fields that hold browser code, where a "${...}" is most often JavaScript and not Groovy.
+const CODE_FIELDS = ['module', 'html', 'css'];
+// "${env.TEAM}": a Groovy property path and nothing else. Sticky, so it is tried at one offset.
+const PLAIN_INTERPOLATION = /\$\{\s*[A-Za-z_][\w.]*\s*\}/y;
+
+/** Levenshtein distance between two names. */
+function distance(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
 
 export function formFromPathError(p) {
   if (p.length > FORM_FROM_MAX_CHARS) return `formFrom is ${p.length} characters; the limit is ${FORM_FROM_MAX_CHARS}`;
@@ -567,18 +684,32 @@ async function checkFolder(root, rel, runtime, report) {
   } else if (runtime !== 'schema-form') {
     report('error', `${rel} has no form.mjs and no <script type="module"> in form.html; a form needs a module unless runtime is 'schema-form'`);
   }
+  if (moduleFile && runtime !== 'schema-form' && !moduleFile.text.includes('setValue')) at(moduleFile.file)('warning', NEVER_SETS);
   let schema;
+  let schemaOk = schemaText !== null;
   if (schemaText !== null) {
-    schema = parseJson('schema.json', schemaText, at('schema.json'));
-    if (schema !== undefined) checkSchema(schema, '', at('schema.json'));
+    const schemaAt = (level, message, keyPath) => {
+      if (level === 'error') schemaOk = false;
+      // A keyword's own line and column in schema.json, as for a module error.
+      const key = keyPath && keyOffsets(schemaText).get(JSON.stringify(keyPath));
+      report(level, `${rel}/schema.json${key === undefined ? '' : `:${lineOf(schemaText, key)}:${columnOf(schemaText, key)}`}: ${message}`);
+    };
+    schema = parseJson('schema.json', schemaText, schemaAt);
+    if (schema !== undefined) checkSchema(schema, '', schemaAt);
   }
-  if (defaultText !== null) parseJson('default.json', defaultText, at('default.json'));
+  const defaultValue = defaultText === null ? undefined : parseJson('default.json', defaultText, at('default.json'));
+  if (schemaOk && (defaultText === null || defaultValue !== undefined)) {
+    checkDefault(schema, defaultValue, 'default.json', defaultText === null ? (level, message) => report(level, `${rel}: ${message}`) : at('default.json'));
+  }
   if (runtime === 'schema-form' && schema?.type !== 'object') {
     report('error', `runtime 'schema-form' needs ${rel}/schema.json with "type": "object"`);
   }
 }
 
 const NO_CALLS = 'no uiParameter or uiPanel call found';
+// Added to JSON.parse's "Bad escaped character" for a '...' or "..." string: '\\d' reaches JSON as \d.
+const GROOVY_BACKSLASH = ". Groovy reads \\\\ in a '...' string as one backslash, and JSON needs two for one:"
+  + ' write four, as in \\\\\\\\d for the pattern \\d';
 
 /**
  * Checks one Jenkinsfile's text; returns [{ level, line, column, message }].
@@ -609,11 +740,27 @@ export async function checkSource(src, { root } = {}) {
         return undefined;
       }
       if (token.dynamic) {
-        report('warning', `${key} is a "..." GString with \${...}; use '...' or '''...''' so the value is checked and fixed`, token.start);
+        // Groovy compiles what stands in ${...}. A property path may be meant; anything else in browser code is most often JavaScript.
+        const code = CODE_FIELDS.includes(key) ? token.braces.find((at) => { PLAIN_INTERPOLATION.lastIndex = at; return !PLAIN_INTERPOLATION.test(src); }) : undefined;
+        if (code !== undefined) {
+          report('error', `${key} is a "..." GString: Groovy evaluates \${...} before the browser sees it, and compiles this one as Groovy code.`
+            + ` Use '...' or '''...'''. To insert a Groovy value on purpose, write only a variable in it, such as \${env.TEAM}`, code);
+        } else {
+          report('warning', `${key} is a "..." GString with \${...}; use '...' or '''...''' so the value is checked and fixed`, token.start);
+        }
         return undefined;
       }
       return token;
     };
+    for (const { key, start, comma } of call.keys) {
+      // Groovy stops at the name: "expecting ')', found 'defaultJson'".
+      if (!comma) report('error', `a comma is missing before '${key}', so Jenkins cannot compile the file`, start);
+      const known = FIELDS[call.name];
+      if (known.includes(key)) continue;
+      const nearest = known.map((name) => [distance(key.toLowerCase(), name.toLowerCase()), name]).sort((a, b) => a[0] - b[0])[0];
+      report('error', `unknown field '${key}'; ${nearest[0] <= Math.max(key.length, nearest[1].length) / 2
+        ? `did you mean '${nearest[1]}'?` : `${call.name} takes ${known.join(', ')}`}`, start);
+    }
 
     const nameKey = call.name === 'uiParameter' ? 'name' : 'title';
     if (!(nameKey in call.args)) report('error', `${nameKey} is required`);
@@ -629,14 +776,28 @@ export async function checkSource(src, { root } = {}) {
 
     const schemaToken = field('schema');
     let schema;
+    let schemaOk = Boolean(schemaToken);
+    // Reports on JSON written in a Groovy string, where Groovy has already read each \\ as one backslash.
+    const jsonAt = (token) => (level, message) => report(level, message
+      + (token.badEscapes && message.includes('Bad escaped character') ? GROOVY_BACKSLASH : ''), token.start);
     if (schemaToken) {
-      const at = (level, message) => report(level, message, schemaToken.start);
+      const at = (level, message, keyPath) => {
+        if (level === 'error') schemaOk = false;
+        // A keyword's own line and column, where the schema text holds it; else the start of the schema.
+        const key = keyPath && keyOffsets(schemaToken.value).get(JSON.stringify(keyPath));
+        if (key === undefined) jsonAt(schemaToken)(level, message);
+        else report(level, message, sourceOffset(schemaToken, key));
+      };
       schema = parseJson('schema', schemaToken.value, at);
       if (schema !== undefined) checkSchema(schema, '', at);
     }
     for (const key of ['defaultJson', 'data']) {
       const token = field(key);
-      if (token) parseJson(key, token.value, (level, message) => report(level, message, token.start));
+      const value = token ? parseJson(key, token.value, jsonAt(token)) : undefined;
+      // A default the checker could not read (a variable, bad JSON) is not checked; a missing one is {}.
+      if (key === 'defaultJson' && schemaOk && call.name === 'uiParameter' && !('formFrom' in call.args) && (token ? value !== undefined : !(key in call.args))) {
+        checkDefault(schema, value, key, (level, message) => report(level, message, token?.start));
+      }
     }
     const htmlToken = field('html');
     let htmlModule = null;
@@ -675,6 +836,11 @@ export async function checkSource(src, { root } = {}) {
     } else if (!('module' in call.args) && !formFrom && runtime !== 'schema-form' && call.name === 'uiParameter') {
       report('error', `module is required unless runtime is 'schema-form'`);
     }
+    // A panel only reads ui.value, and schema-form writes the value itself.
+    const code = moduleToken ? moduleToken.value : htmlModule?.text;
+    if (call.name === 'uiParameter' && runtime !== 'schema-form' && code !== undefined && !code.includes('setValue')) {
+      report('warning', NEVER_SETS, (moduleToken ?? htmlToken).start);
+    }
     if (runtime === 'schema-form' && call.name === 'uiParameter' && schema !== undefined && schema?.type !== 'object') {
       report('error', `runtime 'schema-form' needs a schema whose type is "object"`, schemaToken?.start);
     }
@@ -693,10 +859,24 @@ export async function checkSource(src, { root } = {}) {
   return problems.sort((a, b) => a.line - b.line || a.column - b.column);
 }
 
+const USAGE = `usage: pnpm --dir js check <Jenkinsfile> [more Jenkinsfiles]
+       node js/scripts/check.mjs <Jenkinsfile> [more Jenkinsfiles]
+
+Checks every uiParameter and uiPanel call of each file and prints what Jenkins
+or the browser would refuse, with Jenkinsfile line numbers.
+Paths are relative to the directory you run the command from. A formFrom
+folder is read from the Git top level of its Jenkinsfile and checked with it.
+Exit status: 0 no errors (warnings allowed), 1 an error or a file with no
+call to check, 2 no file given.`;
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const files = process.argv.slice(2);
+  if (files.includes('--help') || files.includes('-h')) {
+    console.log(USAGE);
+    process.exit(0);
+  }
   if (files.length === 0) {
-    console.error('usage: check.mjs <Jenkinsfile> [...]');
+    console.error(USAGE);
     process.exit(2);
   }
   // `pnpm --dir js check <file>` runs this in js/; pnpm puts the caller's directory in INIT_CWD.
@@ -709,7 +889,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     try {
       src = readFileSync(full, 'utf8');
     } catch (e) {
-      console.error(`${file}: cannot read: ${e.code ?? e.message}`);
+      console.error(e.code === 'EISDIR'
+        ? `${file}: is a folder; pass a Jenkinsfile. A formFrom folder is checked through the Jenkinsfile that names it`
+        : `${file}: cannot read: ${e.code ?? e.message}`);
       errors++;
       continue;
     }
