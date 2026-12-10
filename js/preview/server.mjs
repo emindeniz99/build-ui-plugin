@@ -293,6 +293,57 @@ export function answerQuery(fixtures, id, args, dataFile) {
   return hit.error === undefined ? { status: 200, body: hit.answer, delay: hit.delay } : { status: 400, body: { error: hit.error }, delay: hit.delay };
 }
 
+/**
+ * The fields js/types/build-ui.d.ts marks as required in the answers of the providers the plugin ships, copied
+ * by hand. A key names where they sit: '' is the answer itself, 'x' its property x, 'x[]' each entry of its
+ * list x and '[]' each entry of an answer that is a list.
+ */
+export const ANSWER_FIELDS = {
+  jenkinsRuns: { '[]': ['number', 'displayName', 'description', 'result', 'building', 'timestamp', 'duration', 'url'] },
+  gitRefs: {
+    '': ['branches', 'tags', 'total'], 'branches[]': ['name', 'sha', 'repository'], 'tags[]': ['name', 'sha', 'repository'], total: ['branches', 'tags'],
+  },
+  argoCdApp: { '': ['name', 'project', 'namespace', 'health', 'sync', 'revision', 'operation', 'reconciledAt', 'images'] },
+  dataSources: { '': ['providers', 'argoCdServers'] },
+};
+
+/** JSON Pointers of the required fields a shipped provider's answer lacks, each at the first place that lacks it. */
+function missingFields(id, answer) {
+  const missing = [];
+  for (const [at, fields] of Object.entries(ANSWER_FIELDS[id] ?? {})) {
+    const key = at.replace('[]', '');
+    const holder = key === '' ? answer : answer?.[key];
+    if (key !== '' && holder === undefined) continue; // reported as missing from the answer itself
+    const base = key === '' ? '' : `/${key}`;
+    let items = [[holder, base]];
+    if (at.endsWith('[]')) items = Array.isArray(holder) ? holder.map((item, i) => [item, `${base}/${i}`]) : [];
+    for (const field of fields) {
+      const lacking = items.find(([item]) => !isObject(item) || !(field in item));
+      if (lacking) missing.push(`${lacking[1]}/${field}`);
+    }
+  }
+  return missing;
+}
+
+/**
+ * Warnings about a data file: an answer for a shipped provider that lacks a field Jenkins sends in every
+ * answer. A form that reads the field works on Jenkins and fails in the preview. Throws on a broken entry.
+ */
+export function fixtureWarnings(fixtures, dataFile) {
+  const warnings = [];
+  for (const [id, entry] of Object.entries(fixtures ?? {})) {
+    const cases = casesOf(id, entry);
+    cases.forEach((c, i) => {
+      const lacks = c.error === undefined ? missingFields(id, c.answer) : [];
+      if (lacks.length === 0) return;
+      const [it, sends] = lacks.length === 1 ? ['it', 'sends it'] : ['them', 'sends them'];
+      warnings.push(`${dataFile}: warning: ${isObject(entry) && '$cases' in entry ? `the answer of case ${i + 1} of '${id}'` : `the answer of '${id}'`}`
+        + ` lacks ${lacks.join(', ')}. Jenkins ${sends} in every answer (js/types/build-ui.d.ts), so a form that reads ${it} fails in the preview only; add ${it}`);
+    });
+  }
+  return warnings;
+}
+
 function readFixtures(file) {
   if (!file) return null;
   const text = readFileSync(file, 'utf8');
@@ -348,10 +399,10 @@ export async function startPreview({ target, param, data, port = 4380, root, run
   const options = { target, param, root, runtime };
   const first = await loadForms(options);
   if (param && first.params.length === 0) throw new Error(`no uiParameter named '${param}' in ${target}`);
-  // Fail at start on a broken data file.
-  for (const [id, entry] of Object.entries(readFixtures(data) ?? {})) {
-    try { casesOf(id, entry); } catch (e) { throw new Error(`${data}: ${e.message}`); }
-  }
+  const dataName = data && path.basename(data);
+  const fixtures = readFixtures(data); // fail at start on a broken data file
+  let dataWarnings;
+  try { dataWarnings = fixtureWarnings(fixtures, dataName); } catch (e) { throw new Error(`${data}: ${e.message}`); }
 
   const store = contentStore();
   const tokens = new Map(); // sandbox module tokens, single use as in SandboxTokens
@@ -420,7 +471,9 @@ export async function startPreview({ target, param, data, port = 4380, root, run
         } catch (e) {
           current = { params: [], problems: [`cannot read ${target}: ${e.message}`], watched: [] };
         }
-        html(res, page({ title: path.relative(process.env.INIT_CWD ?? process.cwd(), target) || target, ...current }, store));
+        // The data file may have changed since the start; the page lists what the terminal listed then.
+        try { dataWarnings = fixtureWarnings(readFixtures(data), dataName); } catch (e) { dataWarnings = [`${dataName}: error: ${e.message}`]; }
+        html(res, page({ title: path.relative(process.env.INIT_CWD ?? process.cwd(), target) || target, ...current, problems: [...current.problems, ...dataWarnings] }, store));
       } else if (req.method === 'GET' && p.startsWith('/build-ui/query/')) {
         let args;
         try {
@@ -432,7 +485,7 @@ export async function startPreview({ target, param, data, port = 4380, root, run
         const id = decodeURIComponent(p.slice('/build-ui/query/'.length));
         let answer;
         try {
-          answer = answerQuery(readFixtures(data), id, args, data && path.basename(data));
+          answer = answerQuery(readFixtures(data), id, args, dataName);
         } catch (e) {
           answer = { status: 500, body: { error: `preview: cannot read ${data}: ${e.message}` } };
         }
@@ -527,7 +580,8 @@ export async function startPreview({ target, param, data, port = 4380, root, run
   return {
     url,
     server,
-    problems: [...first.problems, ...first.params.filter((p) => p.error).map((p) => `${p.name}: the page shows the JSON field instead of this form: ${p.error}`)],
+    problems: [...first.problems, ...first.params.filter((p) => p.error).map((p) => `${p.name}: the page shows the JSON field instead of this form: ${p.error}`),
+      ...dataWarnings],
     close() {
       clearTimeout(timer);
       closing.abort();

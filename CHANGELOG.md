@@ -101,7 +101,9 @@ history.
   request without control characters.
 - The preview's data file can answer a query late (`"$delay"`) or with an
   error (`"$error"`), so you see a form's loading and error states before it
-  reaches Jenkins.
+  reaches Jenkins. The preview warns when an answer in that file for
+  `jenkinsRuns`, `gitRefs`, `argoCdApp` or `dataSources` lacks a field
+  Jenkins always sends.
 - Types for form modules (`js/types/build-ui.d.ts`) for editors, and
   `pnpm --dir js typecheck <files>`.
 - Examples: a reference form, parallel environment deploys, a release form

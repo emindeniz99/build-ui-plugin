@@ -869,9 +869,11 @@ and a case without `args` matches any query:
 
 ```json
 {
-  "gitRefs": { "branches": [{ "name": "main", "sha": "3f2a9c1", "repository": "https://git.example.com/app.git" }], "tags": [] },
+  "gitRefs": { "branches": [{ "name": "main", "sha": "3f2a9c1", "repository": "https://git.example.com/app.git" }], "tags": [],
+    "total": { "branches": 1, "tags": 0 } },
   "jenkinsRuns": { "$cases": [
-    { "args": { "parameter": "DEPLOY" }, "answer": [{ "number": 42, "result": "SUCCESS", "config": { "env": "dev" } }] },
+    { "args": { "parameter": "DEPLOY" }, "answer": [{ "number": 42, "displayName": "#42", "description": null, "result": "SUCCESS",
+      "building": false, "timestamp": 1792000000000, "duration": 61000, "url": "job/preview/42/", "config": { "env": "dev" } }] },
     { "answer": [] }
   ] }
 }
@@ -881,6 +883,14 @@ A query with no matching entry fails in the form with a message that names
 the provider and the file, and the terminal prints it.
 [`examples/preview-data.json`](./examples/preview-data.json) answers every
 query of the examples.
+
+Write an answer for `jenkinsRuns`, `gitRefs`, `argoCdApp` or `dataSources`
+with every field Jenkins sends, as above. When one lacks a field that
+[`js/types/build-ui.d.ts`](./js/types/build-ui.d.ts) marks as required, such
+as `total` of `gitRefs`, the preview prints a warning when it starts and
+lists it on the page under *Checker*: a form that reads the field would work
+on Jenkins and fail in the preview. The preview does not check answers of
+other providers.
 
 To see your form while a query runs and after one fails, add `"$delay"` or
 `"$error"` to a case, or to an answer that is a JSON object:

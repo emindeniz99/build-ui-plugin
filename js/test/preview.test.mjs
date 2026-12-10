@@ -8,7 +8,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CSP, answerQuery, startPreview, valueErrors } from '../preview/server.mjs';
+import { ANSWER_FIELDS, CSP, answerQuery, fixtureWarnings, startPreview, valueErrors } from '../preview/server.mjs';
 import { validate } from '../preview/schema.mjs';
 
 const at = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -195,6 +195,74 @@ test('a fixture keyword the preview does not read is refused with the place and 
   } finally {
     rmSync(dir, { recursive: true });
   }
+});
+
+test('an answer for a shipped provider that lacks a field Jenkins always sends gets a warning', async () => {
+  // The examples' own fixture had no gitRefs "total": a form that pages with it (README » Data providers)
+  // worked on Jenkins and threw in the preview, where the author looks first.
+  const ref = { name: 'main', sha: '3f2a9c1', repository: 'https://git.example.com/app.git' };
+  const run = { number: 7, displayName: '#7', description: null, result: null, building: true, timestamp: 0, duration: 0, url: 'job/preview/7/' };
+  const { url: _url, ...runWithoutUrl } = run;
+  const { sha: _sha, ...refWithoutSha } = ref;
+  const hint = (one) => (one
+    ? 'Jenkins sends it in every answer (js/types/build-ui.d.ts), so a form that reads it fails in the preview only; add it'
+    : 'Jenkins sends them in every answer (js/types/build-ui.d.ts), so a form that reads them fails in the preview only; add them');
+  assert.deepEqual(fixtureWarnings({
+    gitRefs: { branches: [ref], tags: [] },
+    jenkinsRuns: { $cases: [{ args: { limit: 1 }, answer: [run] }, { answer: [run, runWithoutUrl, runWithoutUrl] }, { $error: 'no job' }] },
+    argoCdApp: { $delay: 5, name: 'web', project: 'shop', namespace: 'web', health: 'Healthy', sync: 'Synced', revision: '4c1e9a0', operation: null, reconciledAt: null },
+    dataSources: { providers: [], argoCdServers: [] },
+    pods: { anything: 'a provider the plugin does not ship is not checked' },
+  }, 'f.json'), [
+    `f.json: warning: the answer of 'gitRefs' lacks /total. ${hint(true)}`,
+    `f.json: warning: the answer of case 2 of 'jenkinsRuns' lacks /1/url. ${hint(true)}`,
+    `f.json: warning: the answer of 'argoCdApp' lacks /images. ${hint(true)}`,
+  ]);
+  assert.deepEqual(fixtureWarnings({ gitRefs: { branches: [ref, refWithoutSha], tags: [refWithoutSha], total: { branches: 2 } } }, 'f.json'),
+    [`f.json: warning: the answer of 'gitRefs' lacks /branches/1/sha, /tags/0/sha, /total/tags. ${hint(false)}`]);
+
+  // What the repository shows as a data file must not warn itself.
+  const data = path.join(examples, 'preview-data.json');
+  assert.deepEqual(fixtureWarnings(JSON.parse(readFileSync(data, 'utf8')), 'preview-data.json'), []);
+  const readme = readFileSync(at('../../README.md'), 'utf8');
+  const blocks = [...readme.slice(readme.indexOf('### Preview a form locally')).matchAll(/```json\n([\s\S]*?)```/g)];
+  assert.ok(blocks.length >= 2, 'the README shows data files');
+  for (const [, block] of blocks) assert.deepEqual(fixtureWarnings(JSON.parse(block), 'README'), [], block);
+
+  // The terminal gets the warning when the preview starts, and the page lists it with the checker's findings.
+  const dir = tempDir({
+    Jenkinsfile: "uiParameter(name: 'S', module: 'export default function mount() {}')\n",
+    'data.json': JSON.stringify({ gitRefs: { branches: [], tags: [] } }),
+  });
+  try {
+    await withPreview({ target: path.join(dir, 'Jenkinsfile'), data: path.join(dir, 'data.json') }, async ({ url, problems }) => {
+      assert.deepEqual(problems, [`data.json: warning: the answer of 'gitRefs' lacks /total. ${hint(true)}`]);
+      assert.match(await (await fetch(url)).text(), /<li>data\.json: warning: the answer of 'gitRefs' lacks \/total\./);
+      // The file is read again on each page load, so a fixed file clears the line without a restart.
+      writeFileSync(path.join(dir, 'data.json'), JSON.stringify({ gitRefs: { branches: [], tags: [], total: { branches: 0, tags: 0 } } }));
+      assert.doesNotMatch(await (await fetch(url)).text(), /lacks/);
+    });
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test('the fields the preview expects of a shipped provider are the ones the types require', () => {
+  // ANSWER_FIELDS is copied by hand from build-ui.d.ts. A field added to an answer type and not to the list
+  // would never be warned about, and a field made optional would be warned about wrongly.
+  const dts = readFileSync(at('../types/build-ui.d.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const required = (name) => {
+    const body = new RegExp(`interface ${name} \\{([\\s\\S]*?)\\}`).exec(dts)[1];
+    return [...new Set([...body.matchAll(/(\w+)(\??):/g)].filter((m) => m[2] === '').map((m) => m[1]))];
+  };
+  assert.deepEqual(ANSWER_FIELDS.jenkinsRuns['[]'], required('JenkinsRun'));
+  assert.deepEqual(ANSWER_FIELDS.gitRefs[''], required('GitRefs'));
+  assert.deepEqual(ANSWER_FIELDS.gitRefs['branches[]'], required('GitRef'));
+  assert.deepEqual(ANSWER_FIELDS.gitRefs['tags[]'], required('GitRef'));
+  assert.deepEqual(ANSWER_FIELDS.gitRefs.total, /total: \{ (\w+): number; (\w+): number \}/.exec(dts).slice(1));
+  assert.deepEqual(ANSWER_FIELDS.argoCdApp[''], required('ArgoCdApp'));
+  assert.deepEqual(ANSWER_FIELDS.dataSources[''], required('DataSources'));
+  assert.deepEqual(Object.keys(ANSWER_FIELDS), /interface Providers \{([\s\S]*?)\n\}/.exec(dts)[1].match(/^  \w+(?=:)/gm).map((k) => k.trim()));
 });
 
 test('the value verdict uses the controller\'s schema subset and messages', () => {
