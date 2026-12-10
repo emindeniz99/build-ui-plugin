@@ -242,6 +242,47 @@ class SandboxTest {
     }
 
     @Test
+    void aBrowserThatHasAPluginScriptIsNotSentItAgain() throws Exception {
+        // Every sandboxed form load asked for boot.js and its runtime (16 to 180 KB) and got the whole file each time.
+        for (String file : new String[] {"boot.js", "runtimes/preact11-htm3.js"}) {
+            HttpResponse<String> first = anonymous("build-ui-sandbox/" + file);
+            String tag = first.headers().firstValue("ETag").orElse("");
+            assertEquals('"' + ContentStore.sha256(first.body().getBytes(StandardCharsets.UTF_8)) + '"', tag, file);
+            assertEquals("no-cache", first.headers().firstValue("Cache-Control").orElse(""), "the browser still asks, so an upgrade shows at once");
+
+            // A browser may send several tags; nginx marks a tag weak and Jetty adds "--gzip" when they compress.
+            for (String sent : new String[] {tag, "\"other\", W/" + tag, tag.substring(0, tag.length() - 1) + "--gzip\""}) {
+                HttpResponse<String> again = http.send(HttpRequest.newBuilder(URI.create(j.getURL() + "build-ui-sandbox/" + file))
+                        .header("If-None-Match", sent).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(304, again.statusCode(), file + " with " + sent);
+                assertEquals("", again.body(), file);
+                assertEquals(tag, again.headers().firstValue("ETag").orElse(""), file);
+                assertEquals("*", again.headers().firstValue("Access-Control-Allow-Origin").orElse(""),
+                        "the frame reads the answer in CORS mode, a 304 included");
+            }
+            HttpResponse<String> changed = http.send(HttpRequest.newBuilder(URI.create(j.getURL() + "build-ui-sandbox/" + file))
+                    .header("If-None-Match", "\"" + "0".repeat(64) + "\"").build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, changed.statusCode(), "another version of the file is sent whole");
+            assertEquals(first.body(), changed.body(), file);
+        }
+    }
+
+    @Test
+    void aOneTimeModuleUrlIsNeverRevalidated() throws Exception {
+        // The token is spent by the first request; a tag would invite the browser to keep and replay the module.
+        job("boxed", sandboxed(MODULE));
+        page("job/boxed/build?delay=0sec");
+        String path = tokenPath(page("build-ui/frame?runtime=preact11-htm3&module=" + key(MODULE)));
+        HttpResponse<String> module = http.send(HttpRequest.newBuilder(URI.create(j.getURL() + path))
+                .header("If-None-Match", '"' + ContentStore.sha256(MODULE.getBytes(StandardCharsets.UTF_8)) + '"').build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, module.statusCode());
+        assertEquals(MODULE, module.body());
+        assertEquals("no-store", module.headers().firstValue("Cache-Control").orElse(""));
+        assertTrue(module.headers().firstValue("ETag").isEmpty(), "no tag on a module URL");
+    }
+
+    @Test
     void theUnprotectedEndpointRefusesEverythingOutsideItsAllowlist() throws Exception {
         job("boxed", sandboxed(MODULE));
         page("job/boxed/build?delay=0sec");

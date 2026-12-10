@@ -181,6 +181,11 @@ history.
   code. Configuration as Code: `unclassified.buildUi.sandboxAll`.
 - With approval on, sandboxed forms still need it; an approval given only for
   the sandbox does not carry over when a Jenkinsfile drops `sandbox: true`.
+- The sandbox's own scripts (the boot script and the runtimes) answer with
+  an `ETag`, and a browser that still has a file gets HTTP 304 in place of
+  the file. Chromium keeps no files for a sandboxed frame, so there each
+  form load downloads them as before (measured in Chromium 158; Firefox and
+  WebKit not measured).
 - The frame gets its document through `srcdoc` and inherits the page's
   Content Security Policy. A frame with a document of its own ran no script
   in WebKit, which reads `'self'` there as the frame's opaque origin.

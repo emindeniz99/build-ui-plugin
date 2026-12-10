@@ -610,7 +610,11 @@ covers the browser side: Chromium, Firefox and WebKit on Jenkins 2.541.1 and
 4. `SandboxAction` (`/build-ui-sandbox/`, an `UnprotectedRootAction`) serves,
    with `Access-Control-Allow-Origin: *`, the boot script and the runtime
    bundles from a fixed list (the request path is only a key into that list)
-   and `module/<token>.mjs`.
+   and `module/<token>.mjs`. The listed files carry `Cache-Control: no-cache`
+   and an `ETag`, the SHA-256 of the file; a request that names the tag gets
+   304 without the file (Tested, `SandboxTest`). A module URL keeps
+   `no-store` and gets no tag, so no browser keeps a module under a spent
+   token. What the tag saves depends on the browser: see "Measured" below.
 5. Tokens (`SandboxTokens`): 128 random bits from `SecureRandom`, bound to one
    content key, used up by the first request, valid for 60 s, at most
    10 000 held (the oldest goes first). The content key itself never reaches
@@ -637,6 +641,17 @@ module scripts load in CORS mode and need `Access-Control-Allow-Origin`;
 inline scripts, `eval` and `blob:` imports are blocked; the frame document
 request carries the viewer's cookies, and the frame's own requests carry
 none.
+
+Chromium keeps no file for a sandboxed frame (Measured 2026-12-10, Chromium
+158, `js/lab/cache-probe.mjs`): on a reload and on a new navigation the
+frame's requests for its scripts carried no `If-None-Match` and got the
+whole file, also for a file served `max-age=31536000, immutable`, while a
+module the page itself loads was asked for with its tag and got 304. So in
+Chromium the `ETag` of item 4 saves nothing, and a content hash in the URL
+would not either: every sandboxed form load downloads the boot script and
+its runtime (16 to 180 KB before compression). Winstone compresses
+responses with gzip by default (Fact: the `--compression` option of the
+winstone.jar that 2.541.1 ships). Firefox and WebKit are not measured.
 
 From the browser suite against Jenkins:
 
