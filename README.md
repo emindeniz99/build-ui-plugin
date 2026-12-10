@@ -764,9 +764,9 @@ Firefox and WebKit the code:
   headers to the frame;
 - cannot navigate the page;
 - cannot fetch from another host, load an image from one, or navigate its
-  frame to one, when Jenkins enforces its CSP. Jenkins sends the policy in
-  report-only mode unless an admin enforces it, and in that mode these
-  requests go through.
+  frame to one, when Jenkins enforces its CSP. Jenkins 2.591 and newer
+  enforce it by default. Older versions send the policy in report-only mode
+  unless an admin enforces it, and in that mode these requests go through.
 
 The `sandbox` attribute also withholds pop-ups and form submission (HTML
 standard; not tested here).
