@@ -2,6 +2,12 @@
 // Contract: export default async function mount({ root, ui, runtime, signal }) -> cleanup
 // The textarea next to the root is what the form submits; ui.setValue writes it.
 
+// In a function, and started once per page: Jenkins core loads the scripts of lazily rendered markup (its in-page
+// Build dialog) as classic scripts, once per tag. There a top-level `const rootURL` collides with core's global.
+(() => {
+if (window.buildUiHost) return;
+window.buildUiHost = true;
+
 const head = document.head.dataset;
 const rootURL = head.rooturl || '';
 const resURL = head.resurl || rootURL;
@@ -282,3 +288,4 @@ window.addEventListener('pagehide', (e) => {
 });
 
 mountAll();
+})();

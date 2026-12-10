@@ -188,6 +188,20 @@ validates them and nobody approves them. Choices and the facts behind them:
   in with `innerHTML`; enforced CSP drops inline event handlers in it without
   an error.
 - The checker reports `on*=` attributes and `<script>` in `html`.
+- The page loads `host.js` as a module, but the file is one function that
+  starts once per page, because Jenkins core also loads it as a classic
+  script. Core's `renderOnDemand` sets lazily rendered markup with
+  `innerHTML` and then loads each `<script src>` of it with `loadScript`,
+  whatever the tag's `type` says and once per tag (Fact:
+  `hudson-behavior.js` in 2.541.1). The in-page Build dialog of the "New job
+  page" experiment renders the build form that way. As a module-only file
+  `host.js` stopped there with `Identifier 'rootURL' has already been
+  declared`, against core's global, and each form in the dialog stayed a
+  JSON field with no message (Measured 2026-12-10 on 2.541.1 with the
+  experiment on for a signed-in user: 0 of 2 forms mounted before, 2 of 2
+  after). `e2e/host.spec.mjs` loads a form with core's own
+  `evalInnerHtmlScripts` on the old job page, because the experiment is a
+  per-user setting and the suite's Jenkins has no users.
 - Enforced mode is tested on a real Jenkins. Report-only mode, the default on
   a production Jenkins, is tested on a real Jenkins for the eval runtimes
   (section 12); it is the looser case.
@@ -451,17 +465,20 @@ serving plugins for it (about a year back), or when a needed API is newer.
 Java follows the baseline. CI always tests the minimum line and the current
 LTS line. Every raise goes in `CHANGELOG.md`.
 
-Size budgets (gzip): host 4.5 KB, sandbox boot script 2.5 KB, `preact11-htm3`
+Size budgets (gzip): host 6 KB, sandbox boot script 2.5 KB, `preact11-htm3`
 8 KB, `schema-form` 9 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 68 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 4.4, 2.1, 6.7, 7.4, 23.4, 19.5 and 66.7 KB
+taken in the commit that raises it. Today: 4.6, 2.1, 6.7, 7.4, 23.4, 19.5 and 66.7 KB
 (Vue 3.5.46 and Alpine 3.17.6). The host
 budget went from 3 to 4 KB with the sandbox, whose frame setup and message
 handling added 1 KB to `host.js`, and to 4.5 KB with `jenkins-look.css`,
 whose loading and wiring took `host.js` to 4217 bytes. `ui.watch` took
 `host.js` to 4593 of its 4608 bytes and the boot script from 1838 to 2206
-bytes, past its 2 KB, so the boot budget went to 2.5 KB. The next change to
-`host.js` needs a decision on its budget.
+bytes, past its 2 KB, so the boot budget went to 2.5 KB. The host budget
+went to 6 KB (6144 bytes) on 2026-12-10, a decision of that day's review:
+the function that lets Jenkins core load `host.js` as a classic script
+(section 4) took it to 4692 bytes, and the room left is for what a person
+sees while a form loads, fails or comes back after a refused value.
 
 ## 12. Alpine and Vue runtimes (Tested)
 
@@ -1279,8 +1296,8 @@ synthetic refs, 175 bytes a ref).
   form needs updates sooner than `watch`'s 5 s floor.
 - One watcher shared by the forms on a page. The cache already keeps the
   upstream at one call per period (Limits), so sharing would save only
-  requests to Jenkins, and `host.js` has 15 of its 4608 gzip bytes left
-  (section 11). Revisit when a page with many forms watching one query
+  requests to Jenkins, and `host.js` had 15 bytes of its budget left that
+  day (section 11). Revisit when a page with many forms watching one query
   loads the controller.
 
 ## 18. Jenkins as code (Job DSL, JCasC) (Tested)

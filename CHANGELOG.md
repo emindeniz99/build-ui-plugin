@@ -28,6 +28,8 @@ history.
   before its first build. `examples/jenkins-as-code/` holds a seed script and
   one `jenkins.yaml` with credentials, build-ui's settings and a job (tested).
 - Two forms on one page share one download of their runtime.
+- Forms also mount in the in-page Build dialog of Jenkins's "New job page"
+  experiment, where Jenkins loads a page's scripts as classic scripts.
 - Single-file forms and panels: `html` may hold the whole form or panel.
   The controller splits one `<script type="module">` into the module and
   every `<style>` into the CSS, and refuses classic or `src` scripts, two
