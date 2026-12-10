@@ -8,7 +8,10 @@
   form that cannot be read (formFrom), with the reason.
 -->
 <j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form">
-  <f:entry title="${it.name}" description="${it.formattedDescription}">
+  <!-- As core's own parameters do: the description is already formatted markup, so the entry
+       must not escape it again; the name is escaped here instead. -->
+  <j:set var="escapeEntryTitleAndDescription" value="false"/>
+  <f:entry title="${h.escape(it.name)}" description="${it.formattedDescription}">
     <div name="parameter" class="build-ui">
       <input type="hidden" name="name" value="${it.name}"/>
       <!-- "and" stops early, so blocked or unreadable code is never offered for approval. -->

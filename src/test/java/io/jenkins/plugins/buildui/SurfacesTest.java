@@ -20,6 +20,7 @@ import java.util.regex.Pattern;
 import javax.xml.transform.Source;
 import javax.xml.transform.stream.StreamSource;
 import org.htmlunit.Page;
+import org.htmlunit.html.HtmlPage;
 import org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition;
 import org.jenkinsci.plugins.workflow.job.WorkflowJob;
 import org.junit.jupiter.api.Test;
@@ -102,6 +103,29 @@ class SurfacesTest {
             String html = wc.goTo("job/free/build?delay=0sec").getWebResponse().getContentAsString();
             assertFalse(html.contains("evil"), "the stored path reached the page");
             assertTrue(html.contains("data-runtime=\"preact11-htm3\""), "form missing");
+        });
+    }
+
+    @Test
+    void aDescriptionIsEscapedOnceAndANameStaysText() throws Throwable {
+        sessions.then(j -> {
+            FreeStyleProject p = j.createFreeStyleProject("free");
+            UiParameterDefinition d = new UiParameterDefinition("A&B<i>");
+            d.setRuntime("schema-form");
+            d.setSchema("{\"type\":\"object\"}");
+            d.setDescription("the job's target & <b>version</b>");
+            p.addProperty(new ParametersDefinitionProperty(d));
+
+            JenkinsRule.WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false);
+            wc.getOptions().setJavaScriptEnabled(false);
+            HtmlPage page = wc.goTo("job/free/build?delay=0sec");
+            // The markup formatter has escaped the description; the entry must not escape it again,
+            // or the reader sees "job&#039;s" under the form's title.
+            assertTrue(page.asNormalizedText().contains("the job's target & <b>version</b>"), page.asNormalizedText());
+            String html = page.getWebResponse().getContentAsString();
+            // The entry no longer escapes its title for us, so the view must.
+            assertTrue(html.contains("A&amp;B&lt;i&gt;"), "name not escaped");
+            assertFalse(html.contains("A&B<i>"), "the name reached the page as markup");
         });
     }
 
