@@ -196,7 +196,29 @@ public final class Schema {
             } catch (Budgeted.Exhausted e) {
                 budget.spent = true;
                 errors.add(where(at) + "pattern " + pattern + " took too long to evaluate");
+            } catch (StackOverflowError e) {
+                // A repeated group such as (a|b)* recurses once per character, and Java reports
+                // the depth as an Error: a 500 page for the user, a stuck item in the queue.
+                errors.add(where(at) + "pattern " + pattern + " nests too deep for a value this long");
             }
+        }
+    }
+
+    /**
+     * Whether {@code pattern} matches the whole of {@code text}, within the
+     * time one document's patterns get. For a pattern one person wrote and a
+     * text another person chose.
+     *
+     * @throws IllegalArgumentException with the rest of a sentence about the
+     *     pattern: "took too long to evaluate" or "nests too deep for a value this long"
+     */
+    public static boolean matchesInBudget(Pattern pattern, String text) {
+        try {
+            return pattern.matcher(new Budgeted(text, System.nanoTime() + PATTERN_BUDGET_NANOS)).matches();
+        } catch (Budgeted.Exhausted e) {
+            throw new IllegalArgumentException("took too long to evaluate");
+        } catch (StackOverflowError e) {
+            throw new IllegalArgumentException("nests too deep for a value this long");
         }
     }
 

@@ -68,6 +68,22 @@ class HttpDataSourceTest {
     }
 
     @Test
+    void aSlowPatternCannotHoldAThreadForAValueAViewerChose() throws Exception {
+        // An admin writes the pattern, any viewer picks the value, and Java cannot interrupt a match:
+        // without a budget, each such query kept one thread busy for minutes.
+        HttpDataSource source = new HttpDataSource("svc", "https://status.example.com/api/{service}/health");
+        source.setPatterns("service = (.*?,){14}P");
+        long start = System.nanoTime();
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> fill(source, "{\"service\":\"1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30\"}"));
+        assertTrue(e.getMessage().contains("the pattern for argument 'service'"), e.getMessage());
+        assertTrue(e.getMessage().endsWith("took too long to evaluate"), e.getMessage());
+        assertTrue((System.nanoTime() - start) / 1_000_000 < 5000, "the budget is 50 ms");
+        source.setPatterns("service = [a-z-]+");
+        assertEquals("https://status.example.com/api/web-api/health", fill(source, "{\"service\":\"web-api\"}"));
+    }
+
+    @Test
     void anUnknownMissingOrNonStringArgumentFails() throws Exception {
         HttpDataSource source = new HttpDataSource("svc", "https://status.example.com/api/{service}");
         assertTrue(assertThrows(IllegalArgumentException.class, () -> fill(source, "{\"service\":\"a\",\"host\":\"b\"}"))

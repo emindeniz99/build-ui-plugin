@@ -575,7 +575,7 @@ unclassified:
 | `header` | Optional. Sends a *Secret text* credential's bare value under this header instead, for example `X-Api-Key` |
 | `items` | Optional JSON Pointer to the list in the answer |
 | `fields` | `name = /json/pointer` lines, read from each list element or, without `items`, from the answer. A `*` segment takes every element of an array; `~1` stands for a `/` inside a key. Without `fields` the whole answer goes back |
-| `patterns` | `name = regular expression` lines. A placeholder without a line accepts `[A-Za-z0-9._-]{1,100}` |
+| `patterns` | `name = regular expression` lines. A placeholder without a line accepts `[A-Za-z0-9._-]{1,100}`. A match gets 50 ms |
 | `cacheSeconds` | How long every viewer gets the same answer. Default 10; `0` asks the source on every query |
 
 How Jenkins sends each kind of credential:
@@ -792,7 +792,9 @@ a timer, a script) waits in the queue while the controller reads
   annotations and `x-` extensions. Any other keyword, `$ref` included, fails
   when the job is configured.
 - `pattern` is a Java regular expression. All patterns in one document
-  share a 50 ms budget; past it the value is rejected.
+  share a 50 ms budget; past it the value is rejected. So is a value too
+  long for a pattern that recurses once per character (`^(a|b)*$` on
+  100 000 characters).
 - `enum`, `const` and `uniqueItems` compare numbers by value, so `5.0`
   equals `5`.
 - Values over 32 KiB stay in `params` but do not become an environment

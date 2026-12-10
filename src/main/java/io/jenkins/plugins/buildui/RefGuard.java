@@ -88,8 +88,10 @@ public class RefGuard extends QueueTaskDispatcher {
         List<String> errors = new ArrayList<>();
         try {
             values.forEach((ui, json) -> ui.queueErrorsFor(json, job).forEach(e -> errors.add(ui.getName() + ": " + e)));
-        } catch (RuntimeException e) {
-            errors.add("could not check against the repository (" + e.getMessage() + ")");
+        } catch (RuntimeException | StackOverflowError e) {
+            // Also an Error: a check that ends without a list leaves the item blocked for good, with no reason shown.
+            errors.add("could not check against the repository ("
+                    + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()) + ")");
         }
         if (!errors.isEmpty()) {
             LOGGER.warning(() -> "Cancelling a queued build of " + job.getFullName() + ": " + String.join("; ", errors));

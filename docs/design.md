@@ -211,7 +211,12 @@ validates them and nobody approves them. Choices and the facts behind them:
 - Limits: 256 KiB per document, nesting depth 32, 1000 array items, 1000
   object properties, no duplicate keys, patterns up to 256 characters. All
   patterns of one document share a 50 ms budget: a per-string budget let a
-  value of thousands of strings cost minutes of controller CPU. Numbers parse
+  value of thousands of strings cost minutes of controller CPU. A data
+  source's argument pattern gets the same budget per match (an admin writes
+  it, any viewer picks the value). `^(a|b)*$` recurses once per character
+  and threw `StackOverflowError` on 120 000 characters, past the budget's
+  reach: the schema reports it as an error, because as an Error it was a 500
+  page for the user and a queue item blocked for good. Numbers parse
   as exact decimals (a double turned `1e400` into Infinity), and `enum`,
   `const` and `uniqueItems` compare them by value. No `$ref`; any keyword
   outside the subset fails when the job is configured.

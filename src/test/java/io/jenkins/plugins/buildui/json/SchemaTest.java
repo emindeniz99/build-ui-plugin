@@ -1,6 +1,7 @@
 package io.jenkins.plugins.buildui.json;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -75,6 +76,35 @@ class SchemaTest {
         long millis = (System.nanoTime() - start) / 1_000_000;
         assertEquals(List.of("/: pattern ^(.*?,){14}P took too long to evaluate"), e);
         assertTrue(millis < 2000, "took " + millis + " ms");
+    }
+
+    @Test
+    void aPatternThatRecursesOncePerCharacterIsAnErrorInTheListNotACrash() throws Exception {
+        // ^(a|b)*$ is an ordinary pattern. On a long value Java threw StackOverflowError: the user got
+        // Jenkins's error page with no reason, and a queued build of a formFrom job stayed blocked for good.
+        java.util.concurrent.atomic.AtomicReference<Object> result = new java.util.concurrent.atomic.AtomicReference<>();
+        Thread small = new Thread(null, () -> {
+            try {
+                result.set(errors("{\"type\":\"string\",\"pattern\":\"^(a|b)*$\"}", "\"" + "ab".repeat(100_000) + "\""));
+            } catch (Throwable t) {
+                result.set(t);
+            }
+        }, "small-stack", 512 * 1024);
+        small.start();
+        small.join(30_000);
+        assertEquals(List.of("/: pattern ^(a|b)*$ nests too deep for a value this long"), result.get());
+    }
+
+    @Test
+    void aPatternSomeoneElseWroteGetsTheSameBudgetOutsideASchema() {
+        java.util.regex.Pattern slow = java.util.regex.Pattern.compile("(.*?,){14}P");
+        String csv = "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30";
+        long start = System.nanoTime();
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> Schema.matchesInBudget(slow, csv));
+        assertEquals("took too long to evaluate", e.getMessage());
+        assertTrue((System.nanoTime() - start) / 1_000_000 < 2000, "the budget is 50 ms; two seconds allows for a slow machine");
+        assertTrue(Schema.matchesInBudget(java.util.regex.Pattern.compile("[a-z-]{1,40}"), "web-api"));
+        assertFalse(Schema.matchesInBudget(java.util.regex.Pattern.compile("[a-z-]{1,40}"), "web-api and more"), "the whole text must match");
     }
 
     @Test

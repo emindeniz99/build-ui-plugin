@@ -25,6 +25,7 @@ import hudson.model.Descriptor;
 import hudson.security.ACL;
 import hudson.util.FormValidation;
 import hudson.util.ListBoxModel;
+import io.jenkins.plugins.buildui.json.Schema;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
@@ -296,7 +297,14 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
         if (value.chars().allMatch(c -> c == '.')) {
             throw new IllegalArgumentException("argument '" + name + "' of " + who + " is empty or only dots");
         }
-        if (!allowed.getOrDefault(name, Pattern.compile(DEFAULT_PATTERN)).matcher(value).matches()) {
+        boolean matches;
+        try {
+            // Any viewer picks the value, and Java cannot interrupt a match that backtracks for minutes.
+            matches = Schema.matchesInBudget(allowed.getOrDefault(name, Pattern.compile(DEFAULT_PATTERN)), value);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("the pattern for argument '" + name + "' of " + who + " " + e.getMessage());
+        }
+        if (!matches) {
             throw new IllegalArgumentException("argument '" + name + "' of " + who + " does not match its pattern");
         }
         return value;
