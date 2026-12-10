@@ -6,7 +6,8 @@
 -->
 <j:jelly xmlns:j="jelly:core">
   <tr>
-    <td colspan="2" class="build-ui-panel">
+    <!-- The space below sets a panel apart from the next one's title and from the row after it. -->
+    <td colspan="2" class="build-ui-panel jenkins-!-padding-bottom-4">
       <h2>${it.title}</h2>
       <j:choose>
         <j:when test="${!it.runtimeAllowed}">

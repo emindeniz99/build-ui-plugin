@@ -222,6 +222,23 @@ test('a panel gets the same ui.job as a form, and a failing panel does not ask f
   await expect(page.getByRole('alert')).toContainText('boom');
 });
 
+test('two panels on a build page are set apart, so a title does not read as the end of the panel above', async ({ page, request }) => {
+  // The first panel ends in an element without a margin of its own, as a list or a table does.
+  await pipelineJob(request, 'panel-gap', `
+    uiPanel title: 'First', data: '{}', css: 'p { margin: 0 }',
+      module: 'export default function mount({ root }) { const p = document.createElement("p"); p.textContent = "first"; root.append(p) }'
+    uiPanel title: 'Second', data: '{}', module: 'export default function mount({ root }) { root.textContent = "second" }'`);
+  const n = await build(request, 'panel-gap');
+  await page.goto(`job/panel-gap/${n}/`);
+  await expect(page.locator('.build-ui-root[data-mounted="true"]')).toHaveCount(2);
+  const gap = await page.evaluate(() => {
+    const [first, second] = document.querySelectorAll('.build-ui-panel');
+    return second.querySelector('h2').getBoundingClientRect().top - first.querySelector('.build-ui-root').getBoundingClientRect().bottom;
+  });
+  // At least a line of space: 1rem is 16px in Jenkins's stylesheet.
+  expect(gap).toBeGreaterThanOrEqual(16);
+});
+
 /** A job with one form whose module (runtime none) is `module`. */
 async function moduleJob(request, name, module) {
   await pipelineJob(request, name, `
