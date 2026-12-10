@@ -1,7 +1,8 @@
 // The preview's own page script, outside every form: it shows each parameter's
-// value and the controller's verdict on it, lists CSP violations, and reloads
-// the page when the server reports a changed file. host.js writes the value
-// into the textarea without an event, so this polls the textarea.
+// value and the controller's verdict on it, says what JSON dropped from a value
+// passed to ui.setValue, lists CSP violations, and reloads the page when the
+// server reports a changed file. host.js writes the value into the textarea
+// without an event, so this polls the textarea.
 
 const cspList = document.querySelector('.preview-csp ul');
 document.addEventListener('securitypolicyviolation', (e) => {
@@ -11,13 +12,70 @@ document.addEventListener('securitypolicyviolation', (e) => {
   cspList.parentElement.hidden = false;
 });
 
+// host.js keeps `ui` to itself: ui.setValue(next) runs `textarea.value = JSON.stringify(next, null, 2)`.
+// To see `next`, this script (it runs before host.js) remembers the argument of such a stringify call, and
+// each textarea's value setter below claims it in the same turn. A sandboxed form sends JSON across its
+// frame's port, so its `next` never reaches this page.
+const stringify = JSON.stringify;
+const textareaValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+let lastStringify = null;
+JSON.stringify = function (value, replacer, space) {
+  const text = stringify.apply(this, arguments);
+  lastStringify = replacer === null && space === 2 ? { value, text } : null;
+  return text;
+};
+
+// host.js catches what a form throws while it loads, shows the message in the form and hands the Error to
+// console.error only. Its stack has the line of the module; the server turns that into the line of the file.
+const consoleError = console.error;
+const formErrors = new Map(); // parameter name -> what to do with its error
+console.error = function (...args) {
+  consoleError.apply(this, args);
+  if (args[0] === '[build-ui]') formErrors.get(args[1])?.(args[2]);
+};
+
+/** What JSON drops or changes in a value passed to ui.setValue, one line each; [] when JSON holds all of it. */
+function jsonLosses(x, at = '', inList = false) {
+  const say = (what, kept) => [`setValue got ${what}${at && ` at ${at}`}; JSON ${kept}`];
+  if (x === undefined || typeof x === 'function' || typeof x === 'symbol') {
+    return say(x === undefined ? 'undefined' : `a ${typeof x}`, at === '' ? 'keeps nothing' : inList ? 'keeps null' : 'drops the property');
+  }
+  if (typeof x === 'number' && !Number.isFinite(x)) return say(String(x), 'keeps null');
+  if (x === null || typeof x !== 'object') return [];
+  const type = [Set, Map, Date].find((t) => x instanceof t);
+  if (type) return say(`a ${type.name}`, `keeps ${stringify(x)}`);
+  if (typeof x.toJSON === 'function') return [];
+  return Object.entries(x).flatMap(([key, v]) => jsonLosses(v, `${at}/${key}`, Array.isArray(x)));
+}
+
 function follow(form) {
   const textarea = form.querySelector('textarea.build-ui-value');
   const name = form.querySelector('input[name="name"]').value;
   const panel = document.querySelector(`.preview-value[data-for="${CSS.escape(name)}"]`);
   const pre = panel.querySelector('.preview-json');
+  const lost = panel.querySelector('.preview-lost');
   const verdict = panel.querySelector('.preview-verdict');
   const list = panel.querySelector('.preview-errors');
+  const items = (lines) => lines.map((message) => Object.assign(document.createElement('li'), { textContent: message }));
+  Object.defineProperty(textarea, 'value', {
+    configurable: true,
+    get: () => textareaValue.get.call(textarea),
+    set(text) {
+      textareaValue.set.call(textarea, text);
+      const lines = lastStringify && lastStringify.text === text ? jsonLosses(lastStringify.value) : [];
+      lastStringify = null;
+      lost.replaceChildren(...items(lines.length > 5 ? [...lines.slice(0, 5), `and ${lines.length - 5} more`] : lines));
+    },
+  });
+  formErrors.set(name, async (error) => {
+    const key = form.querySelector('.build-ui-root')?.dataset.module;
+    const line = key ? Number(new RegExp(`/build-ui/${key}:(\\d+)`).exec(error?.stack)?.[1] ?? 0) : 0;
+    const res = await fetch('/_preview/form-error', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: stringify({ name, message: error?.message ?? String(error), line }),
+    });
+    const { at } = await res.json();
+    if (line) panel.querySelector('.preview-thrown').textContent = `The form threw this error at ${at ?? `line ${line} of its module`}.`;
+  });
   let shown = null;
   let asked = 0;
   async function update() {
@@ -27,16 +85,17 @@ function follow(form) {
     pre.textContent = text;
     const ticket = ++asked;
     const res = await fetch('/_preview/validate', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, value: text }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: stringify({ name, value: text }),
     });
     const { errors = [], error } = await res.json();
     if (ticket !== asked) return; // a newer value is on its way
     const all = error ? [error] : errors;
     panel.dataset.valid = String(all.length === 0);
     verdict.textContent = all.length === 0 ? 'The controller would accept this value.' : 'The controller would refuse this value:';
-    list.replaceChildren(...all.map((message) => Object.assign(document.createElement('li'), { textContent: message })));
+    list.replaceChildren(...items(all));
   }
-  textarea.addEventListener('input', update);
+  // Typed into the JSON field by hand: the text is the value, and nothing was lost on the way.
+  textarea.addEventListener('input', () => { lost.replaceChildren(); update(); });
   setInterval(update, 200);
   update();
 }

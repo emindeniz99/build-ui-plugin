@@ -30,7 +30,8 @@ pipeline {
           font: 600 .75rem/1 var(--font-family-mono, monospace); }
         .field { display: grid; gap: .5rem; }
         .ref { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem 1rem; }
-        .ref input { width: 22rem; font-family: var(--font-family-mono, monospace); }
+        .ref .field { width: min(22rem, 100%); min-width: 0; }
+        .ref input { width: 100%; font-family: var(--font-family-mono, monospace); }
         .chips { display: flex; flex-wrap: wrap; gap: .375rem; padding-bottom: .3rem; }
         .chip { min-height: 0; padding: .3rem .7rem; border-radius: 2rem; font: .8125rem var(--font-family-mono, monospace); }
         .chip[aria-pressed=true] { background: color-mix(in oklch, var(--c-accent) 14%, var(--c-card)); }
@@ -49,11 +50,14 @@ pipeline {
           transition: border-color var(--t), background-color var(--t), box-shadow var(--t); }
         input:hover + .face { border-color: var(--input-border-hover, #9ea6b8); }
         input:checked + .face { border-color: var(--c-accent); background: color-mix(in oklch, var(--c-accent) 6%, var(--c-card)); }
-        input:focus-visible + .face { border-color: var(--c-accent); box-shadow: 0 0 0 .25rem var(--focus-input-glow, #1f6feb26); }
+        @media (forced-colors: active) { input:checked + .face, .chip[aria-pressed=true] { outline: 3px solid Highlight; } }
+        input:focus-visible + .face, .chip:focus-visible, .switch input:focus-visible { outline: .2rem solid var(--c-text); outline-offset: 2px; box-shadow: none; }
         .tick { position: absolute; top: .875rem; right: .875rem; display: grid; place-items: center; width: 1.25rem; height: 1.25rem; flex: none;
           border-radius: 50%; box-shadow: inset 0 0 0 var(--bw) var(--c-line); color: transparent; transition: background-color var(--t), color var(--t); }
-        .tick svg { width: .75rem; height: .75rem; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+        .tick svg { width: .75rem; height: .75rem; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round;
+          visibility: hidden; }
         input:checked + .face .tick { background: var(--c-accent); box-shadow: none; color: var(--button-color--primary, #fff); }
+        input:checked + .face .tick svg { visibility: visible; }
 
         .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
         .toolbar input { flex: 1 1 14rem; max-width: 22rem; }
@@ -63,7 +67,7 @@ pipeline {
         @container (min-width: 44rem) { .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
         .name { padding-right: 2rem; font-size: .9375rem; font-weight: 600; }
         .state { display: flex; align-items: center; gap: .4rem; min-width: 0; font-size: .8125rem; }
-        .ref { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+        .state .ref { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
         .none { color: var(--c-muted); }
         .change { font: 700 .8125rem var(--font-family-mono, monospace); overflow-wrap: anywhere; }
         .when { color: var(--c-muted); font-size: .8125rem; }
@@ -85,7 +89,10 @@ pipeline {
         .switch input:checked { background: var(--c-accent); }
         .switch input:checked::before { transform: translateX(1rem); }
         .switch input:focus { box-shadow: none; }
-        .switch input:focus-visible { outline: none; box-shadow: 0 0 0 .25rem var(--focus-input-glow, #1f6feb26); }
+        @media (forced-colors: active) {
+          .switch input { border: 1px solid ButtonText; } .switch input::before { background: ButtonText; }
+          .switch input:checked { background: Highlight; } .switch input:checked::before { background: HighlightText; }
+        }
         .switch-text { display: grid; gap: .125rem; }
         .switch-text small { color: var(--c-muted); font-size: .8125rem; font-weight: 400; }
         .alert { margin: 0; color: color-mix(in oklch, var(--c-bad) 65%, var(--c-text)); }
@@ -115,7 +122,7 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
     const [runs, setRuns] = useState(null)
     const [error, setError] = useState(null)
     useEffect(() => {
-      ui.query('jenkinsRuns', { job: ui.job, limit: 50, parameter: ui.name }).then(setRuns, (e) => { setRuns([]); setError(e.message) })
+      ui.query('jenkinsRuns', { job: ui.job, limit: 50, parameter: ui.name }).then(setRuns, (e) => setError(e.message))
     }, [])
     const builds = useMemo(() => (runs || []).filter((run) => run.config), [runs])
     const lastByEnv = useMemo(() => {
@@ -126,7 +133,8 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
     const branches = [...new Set(builds.map((run) => run.config.branch))].slice(0, 4)
     const set = (patch) => { const next = { ...c, ...patch }; setC(next); ui.setValue(next) }
     const shown = ENVS.filter((e) => e.includes(search.trim()))
-    const loading = runs === null
+    // Unknown is not none: without the history no card says that nothing was built.
+    const unknown = runs ? null : error ? 'Could not load' : 'Loading…'
     const where = c.envs.length > 4 ? `${c.envs.length} environments` : and.format(c.envs)
     const from = html`<b>${and.format(c.services)}</b> from <b class="mono">${c.branch || '…'}</b>`
 
@@ -167,9 +175,9 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
             <input type="checkbox" name=${env} checked=${on} onChange=${() => set({ envs: toggle(ENVS, c.envs, env) })} />
             <span class="face"><${Tick} />
               <span class="name">${env}</span>
-              <span class="state">${loading ? 'Loading…' : last
+              <span class="state">${unknown || (last
                 ? html`<span class=${'dot ' + dot} aria-hidden="true"></span><span class="ref" title=${last.config.branch}>${last.config.branch}</span>`
-                : html`<span class="none">Nothing built yet</span>`}</span>
+                : html`<span class="none">Nothing built yet</span>`)}</span>
               ${on && last && last.config.branch !== c.branch && html`<span class="change">→ ${c.branch || '…'}</span>`}
               ${last && html`<span class="when">#${last.number} ${word} ${ago(last.timestamp)}</span>`}
             </span>

@@ -33,7 +33,8 @@ pipeline {
           font: 600 .75rem/1 var(--font-family-mono, monospace); }
         .field { display: grid; gap: .5rem; }
         .ref { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem 1rem; }
-        .ref input { width: 22rem; font-family: var(--font-family-mono, monospace); }
+        .ref .field { width: min(22rem, 100%); min-width: 0; }
+        .ref input { width: 100%; font-family: var(--font-family-mono, monospace); }
         .chips { display: flex; flex-wrap: wrap; gap: .375rem; padding-bottom: .3rem; }
         .chip { min-height: 0; padding: .3rem .7rem; border-radius: 2rem; font: .8125rem var(--font-family-mono, monospace); }
         .chip[aria-pressed=true] { background: color-mix(in oklch, var(--c-accent) 14%, var(--c-card)); }
@@ -48,11 +49,14 @@ pipeline {
           transition: border-color var(--t), background-color var(--t), box-shadow var(--t); }
         input:hover + .face { border-color: var(--input-border-hover, #9ea6b8); }
         input:checked + .face { border-color: var(--c-accent); background: color-mix(in oklch, var(--c-accent) 6%, var(--c-card)); }
-        input:focus-visible + .face { border-color: var(--c-accent); box-shadow: 0 0 0 .25rem var(--focus-input-glow, #1f6feb26); }
+        @media (forced-colors: active) { input:checked + .face, .chip[aria-pressed=true] { outline: 3px solid Highlight; } }
+        input:focus-visible + .face, .chip:focus-visible { outline: .2rem solid var(--c-text); outline-offset: 2px; box-shadow: none; }
         .tick { position: absolute; top: .875rem; right: .875rem; display: grid; place-items: center; width: 1.25rem; height: 1.25rem;
           border-radius: 50%; box-shadow: inset 0 0 0 var(--bw) var(--c-line); color: transparent; transition: background-color var(--t), color var(--t); }
-        .tick svg { width: .75rem; height: .75rem; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+        .tick svg { width: .75rem; height: .75rem; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round;
+          visibility: hidden; }
         input:checked + .face .tick { background: var(--c-accent); box-shadow: none; color: var(--button-color--primary, #fff); }
+        input:checked + .face .tick svg { visibility: visible; }
         .name { font-size: .9375rem; font-weight: 600; }
         .what, .when { color: var(--c-muted); font-size: .8125rem; }
         .what { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -81,7 +85,6 @@ pipeline {
         .seg .face { display: block; padding: .5rem 1.25rem; border-radius: var(--r); text-align: center; font-size: .875rem;
           transition: background-color var(--t), box-shadow var(--t); }
         .seg input:checked + .face { background: var(--c-card); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / .12), 0 0 0 1px var(--c-line); }
-        .seg input:focus-visible + .face { box-shadow: 0 0 0 .2rem var(--c-accent); }
         .about { margin: 0; color: var(--c-muted); font-size: .875rem; }
         .canary { display: grid; gap: .75rem; max-width: 30rem; padding: 1rem 1.25rem; border: var(--bw) solid var(--c-line); border-radius: var(--r); }
         .canary-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
@@ -153,7 +156,7 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
     const [argo, setArgo] = useState(false)
     const [cluster, setCluster] = useState({})
     useEffect(() => {
-      ui.query('jenkinsRuns', { job: ui.job, limit: 50, parameter: ui.name }).then(setRuns, (e) => { setRuns([]); setError(e.message) })
+      ui.query('jenkinsRuns', { job: ui.job, limit: 50, parameter: ui.name }).then(setRuns, (e) => setError(e.message))
       // Without an ArgoCD server the cards simply show no live status.
       ui.query('dataSources').then((d) => setArgo(d.argoCdServers.includes('default')), () => {})
     }, [])
@@ -179,7 +182,8 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
     const env = ENVS.find((e) => e.id === c.env)
     const strategy = STRATEGIES.find((s) => s.id === c.strategy)
     const staged = deploys.find((run) => run.result === 'SUCCESS' && run.config.env === 'staging' && run.config.ref === c.ref)
-    const loading = runs === null
+    // Unknown is not none: without the history no card says that nothing was deployed.
+    const unknown = runs ? null : error ? 'Could not load' : 'Loading…'
 
     return html`<div class="console">
       ${error && html`<p class="alert" role="alert">Could not load the deploy history: ${error}</p>`}
@@ -202,7 +206,7 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
               <span class="name">${s.id}</span>
               <span class="what">${s.what}</span>
               <span class="now">
-                <span class="caption">${loading ? 'Loading…' : live ? `On ${env.name}` : `Not on ${env.name} yet`}</span>
+                <span class="caption">${unknown || (live ? `On ${env.name}` : `Not on ${env.name} yet`)}</span>
                 ${live && html`<span class="ver">${on && live.config.ref !== c.ref
                   ? html`${live.config.ref} <span class="to">→ ${c.ref || '…'}</span>`
                   : `${live.config.ref} #${live.number}`}</span>`}
@@ -223,14 +227,14 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
             <input type="radio" name="env" value=${e.id} checked=${c.env === e.id} onChange=${() => set({ env: e.id })} />
             <span class="face"><${Tick} />
               <span class="env">${e.name}</span>
-              <span class="state">${loading ? 'Loading…' : last
+              <span class="state">${unknown || (last
                 ? html`<span class=${'dot ' + dot} aria-hidden="true"></span>${last.config.ref}`
-                : 'Nothing deployed yet'}</span>
+                : 'Nothing deployed yet')}</span>
               ${last && html`<span class="when">#${last.number} ${word} ${ago(last.timestamp)}</span>`}
             </span>
           </label>`
         })}</div>
-        ${c.env === 'prod' && !loading && html`<p class=${staged ? 'note ok' : 'note'}>
+        ${c.env === 'prod' && !unknown && html`<p class=${staged ? 'note ok' : 'note'}>
           <span class=${staged ? 'dot ok' : 'dot warn'} aria-hidden="true"></span>
           <span>${staged
             ? html`<b>${c.ref}</b> passed staging in #${staged.number}.`

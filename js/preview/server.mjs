@@ -16,6 +16,7 @@ import { readFileSync, statSync, watch } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   checkSchema, checkSource, contract, findCalls, formFromPathError, parseJson, readFormFolder, repoRoot, splitHtml, tokenize,
 } from '../scripts/check.mjs';
@@ -38,6 +39,11 @@ const FORM_FIELDS = ['module', 'html', 'css', 'schema', 'defaultJson'];
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const blank = (s) => s == null || s.trim() === '';
+/**
+ * Text that came with a request, as part of one terminal line. A page on another site can send requests to a
+ * loopback port; raw control characters (C0, DEL, C1) in a log line would retitle the terminal or forge lines.
+ */
+const printable = (text) => String(text).replace(/[\u0000-\u001f\u007f-\u009f]/g, '?');
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** The parts the controller derives from a form's fields (FormCode.of): the html split, CSS joined after css. */
@@ -62,6 +68,9 @@ function formCode({ module, html, css, schema, defaultJson }, files) {
   if (d !== null) parseJson(files ? 'default.json' : 'defaultJson', d, report);
   return {
     module: m ?? parts.module,
+    // The field that holds the module, and the line of that field's text on which the module starts.
+    moduleIn: m !== null ? 'module' : 'html',
+    moduleLine: m !== null || parts.module === null ? 1 : html.slice(0, parts.moduleStart).split('\n').length,
     html: parts.html,
     css: c === null ? parts.css : parts.css === null ? c : `${c}\n${parts.css}`,
     schemaText,
@@ -69,6 +78,16 @@ function formCode({ module, html, css, schema, defaultJson }, files) {
     defaultJson: d,
     error: errors[0] ?? null,
   };
+}
+
+/**
+ * The line of `src` on which a string literal's text starts, or null when the lines of the literal are not the
+ * lines of its value: a backslash at a line's end joins two lines, and an escape such as \n makes a line break.
+ */
+function firstLine(src, token) {
+  const raw = src.slice(token.contentStart, token.end - (token.contentStart - token.start));
+  const lines = (text) => text.split('\n').length;
+  return /\\\n/.test(raw) || lines(raw) !== lines(token.value) ? null : lines(src.slice(0, token.contentStart));
 }
 
 /** A string field of a call, or throws when it is not a plain literal the preview can read. */
@@ -141,6 +160,14 @@ export async function loadForms({ target, param, root, runtime: folderRuntime })
       const code = formCode(fields, formFrom !== null);
       Object.assign(p, code);
       p.formFrom = formFrom;
+      // Where line 1 of the module is in the author's file, so an error's module line can be named there.
+      // JavaScript also ends a line at a lone \r, U+2028 and U+2029; with one of those the lines differ.
+      p.moduleAt = null;
+      if (p.module !== null && !/\r(?!\n)|[\u2028\u2029]/.test(p.module)) {
+        const first = formFrom !== null ? 1 : firstLine(src, call.args[p.moduleIn]);
+        const file = formFrom !== null ? `${formFrom}/${p.moduleIn === 'module' ? 'form.mjs' : 'form.html'}` : path.basename(target);
+        if (first !== null) p.moduleAt = { file, line: first + p.moduleLine - 1 };
+      }
     } catch (e) {
       p.error = e.message;
     }
@@ -173,8 +200,10 @@ function parameterMarkup(p, store) {
     };
     body = `<div class="build-ui-root"${Object.entries(attrs).filter(([, v]) => v != null).map(([k, v]) => ` ${k}="${esc(v)}"`).join('')}></div>`;
   }
+  // f:entry with a title puts the description between the label and the control (lib/form/entry.jelly, 2.541.1 and 2.580.3).
   return `<div class="jenkins-form-item">
   <div class="jenkins-form-label">${esc(p.name)}</div>
+  ${p.description ? `<div class="jenkins-form-description">${esc(p.description)}</div>` : ''}
   <div class="setting-main">
     <div name="parameter" class="build-ui">
       <input type="hidden" name="name" value="${esc(p.name)}">
@@ -183,7 +212,6 @@ function parameterMarkup(p, store) {
       ${p.error ? '' : `<script type="module" src="${PLUGIN_URL}host.js"></script>`}
     </div>
   </div>
-  ${p.description ? `<div class="jenkins-form-description">${esc(p.description)}</div>` : ''}
 </div>`;
 }
 
@@ -192,7 +220,9 @@ function page({ title, params, problems }, store) {
   ${parameterMarkup(p, store)}
   <aside class="preview-value" data-for="${esc(p.name)}" aria-label="Value of ${esc(p.name)}">
     <h2>Value of ${esc(p.name)}</h2>
+    <p class="preview-thrown" role="status"></p>
     <pre class="preview-json"></pre>
+    <ul class="preview-lost"></ul>
     <p class="preview-verdict" role="status"></p>
     <ul class="preview-errors"></ul>
   </aside>
@@ -230,24 +260,144 @@ function framePage(runtime, moduleURL) {
 
 // ---- data providers -----------------------------------------------------
 
+/** The longest "$delay" a fixture may ask for, in milliseconds. */
+const MAX_DELAY = 60_000;
+
+/** A fixture entry's or case's "$delay" and "$error"; throws on a "$" key the preview does not read there. */
+function keywords(holder, where, known) {
+  const other = Object.keys(holder).find((key) => key.startsWith('$') && !known.includes(key));
+  if (other) {
+    throw new Error(`${where} has the key "${other}"; the preview reads ${known.map((key) => `"${key}"`).join(', ')} there.`
+      + ' An answer with a "$" key of its own goes in a case: { "$cases": [{ "answer": ... }] }');
+  }
+  const { $delay: delay = 0, $error: error } = holder;
+  if (typeof delay !== 'number' || !(delay >= 0 && delay <= MAX_DELAY)) {
+    throw new Error(`${where}: "$delay" must be a number of milliseconds from 0 to ${MAX_DELAY}, not ${JSON.stringify(delay)}`);
+  }
+  if (error !== undefined && typeof error !== 'string') {
+    throw new Error(`${where}: "$error" must be the message as a string, not ${JSON.stringify(error)}`);
+  }
+  return { delay, error };
+}
+
+/** One fixture entry as cases [{ args, answer, delay, error }]; a plain answer is one case that matches every query. */
+function casesOf(id, entry) {
+  if (!isObject(entry)) return [{ answer: entry }];
+  if (!('$cases' in entry)) {
+    const { $delay, $error, ...answer } = entry;
+    return [{ answer, ...keywords(entry, `'${id}'`, ['$cases', '$delay', '$error']) }];
+  }
+  if (!Array.isArray(entry.$cases) || Object.keys(entry).length !== 1) {
+    throw new Error(`'${id}': "$cases" must be a list and the only key of its entry; "$delay" and "$error" go in a case`);
+  }
+  return entry.$cases.map((c, i) => {
+    const where = `case ${i + 1} of '${id}'`;
+    if (!isObject(c)) throw new Error(`${where} must be an object such as { "args": {...}, "answer": ... }`);
+    return { args: c.args, answer: c.answer ?? null, ...keywords(c, where, ['$delay', '$error']) };
+  });
+}
+
+/** How many single-character edits turn a into b. */
+function distance(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
+/** The known id an author most likely meant by `id`: a typo away, else one with the same first word (gitBranches, gitRefs). */
+function nearest(id, known) {
+  const word = (text) => /^[a-z0-9]*/.exec(text)[0];
+  let best = null;
+  for (const k of known) {
+    const d = distance(id.toLowerCase(), k.toLowerCase());
+    if (d <= Math.min(2, k.length / 3) && (!best || d < best.d)) best = { k, d };
+  }
+  return best?.k ?? known.find((k) => word(k).length >= 3 && word(k) === word(id)) ?? null;
+}
+
 /**
  * Answers ui.query(id, args) from the fixtures: `fixtures[id]` is the answer
  * for any args, or { "$cases": [{ "args": {...}, "answer": ... }] } picks the
  * first case whose args all equal the query's (a case without args matches any).
+ * A case, or an answer that is an object, may hold "$delay" (the server waits
+ * that many milliseconds) and "$error" (the query fails with that message, as
+ * a provider on Jenkins fails: 400 and { error }, BuildUiAction.query).
+ * Returns { status, body } and the delay, when the answer has one.
  */
 export function answerQuery(fixtures, id, args, dataFile) {
   const missing = (why) => ({ status: 404, body: { error: `preview: ${why}` } });
-  if (!fixtures) return missing(`no data file, so data provider '${id}' has no answer; start the preview with --data <fixtures.json>`);
+  // An id that is not in the file may be a typo. The hint to add it must not invite the typo into the file:
+  // the form would then work here and fail on Jenkins.
+  const shipped = Object.keys(ANSWER_FIELDS);
+  const meant = shipped.includes(id) ? null : nearest(id, [...shipped, ...Object.keys(fixtures ?? {})]);
+  if (!fixtures) {
+    return missing(`no data file, so data provider '${id}' has no answer${meant ? ` (did you mean '${meant}'?)` : ''};`
+      + ' start the preview with --data <fixtures.json>');
+  }
   if (!Object.hasOwn(fixtures, id)) {
-    return missing(`${dataFile} has no entry for data provider '${id}' (args ${JSON.stringify(args)}); add "${id}": <answer>`);
+    const entry = `${dataFile} has no entry for data provider '${id}' (args ${JSON.stringify(args)})`;
+    if (shipped.includes(id)) return missing(`${entry}; add "${id}": <answer>`);
+    return missing(`${entry}. ${meant ? `Did you mean '${meant}'? ` : ''}On Jenkins an id that no plugin and no admin provides answers`
+      + ` "unknown data provider '${id}'". If your Jenkins has this provider, add "${id}": <answer> to ${dataFile}`);
   }
-  const entry = fixtures[id];
-  if (isObject(entry) && Array.isArray(entry.$cases) && Object.keys(entry).length === 1) {
-    const hit = entry.$cases.find((c) => !isObject(c.args) || Object.entries(c.args).every(([k, v]) => equal(args[k], v)));
-    if (!hit) return missing(`no case of '${id}' in ${dataFile} matches args ${JSON.stringify(args)}`);
-    return { status: 200, body: hit.answer ?? null };
+  const hit = casesOf(id, fixtures[id]).find((c) => !isObject(c.args) || Object.entries(c.args).every(([k, v]) => equal(args[k], v)));
+  if (!hit) return missing(`no case of '${id}' in ${dataFile} matches args ${JSON.stringify(args)}`);
+  return hit.error === undefined ? { status: 200, body: hit.answer, delay: hit.delay } : { status: 400, body: { error: hit.error }, delay: hit.delay };
+}
+
+/**
+ * The fields js/types/build-ui.d.ts marks as required in the answers of the providers the plugin ships, copied
+ * by hand. A key names where they sit: '' is the answer itself, 'x' its property x, 'x[]' each entry of its
+ * list x and '[]' each entry of an answer that is a list.
+ */
+export const ANSWER_FIELDS = {
+  jenkinsRuns: { '[]': ['number', 'displayName', 'description', 'result', 'building', 'timestamp', 'duration', 'url'] },
+  gitRefs: {
+    '': ['branches', 'tags', 'total'], 'branches[]': ['name', 'sha', 'repository'], 'tags[]': ['name', 'sha', 'repository'], total: ['branches', 'tags'],
+  },
+  argoCdApp: { '': ['name', 'project', 'namespace', 'health', 'sync', 'revision', 'operation', 'reconciledAt', 'images'] },
+  dataSources: { '': ['providers', 'argoCdServers'] },
+};
+
+/** JSON Pointers of the required fields a shipped provider's answer lacks, each at the first place that lacks it. */
+function missingFields(id, answer) {
+  const missing = [];
+  for (const [at, fields] of Object.entries(ANSWER_FIELDS[id] ?? {})) {
+    const key = at.replace('[]', '');
+    const holder = key === '' ? answer : answer?.[key];
+    if (key !== '' && holder === undefined) continue; // reported as missing from the answer itself
+    const base = key === '' ? '' : `/${key}`;
+    let items = [[holder, base]];
+    if (at.endsWith('[]')) items = Array.isArray(holder) ? holder.map((item, i) => [item, `${base}/${i}`]) : [];
+    for (const field of fields) {
+      const lacking = items.find(([item]) => !isObject(item) || !(field in item));
+      if (lacking) missing.push(`${lacking[1]}/${field}`);
+    }
   }
-  return { status: 200, body: entry };
+  return missing;
+}
+
+/**
+ * Warnings about a data file: an answer for a shipped provider that lacks a field Jenkins sends in every
+ * answer. A form that reads the field works on Jenkins and fails in the preview. Throws on a broken entry.
+ */
+export function fixtureWarnings(fixtures, dataFile) {
+  const warnings = [];
+  for (const [id, entry] of Object.entries(fixtures ?? {})) {
+    const cases = casesOf(id, entry);
+    cases.forEach((c, i) => {
+      const lacks = c.error === undefined ? missingFields(id, c.answer) : [];
+      if (lacks.length === 0) return;
+      const [it, sends] = lacks.length === 1 ? ['it', 'sends it'] : ['them', 'sends them'];
+      warnings.push(`${dataFile}: warning: ${isObject(entry) && '$cases' in entry ? `the answer of case ${i + 1} of '${id}'` : `the answer of '${id}'`}`
+        + ` lacks ${lacks.join(', ')}. Jenkins ${sends} in every answer (js/types/build-ui.d.ts), so a form that reads ${it} fails in the preview only; add ${it}`);
+    });
+  }
+  return warnings;
 }
 
 function readFixtures(file) {
@@ -285,6 +435,11 @@ async function body(req, limit = 1024 * 1024) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+/** A POST body as JSON, or undefined. The parser's own message quotes the body, so it must not reach the log. */
+async function jsonBody(req) {
+  try { return JSON.parse(await body(req)); } catch { return undefined; }
+}
+
 /**
  * Starts the preview. Options: target (Jenkinsfile or folder, absolute or
  * relative to cwd), param, data, port (0 picks one), root, runtime, host
@@ -300,11 +455,15 @@ export async function startPreview({ target, param, data, port = 4380, root, run
   const options = { target, param, root, runtime };
   const first = await loadForms(options);
   if (param && first.params.length === 0) throw new Error(`no uiParameter named '${param}' in ${target}`);
-  readFixtures(data); // fail at start on a broken data file
+  const dataName = data && path.basename(data);
+  const fixtures = readFixtures(data); // fail at start on a broken data file
+  let dataWarnings;
+  try { dataWarnings = fixtureWarnings(fixtures, dataName); } catch (e) { throw new Error(`${data}: ${e.message}`); }
 
   const store = contentStore();
   const tokens = new Map(); // sandbox module tokens, single use as in SandboxTokens
   let current = first;
+  const closing = new AbortController();
   const clients = new Set();
   const watchers = new Map();
   let timer = null;
@@ -351,6 +510,16 @@ export async function startPreview({ target, param, data, port = 4380, root, run
       if (!hosts.includes(req.headers.host)) { send(res, 403, 'text/plain', `preview: unexpected Host header ${req.headers.host}\n`); return; }
       const url = new URL(req.url, `http://${req.headers.host}`);
       const p = url.pathname;
+      // The Host check does not stop a page on another site from sending a POST here. Browsers put Origin on
+      // every POST, so one that names another site is refused. A sandboxed form has an opaque origin, and the
+      // browser reports its CSP violations with "Origin: null"; any sandboxed page can send that too, so it
+      // opens only the report endpoint, whose fields are printed without control characters.
+      const { origin } = req.headers;
+      if (req.method === 'POST' && origin !== undefined && !hosts.some((host) => origin === `http://${host}`)
+          && !(origin === 'null' && p === '/_preview/csp-report')) {
+        send(res, 403, 'text/plain', `preview: unexpected Origin header ${origin}\n`);
+        return;
+      }
       if (req.method === 'GET' && p === '/') {
         try {
           current = await loadForms(options);
@@ -358,7 +527,9 @@ export async function startPreview({ target, param, data, port = 4380, root, run
         } catch (e) {
           current = { params: [], problems: [`cannot read ${target}: ${e.message}`], watched: [] };
         }
-        html(res, page({ title: path.relative(process.env.INIT_CWD ?? process.cwd(), target) || target, ...current }, store));
+        // The data file may have changed since the start; the page lists what the terminal listed then.
+        try { dataWarnings = fixtureWarnings(readFixtures(data), dataName); } catch (e) { dataWarnings = [`${dataName}: error: ${e.message}`]; }
+        html(res, page({ title: path.relative(process.env.INIT_CWD ?? process.cwd(), target) || target, ...current, problems: [...current.problems, ...dataWarnings] }, store));
       } else if (req.method === 'GET' && p.startsWith('/build-ui/query/')) {
         let args;
         try {
@@ -370,11 +541,22 @@ export async function startPreview({ target, param, data, port = 4380, root, run
         const id = decodeURIComponent(p.slice('/build-ui/query/'.length));
         let answer;
         try {
-          answer = answerQuery(readFixtures(data), id, args, data && path.basename(data));
+          answer = answerQuery(readFixtures(data), id, args, dataName);
         } catch (e) {
           answer = { status: 500, body: { error: `preview: cannot read ${data}: ${e.message}` } };
         }
-        if (answer.status !== 200) log.error(answer.body.error);
+        // A fixture's "$error" (400) is what its author asked for; the terminal prints the preview's own refusals.
+        if (answer.status !== 200 && answer.status !== 400) log.error(printable(answer.body.error));
+        if (answer.delay) {
+          // Stop waiting when the form drops the query, the page goes away or the preview closes.
+          const gone = new AbortController();
+          res.once('close', () => gone.abort());
+          try {
+            await sleep(answer.delay, null, { signal: AbortSignal.any([closing.signal, gone.signal]) });
+          } catch {
+            return;
+          }
+        }
         json(res, answer.status, answer.body);
       } else if (req.method === 'GET' && p === '/build-ui/frame') {
         const rt = url.searchParams.get('runtime');
@@ -419,14 +601,27 @@ export async function startPreview({ target, param, data, port = 4380, root, run
       } else if (req.method === 'GET' && p === '/_preview/preview.css') {
         send(res, 200, 'text/css;charset=UTF-8', readFileSync(path.join(HERE, 'client.css')), { 'Cache-Control': 'no-cache' });
       } else if (req.method === 'POST' && p === '/_preview/validate') {
-        const { name, value } = JSON.parse(await body(req));
+        const posted = await jsonBody(req);
+        if (!isObject(posted)) { json(res, 400, { error: 'the request body is not a JSON object' }); return; }
+        const { name, value } = posted;
         const param = current.params.find((x) => x.name === name);
         if (!param) { json(res, 404, { error: `no parameter '${name}'` }); return; }
         json(res, 200, { errors: valueErrors(param, String(value)) });
+      } else if (req.method === 'POST' && p === '/_preview/form-error') {
+        // What host.js caught while a form loaded: the message, and the line of the module from the error's stack.
+        const posted = await jsonBody(req);
+        const param = isObject(posted) ? current.params.find((x) => x.name === posted.name) : undefined;
+        if (!param) { json(res, 404, { error: 'no such parameter' }); return; }
+        const line = Number.isInteger(posted.line) && posted.line >= 1 && posted.line <= (param.module ?? '').split('\n').length ? posted.line : null;
+        const at = line !== null && param.moduleAt ? `${param.moduleAt.file}:${param.moduleAt.line + line - 1}` : null;
+        log.error(printable(`${at ? `${at}: ` : ''}${param.name}: this form could not load: ${posted.message}`
+          + `${line !== null && !at ? ` (line ${line} of its module)` : ''}`));
+        json(res, 200, { at });
       } else if (req.method === 'POST' && p === '/_preview/csp-report') {
-        const report = JSON.parse(await body(req))['csp-report'] ?? {};
-        log.error(`CSP violation: ${report['violated-directive'] ?? report['effective-directive']} blocked ${report['blocked-uri']}`
-          + `${report['source-file'] ? ` in ${report['source-file']}:${report['line-number']}` : ''}`);
+        const report = (await jsonBody(req))?.['csp-report'];
+        if (!isObject(report)) { send(res, 400, 'text/plain', 'preview: the request body is not a CSP report\n'); return; }
+        log.error(printable(`CSP violation: ${report['violated-directive'] ?? report['effective-directive']} blocked ${report['blocked-uri']}`
+          + `${report['source-file'] ? ` in ${report['source-file']}:${report['line-number']}` : ''}`));
         send(res, 204, 'text/plain', '');
       } else if (req.method === 'GET' && p === '/_preview/events') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
@@ -437,7 +632,7 @@ export async function startPreview({ target, param, data, port = 4380, root, run
         send(res, 404, 'text/plain', 'not found\n');
       }
     } catch (e) {
-      log.error(`preview: ${req.method} ${req.url}: ${e.stack ?? e}`);
+      log.error(`preview: ${req.method} ${printable(req.url)}: ${e.stack ?? e}`);
       if (!res.headersSent) send(res, 500, 'text/plain', `preview: ${e.message}\n`);
       else res.end();
     }
@@ -451,9 +646,11 @@ export async function startPreview({ target, param, data, port = 4380, root, run
   return {
     url,
     server,
-    problems: [...first.problems, ...first.params.filter((p) => p.error).map((p) => `${p.name}: the page shows the JSON field instead of this form: ${p.error}`)],
+    problems: [...first.problems, ...first.params.filter((p) => p.error).map((p) => `${p.name}: the page shows the JSON field instead of this form: ${p.error}`),
+      ...dataWarnings],
     close() {
       clearTimeout(timer);
+      closing.abort();
       for (const w of watchers.values()) w.close();
       for (const res of clients) res.end();
       server.closeAllConnections();

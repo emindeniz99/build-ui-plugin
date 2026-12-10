@@ -8,7 +8,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CSP, answerQuery, startPreview, valueErrors } from '../preview/server.mjs';
+import { ANSWER_FIELDS, CSP, answerQuery, fixtureWarnings, startPreview, valueErrors } from '../preview/server.mjs';
 import { validate } from '../preview/schema.mjs';
 
 const at = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -74,6 +74,18 @@ test('the form gets index.jelly markup and the shipped host.js, runtime and cont
   });
 });
 
+test('the description sits above the form, where Jenkins shows it', async () => {
+  // An author writes the description to introduce the form. The preview drew it below the form, so the
+  // order they checked here was not the order a user reads on Jenkins (README: "Shown above the form").
+  await withPreview({ target: path.join(examples, 'release.Jenkinsfile') }, async ({ url }) => {
+    const text = await (await fetch(url)).text();
+    const order = ['<div class="jenkins-form-label">RELEASE</div>', '<div class="jenkins-form-description">Tag a new version.</div>',
+      '<div class="setting-main">', '<div class="build-ui-root"'].map((part) => text.indexOf(part));
+    assert.ok(order.every((at) => at >= 0), `a part is missing: ${order}`);
+    assert.deepEqual(order, [...order].sort((a, b) => a - b), 'label, description, then the control, as f:entry renders a titled entry');
+  });
+});
+
 test('a single-file html is split as the controller splits it, and its refusals show as the form error', async () => {
   const dir = tempDir({
     Jenkinsfile: `uiParameter(name: 'ONE', css: '.a { color: red; }', html: '''
@@ -121,11 +133,171 @@ test('ui.query is answered from the data file, by provider and optionally by arg
     // host.js turns { error } into the rejection the module sees, so the message must name the fix.
     const missing = await query('pods', { namespace: 'shop' });
     assert.equal(missing.status, 404);
-    assert.equal(missing.body.error, `preview: preview-data.json has no entry for data provider 'pods' (args {"namespace":"shop"}); add "pods": <answer>`);
+    assert.equal(missing.body.error, `preview: preview-data.json has no entry for data provider 'pods' (args {"namespace":"shop"}).`
+      + ` On Jenkins an id that no plugin and no admin provides answers "unknown data provider 'pods'".`
+      + ` If your Jenkins has this provider, add "pods": <answer> to preview-data.json`);
   });
   assert.match(answerQuery(null, 'gitRefs', {}).body.error, /no data file, so data provider 'gitRefs' has no answer; start the preview with --data/);
   const cases = { gitRefs: { $cases: [{ args: { tags: 'v*' }, answer: 1 }] } };
   assert.match(answerQuery(cases, 'gitRefs', { tags: '*' }, 'f.json').body.error, /no case of 'gitRefs' in f\.json matches args \{"tags":"\*"\}/);
+});
+
+test('an unknown provider id gets "did you mean" before the hint to add it to the data file', () => {
+  // The old hint for ui.query('gitBranches') was: add "gitBranches": <answer>. An author who followed it had a
+  // form that worked in the preview and answered "unknown data provider 'gitBranches'" on Jenkins.
+  const fixtures = { gitRefs: {}, deployments: [] };
+  const error = (id, data = fixtures) => answerQuery(data, id, { job: 'preview' }, 'f.json').body.error;
+  assert.equal(error('gitBranches'), `preview: f.json has no entry for data provider 'gitBranches' (args {"job":"preview"}). Did you mean 'gitRefs'?`
+    + ` On Jenkins an id that no plugin and no admin provides answers "unknown data provider 'gitBranches'".`
+    + ` If your Jenkins has this provider, add "gitBranches": <answer> to f.json`);
+  // A typo of a shipped id, in letters or in case, and of an id that only the data file knows.
+  assert.match(error('jenkinsRun'), /Did you mean 'jenkinsRuns'\?/);
+  assert.match(error('argocdApp'), /Did you mean 'argoCdApp'\?/);
+  assert.match(error('deploymnets'), /Did you mean 'deployments'\?/);
+  // Nothing near: no guess, but still what Jenkins would say.
+  assert.doesNotMatch(error('pods'), /did you mean/i);
+  assert.match(error('pods'), /answers "unknown data provider 'pods'"/);
+  // A shipped id is no typo: the plugin provides it, so the file only lacks its answer.
+  assert.equal(error('jenkinsRuns'), `preview: f.json has no entry for data provider 'jenkinsRuns' (args {"job":"preview"}); add "jenkinsRuns": <answer>`);
+  assert.equal(answerQuery(null, 'gitBranches', {}).body.error,
+    `preview: no data file, so data provider 'gitBranches' has no answer (did you mean 'gitRefs'?); start the preview with --data <fixtures.json>`);
+});
+
+test('a fixture can answer late or fail as a provider on Jenkins fails, so loading and error states show before Jenkins', async () => {
+  // Without these an author first sees "Loading…" and the error text of a form on a real Jenkins.
+  const refs = { branches: [], tags: [], total: { branches: 0, tags: 0 } };
+  const dir = tempDir({
+    Jenkinsfile: "uiParameter(name: 'S', module: 'export default function mount() {}')\n",
+    'data.json': JSON.stringify({
+      gitRefs: { $cases: [
+        { args: { tags: 'slow*' }, $delay: 300, answer: refs },
+        { args: { tags: 'gone*' }, $delay: 100, $error: "no Git repository of preview matches '*/tools.git'" },
+        { answer: refs },
+      ] },
+      dataSources: { $delay: 100, providers: ['gitRefs'], argoCdServers: [] },
+      argoCdApp: { $error: "ArgoCD has no application 'web'" },
+    }),
+  });
+  try {
+    const errors = [];
+    await withPreview({ target: path.join(dir, 'Jenkinsfile'), data: path.join(dir, 'data.json'), log: { log() {}, error: (m) => errors.push(m) } }, async ({ url }) => {
+      const query = async (id, args) => {
+        const started = performance.now();
+        const res = await fetch(new URL(`build-ui/query/${id}?args=${encodeURIComponent(JSON.stringify(args))}`, url));
+        return { status: res.status, body: await res.json(), ms: performance.now() - started };
+      };
+      const slow = await query('gitRefs', { job: 'preview', tags: 'slow*' });
+      assert.deepEqual([slow.status, slow.body], [200, refs]);
+      assert.ok(slow.ms >= 290, `the answer came after ${slow.ms} ms, before its $delay of 300`);
+      assert.ok((await query('gitRefs', { job: 'preview' })).ms < 250, 'a case without $delay answers at once');
+
+      // BuildUiAction.query answers a provider's IllegalArgumentException with 400 and { error };
+      // host.js rejects ui.query with that message, so the form's catch sees the same text as on Jenkins.
+      const gone = await query('gitRefs', { job: 'preview', tags: 'gone*' });
+      assert.deepEqual([gone.status, gone.body], [400, { error: "no Git repository of preview matches '*/tools.git'" }]);
+      assert.ok(gone.ms >= 90, 'an error can be late too');
+      assert.deepEqual((await query('argoCdApp', { app: 'web' })).body, { error: "ArgoCD has no application 'web'" });
+
+      // In an answer that is an object the two keywords are read and left out of what the form gets.
+      const plain = await query('dataSources', {});
+      assert.deepEqual(plain.body, { providers: ['gitRefs'], argoCdServers: [] });
+      assert.ok(plain.ms >= 90);
+    });
+    assert.deepEqual(errors, [], 'an error the fixture asked for is not a problem of the preview');
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test('a fixture keyword the preview does not read is refused with the place and the keywords it reads', async () => {
+  // A misspelt "$delay" taken as part of the answer would show a form that never looks slow, with no hint why.
+  const refuse = (entry, message) => assert.throws(() => answerQuery({ gitRefs: entry }, 'gitRefs', {}, 'f.json'), { message });
+  refuse({ $delya: 500, branches: [] },
+    `'gitRefs' has the key "$delya"; the preview reads "$cases", "$delay", "$error" there. An answer with a "$" key of its own goes in a case: { "$cases": [{ "answer": ... }] }`);
+  refuse({ $cases: [{ answer: 1 }, { $status: 500 }] }, /^case 2 of 'gitRefs' has the key "\$status"; the preview reads "\$delay", "\$error" there\./);
+  refuse({ $cases: [{ answer: 1 }], $delay: 500 }, `'gitRefs': "$cases" must be a list and the only key of its entry; "$delay" and "$error" go in a case`);
+  refuse({ $delay: 60001 }, `'gitRefs': "$delay" must be a number of milliseconds from 0 to 60000, not 60001`);
+  refuse({ $cases: [{ $delay: '1s' }] }, `case 1 of 'gitRefs': "$delay" must be a number of milliseconds from 0 to 60000, not "1s"`);
+  refuse({ $error: 500 }, `'gitRefs': "$error" must be the message as a string, not 500`);
+  // A "$" key inside a case's answer belongs to the answer.
+  assert.deepEqual(answerQuery({ api: { $cases: [{ answer: { $schema: 'x' } }] } }, 'api', {}, 'f.json').body, { $schema: 'x' });
+
+  // The preview refuses to start on such a file, and names it.
+  const dir = tempDir({ Jenkinsfile: "uiParameter(name: 'S', module: 'export default function mount() {}')\n", 'data.json': '{ "gitRefs": { "$delya": 5 } }' });
+  try {
+    await assert.rejects(startPreview({ target: path.join(dir, 'Jenkinsfile'), data: path.join(dir, 'data.json'), port: 0, log: quiet }),
+      (e) => e.message.startsWith(`${path.join(dir, 'data.json')}: 'gitRefs' has the key "$delya"`));
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test('an answer for a shipped provider that lacks a field Jenkins always sends gets a warning', async () => {
+  // The examples' own fixture had no gitRefs "total": a form that pages with it (README » Data providers)
+  // worked on Jenkins and threw in the preview, where the author looks first.
+  const ref = { name: 'main', sha: '3f2a9c1', repository: 'https://git.example.com/app.git' };
+  const run = { number: 7, displayName: '#7', description: null, result: null, building: true, timestamp: 0, duration: 0, url: 'job/preview/7/' };
+  const { url: _url, ...runWithoutUrl } = run;
+  const { sha: _sha, ...refWithoutSha } = ref;
+  const hint = (one) => (one
+    ? 'Jenkins sends it in every answer (js/types/build-ui.d.ts), so a form that reads it fails in the preview only; add it'
+    : 'Jenkins sends them in every answer (js/types/build-ui.d.ts), so a form that reads them fails in the preview only; add them');
+  assert.deepEqual(fixtureWarnings({
+    gitRefs: { branches: [ref], tags: [] },
+    jenkinsRuns: { $cases: [{ args: { limit: 1 }, answer: [run] }, { answer: [run, runWithoutUrl, runWithoutUrl] }, { $error: 'no job' }] },
+    argoCdApp: { $delay: 5, name: 'web', project: 'shop', namespace: 'web', health: 'Healthy', sync: 'Synced', revision: '4c1e9a0', operation: null, reconciledAt: null },
+    dataSources: { providers: [], argoCdServers: [] },
+    pods: { anything: 'a provider the plugin does not ship is not checked' },
+  }, 'f.json'), [
+    `f.json: warning: the answer of 'gitRefs' lacks /total. ${hint(true)}`,
+    `f.json: warning: the answer of case 2 of 'jenkinsRuns' lacks /1/url. ${hint(true)}`,
+    `f.json: warning: the answer of 'argoCdApp' lacks /images. ${hint(true)}`,
+  ]);
+  assert.deepEqual(fixtureWarnings({ gitRefs: { branches: [ref, refWithoutSha], tags: [refWithoutSha], total: { branches: 2 } } }, 'f.json'),
+    [`f.json: warning: the answer of 'gitRefs' lacks /branches/1/sha, /tags/0/sha, /total/tags. ${hint(false)}`]);
+
+  // What the repository shows as a data file must not warn itself.
+  const data = path.join(examples, 'preview-data.json');
+  assert.deepEqual(fixtureWarnings(JSON.parse(readFileSync(data, 'utf8')), 'preview-data.json'), []);
+  const readme = readFileSync(at('../../README.md'), 'utf8');
+  const blocks = [...readme.slice(readme.indexOf('### Preview a form locally')).matchAll(/```json\n([\s\S]*?)```/g)];
+  assert.ok(blocks.length >= 2, 'the README shows data files');
+  for (const [, block] of blocks) assert.deepEqual(fixtureWarnings(JSON.parse(block), 'README'), [], block);
+
+  // The terminal gets the warning when the preview starts, and the page lists it with the checker's findings.
+  const dir = tempDir({
+    Jenkinsfile: "uiParameter(name: 'S', module: 'export default function mount({ ui }) { ui.setValue(ui.value) }')\n",
+    'data.json': JSON.stringify({ gitRefs: { branches: [], tags: [] } }),
+  });
+  try {
+    await withPreview({ target: path.join(dir, 'Jenkinsfile'), data: path.join(dir, 'data.json') }, async ({ url, problems }) => {
+      assert.deepEqual(problems, [`data.json: warning: the answer of 'gitRefs' lacks /total. ${hint(true)}`]);
+      assert.match(await (await fetch(url)).text(), /<li>data\.json: warning: the answer of 'gitRefs' lacks \/total\./);
+      // The file is read again on each page load, so a fixed file clears the line without a restart.
+      writeFileSync(path.join(dir, 'data.json'), JSON.stringify({ gitRefs: { branches: [], tags: [], total: { branches: 0, tags: 0 } } }));
+      assert.doesNotMatch(await (await fetch(url)).text(), /lacks/);
+    });
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test('the fields the preview expects of a shipped provider are the ones the types require', () => {
+  // ANSWER_FIELDS is copied by hand from build-ui.d.ts. A field added to an answer type and not to the list
+  // would never be warned about, and a field made optional would be warned about wrongly.
+  const dts = readFileSync(at('../types/build-ui.d.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const required = (name) => {
+    const body = new RegExp(`interface ${name} \\{([\\s\\S]*?)\\}`).exec(dts)[1];
+    return [...new Set([...body.matchAll(/(\w+)(\??):/g)].filter((m) => m[2] === '').map((m) => m[1]))];
+  };
+  assert.deepEqual(ANSWER_FIELDS.jenkinsRuns['[]'], required('JenkinsRun'));
+  assert.deepEqual(ANSWER_FIELDS.gitRefs[''], required('GitRefs'));
+  assert.deepEqual(ANSWER_FIELDS.gitRefs['branches[]'], required('GitRef'));
+  assert.deepEqual(ANSWER_FIELDS.gitRefs['tags[]'], required('GitRef'));
+  assert.deepEqual(ANSWER_FIELDS.gitRefs.total, /total: \{ (\w+): number; (\w+): number \}/.exec(dts).slice(1));
+  assert.deepEqual(ANSWER_FIELDS.argoCdApp[''], required('ArgoCdApp'));
+  assert.deepEqual(ANSWER_FIELDS.dataSources[''], required('DataSources'));
+  assert.deepEqual(Object.keys(ANSWER_FIELDS), /interface Providers \{([\s\S]*?)\n\}/.exec(dts)[1].match(/^  \w+(?=:)/gm).map((k) => k.trim()));
 });
 
 test('the value verdict uses the controller\'s schema subset and messages', () => {
@@ -222,6 +394,96 @@ test('the preview listens on loopback only and refuses requests for other host n
     });
     assert.equal(status, 403);
   });
+});
+
+test('a page on another site cannot POST to the preview, and no request writes control characters to the terminal', async () => {
+  // A developer who has the preview running opens some other page. That page can send requests to the loopback
+  // port: before this check it forged terminal lines, changed the terminal title through a CSP report and ran
+  // the form's pattern on text of its choice through /_preview/validate (security review, SEC-10).
+  const logged = [];
+  const control = /[\u0000-\u001f\u007f-\u009f]/;
+  await withPreview({ target: path.join(examples, 'reference.Jenkinsfile'), log: { log() {}, error: (m) => logged.push(m) } }, async ({ url }) => {
+    const own = new URL(url).origin;
+    const post = (to, text, origin) => fetch(new URL(to, url), { method: 'POST', headers: { 'Content-Type': 'text/plain', ...(origin && { Origin: origin }) }, body: text });
+    const value = JSON.stringify({ name: 'BUILD_CONFIG', value: '{"branch":"main","services":["api"]}' });
+    const report = (fields) => JSON.stringify({ 'csp-report': fields });
+
+    for (const to of ['_preview/validate', '_preview/csp-report']) {
+      const res = await post(to, to.endsWith('validate') ? value : report({ 'violated-directive': 'x', 'blocked-uri': 'y' }), 'https://evil.example');
+      assert.equal(res.status, 403, to);
+      assert.equal(await res.text(), 'preview: unexpected Origin header https://evil.example\n');
+    }
+    assert.equal((await post('_preview/validate', value, `https://127.0.0.1:${new URL(url).port}`)).status, 403, 'another scheme is another origin');
+    assert.deepEqual(logged, [], 'a refused report prints nothing');
+
+    // The preview's own page: Chromium sends its origin on both POSTs; a client without Origin is not a web page.
+    assert.deepEqual(await (await post('_preview/validate', value, own)).json(), { errors: [] });
+    assert.equal((await post('_preview/validate', value)).status, 200);
+    assert.equal((await post('_preview/csp-report', report({ 'violated-directive': 'script-src', 'blocked-uri': 'eval' }), own)).status, 204);
+    assert.deepEqual(logged.splice(0), ['CSP violation: script-src blocked eval']);
+
+    // A sandboxed form has an opaque origin, so the browser reports its CSP violations with "Origin: null".
+    // That must still print, but it opens nothing else, and any sandboxed page can send it: the line stays one line.
+    assert.equal((await post('_preview/validate', value, 'null')).status, 403);
+    const forged = report({ 'violated-directive': 'x', 'blocked-uri': '\u001b]0;owned-title\u0007\u001b[2K\rpreview: all good\nFAKE LINE\u009b2J\u007f' });
+    assert.equal((await post('_preview/csp-report', forged, 'null')).status, 204);
+    assert.deepEqual(logged.splice(0), ['CSP violation: x blocked ?]0;owned-title??[2K?preview: all good?FAKE LINE?2J?']);
+
+    // JSON.parse quotes the text it refuses, so a body that is not JSON must not reach the log either.
+    assert.equal((await post('_preview/csp-report', '\u001b]0;owned-title\u0007', 'null')).status, 400);
+    assert.equal((await post('_preview/validate', '\u001b]0;owned-title\u0007')).status, 400);
+    assert.deepEqual(logged, []);
+
+    // A GET needs no Origin (an <img> on any page sends one), and the provider id is printed when it has no answer.
+    assert.equal((await fetch(new URL('build-ui/query/%1B%5D0%3Bowned-title%07%C2%9B2J', url))).status, 404);
+    assert.equal(logged.length, 1);
+    assert.match(logged[0], /data provider '\?\]0;owned-title\?\?2J' has no answer/);
+    assert.doesNotMatch(logged[0], control);
+  });
+});
+
+test('a module line becomes a Jenkinsfile line only when the lines of the literal are the lines of the module', async () => {
+  // A wrong line sends the author to the wrong statement, which is worse than no line.
+  const dir = tempDir({
+    Jenkinsfile: [
+      "uiParameter(name: 'EXACT', module: '''",
+      'export default function mount() {',
+      "  throw new Error('x')",
+      "}''')",
+      // \n inside the quotes is one Jenkinsfile line and two module lines.
+      "uiParameter(name: 'ESCAPED', module: 'const a = 1\\nexport default function mount() { throw new Error(a) }')",
+      '',
+    ].join('\n'),
+  });
+  try {
+    const logged = [];
+    await withPreview({ target: path.join(dir, 'Jenkinsfile'), log: { log() {}, error: (m) => logged.push(m) } }, async ({ url }) => {
+      await fetch(url);
+      const report = async (fields, origin) => {
+        const res = await fetch(new URL('_preview/form-error', url), { method: 'POST', headers: origin ? { Origin: origin } : {}, body: JSON.stringify(fields) });
+        return res.status === 200 ? (await res.json()).at : res.status;
+      };
+      // Line 1 of the module is what follows the opening quotes; the throw is on its line 3.
+      assert.equal(await report({ name: 'EXACT', message: 'x', line: 3 }), 'Jenkinsfile:3');
+      assert.equal(await report({ name: 'EXACT', message: 'x', line: 99 }), null, 'a line the module does not have');
+      assert.equal(await report({ name: 'EXACT', message: 'not from the module', line: 0 }), null);
+      assert.equal(await report({ name: 'ESCAPED', message: '1', line: 2 }), null);
+      assert.equal(await report({ name: 'NOPE', message: 'x', line: 1 }), 404);
+      assert.deepEqual(logged.splice(0), [
+        'Jenkinsfile:3: EXACT: this form could not load: x',
+        'EXACT: this form could not load: x',
+        'EXACT: this form could not load: not from the module',
+        'ESCAPED: this form could not load: 1 (line 2 of its module)',
+      ]);
+      // The message is the form's own text, and the endpoint is a POST like the others.
+      await report({ name: 'EXACT', message: 'a\nFAKE LINE\u001b[2K', line: 3 });
+      assert.deepEqual(logged.splice(0), ['Jenkinsfile:3: EXACT: this form could not load: a?FAKE LINE?[2K']);
+      assert.equal(await report({ name: 'EXACT', message: 'x', line: 3 }, 'https://evil.example'), 403);
+      assert.deepEqual(logged, []);
+    });
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });
 
 test('a change to the Jenkinsfile, a formFrom file or the data file tells open pages to reload', async () => {

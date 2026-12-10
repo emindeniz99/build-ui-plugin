@@ -392,7 +392,7 @@ JenkinsRule tests, 8 browser tests).
    `buildWithParameters` and the Pipeline `build` step; invalid values
    rejected on each path. Passed: `UiParameterTest` and the browser suite.
 5. The reference form in about 60 Jenkinsfile lines. Passed:
-   `examples/reference.Jenkinsfile` has 53 lines.
+   `examples/reference.Jenkinsfile` has 58 lines.
 
 ## 10. Not built yet
 
@@ -899,9 +899,38 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
   server for the verdict. Reloads arrive over server-sent events from
   `fs.watch` on the folders of the watched files: editors that replace a file
   on save end a watch on the file itself.
+- To say what JSON dropped from a value (a `Set` kept as `{}`, `NaN` as
+  `null`), the page script must see the argument of `ui.setValue`, and
+  `host.js` hands `ui` to the module only. The script wraps `JSON.stringify`,
+  remembers the argument of a call shaped like the one in `setValue`
+  (`(value, null, 2)`), and an own `value` setter on each textarea claims it
+  in the same turn. The wrapper returns what `JSON.stringify` returns. A
+  change to `setValue` in `host.js` that breaks this fails the browser test
+  of the warning. A sandboxed form makes its JSON inside the frame, so the
+  page never sees its argument and shows no such line.
+- `host.js` catches what a form throws while it loads and hands the Error to
+  `console.error` only, so the page script wraps that too. It reads the line
+  of the module from the stack (the frame of `/build-ui/<key>.mjs`) and posts
+  it to the server, which adds the line of the Jenkinsfile on which the
+  module's string starts, as the checker does for a syntax error, and prints
+  `Jenkinsfile:<line>`. The server gives a Jenkinsfile line only when the
+  string's lines are the module's: no backslash at a line's end, as many
+  line breaks in the source as in the value, and no line terminator that
+  only JavaScript counts (a lone `\r`, U+2028, U+2029). Otherwise it names
+  the module's line. The controller serves the module as written, without
+  trimming (`FormCode.of`), so the browser counts the same lines on Jenkins.
 - The server listens on loopback only and answers 403 to a Host header other
   than `127.0.0.1`, `localhost` or `[::1]` with its port. A loopback bind alone
   does not stop DNS rebinding.
+- The Host check does not stop a page on another site from sending a POST
+  to the port, so the server answers 403 to a POST whose `Origin` is not its
+  own address. Chromium 158 sends the preview's origin on the value check
+  and on CSP reports, and `Origin: null` on the report of a violation inside
+  a sandboxed form (Measured, 2026-12-10); `null` therefore opens the report
+  endpoint and nothing else. Any sandboxed page can send `null`, and a GET
+  carries no `Origin`, so every log line built from a request has its
+  control characters (C0, DEL, C1) replaced by `?`. A POST body that is not
+  JSON is refused without the parser's message, which quotes the body.
 - `js/types/build-ui.d.ts` imports nothing, so it works when copied into
   another repository. `MountFor<id, Value>` maps a runtime id to its
   `runtime` type. `ui.query` has one overload per shipped provider, and the

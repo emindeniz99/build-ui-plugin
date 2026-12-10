@@ -122,10 +122,28 @@ history.
   runtimes under Jenkins's enforced CSP, answers `ui.query` from a JSON file,
   shows the value with the controller's verdict, and reloads when a file
   changes. No Jenkins needed.
+- The preview names the line of the Jenkinsfile, or of the `formFrom` file,
+  for an error a form throws while it loads, on the page and in the terminal.
+- The preview says what JSON dropped from a value passed to `ui.setValue`
+  (`undefined`, a function, `NaN`, a `Set`, a `Map`, a `Date`), which
+  Jenkins submits changed and without a word.
+- The preview listens on loopback only, answers only requests addressed to
+  it, refuses a POST from a page of another site, and prints text from a
+  request without control characters.
+- The preview's data file can answer a query late (`"$delay"`) or with an
+  error (`"$error"`), so you see a form's loading and error states before it
+  reaches Jenkins. The preview warns when an answer in that file for
+  `jenkinsRuns`, `gitRefs`, `argoCdApp` or `dataSources` lacks a field
+  Jenkins always sends, and a query for an id the file does not have asks
+  whether you meant the nearest known id.
 - Types for form modules (`js/types/build-ui.d.ts`) for editors, and
   `pnpm --dir js typecheck <files>`.
 - Examples: a reference form, parallel environment deploys, a release form
-  and a `formFrom` folder, all run by the browser test suite.
+  and a `formFrom` folder, all run by the browser test suite. While a query
+  is on its way or after it failed, they say "Loading…" or "Could not load",
+  never that there is nothing. They fit a screen 320 px wide, and they show
+  what is selected and where the keyboard focus is in forced colours
+  (Windows High Contrast) too.
 
 #### Runtimes that need eval (optional)
 

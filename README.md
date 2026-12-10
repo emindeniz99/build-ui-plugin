@@ -45,7 +45,7 @@ the checker, the preview and the types, and 3 browser tests of the preview;
 all passed on 2.541.1, the browser tests in Chromium. Maven reports 203 Java
 tests: our 193 plus 10 that the plugin parent generates, one of them
 skipped. The reference form is [`examples/reference.Jenkinsfile`](./examples/reference.Jenkinsfile)
-(56 lines). Design, measurements and open questions:
+(58 lines). Design, measurements and open questions:
 [`docs/design.md`](./docs/design.md).
 
 Browser support: the browser tests pass in CI in Chromium, Firefox and WebKit
@@ -62,7 +62,7 @@ with requests made without CORS, such as images.
 
 | File | What it shows |
 |---|---|
-| [`examples/reference.Jenkinsfile`](./examples/reference.Jenkinsfile) | The ease test: conditional field, multi-select, server data and a reusable section in 56 lines |
+| [`examples/reference.Jenkinsfile`](./examples/reference.Jenkinsfile) | The ease test: conditional field, multi-select, server data and a reusable section in 58 lines |
 | [`examples/parallel-envs.Jenkinsfile`](./examples/parallel-envs.Jenkinsfile) | Build one branch for several test environments: each environment's card shows its last build (from `jenkinsRuns` history) and what the new build replaces, a filter with select and clear shown, service toggles, a deploy switch and a one-sentence review |
 | [`examples/deploy-console.Jenkinsfile`](./examples/deploy-console.Jenkinsfile) | The showcase: a three-step deploy console in Jenkins's design language, light and dark. What runs where comes from the job's own deploys (`jenkinsRuns`); production checks that the ref passed staging, and a review spells out the plan. With an ArgoCD server named `default`, each service card shows the live health and sync of `<service>-<environment>` through `ui.watch` |
 | [`examples/release.Jenkinsfile`](./examples/release.Jenkinsfile) | Cut a release: branch and base tag from `gitRefs` (newest version first), patch, minor and major cards that each show the version they make, a special-version override, and `x-git-ref` so the controller rejects refs that do not exist |
@@ -883,6 +883,23 @@ checker's findings above them, and next to each form its JSON value with the
 answer the controller would give: accepted, or the controller's messages.
 Edit the Jenkinsfile, a `formFrom` file or the data file and the page reloads.
 
+`ui.setValue` turns what you pass into JSON. When your value holds something
+JSON cannot hold (`undefined`, a function, `NaN`, a `Set`, a `Map` or a
+`Date`), Jenkins submits the changed value without a word. The preview says
+next to the JSON what `setValue` got and what JSON kept, for example
+`setValue got a Set at /services; JSON keeps {}`.
+
+When a form throws while it loads, Jenkins and the preview show the message
+and the JSON field in its place. On Jenkins only the browser console has the
+line, and it is a line of the module. The preview names the line of your
+file: `The form threw this error at Jenkinsfile:21.` next to the form, and
+`Jenkinsfile:21: NAME: this form could not load: <message>` in the terminal.
+For a `formFrom` form it names the file in the folder, such as
+`forms/deploy/form.html:23`. It names the line of the module and no line of
+the Jenkinsfile when the string that holds the module has a backslash at the
+end of a line or an escape that makes a line break (`\n`), because the
+string's lines are then not the module's.
+
 The page matches Jenkins where a form can break:
 
 - It loads `host.js` and the runtime bundles from `src/main/webapp`, uses the
@@ -913,18 +930,51 @@ and a case without `args` matches any query:
 
 ```json
 {
-  "gitRefs": { "branches": [{ "name": "main", "sha": "3f2a9c1", "repository": "https://git.example.com/app.git" }], "tags": [] },
+  "gitRefs": { "branches": [{ "name": "main", "sha": "3f2a9c1", "repository": "https://git.example.com/app.git" }], "tags": [],
+    "total": { "branches": 1, "tags": 0 } },
   "jenkinsRuns": { "$cases": [
-    { "args": { "parameter": "DEPLOY" }, "answer": [{ "number": 42, "result": "SUCCESS", "config": { "env": "dev" } }] },
+    { "args": { "parameter": "DEPLOY" }, "answer": [{ "number": 42, "displayName": "#42", "description": null, "result": "SUCCESS",
+      "building": false, "timestamp": 1792000000000, "duration": 61000, "url": "job/preview/42/", "config": { "env": "dev" } }] },
     { "answer": [] }
   ] }
 }
 ```
 
 A query with no matching entry fails in the form with a message that names
-the provider and the file, and the terminal prints it.
+the provider and the file, and the terminal prints it. When the id is close
+to a provider the plugin ships or to another id in the file, the message
+asks whether you meant that one, because on Jenkins a misspelt id answers
+`unknown data provider '<id>'`.
 [`examples/preview-data.json`](./examples/preview-data.json) answers every
 query of the examples.
+
+Write an answer for `jenkinsRuns`, `gitRefs`, `argoCdApp` or `dataSources`
+with every field Jenkins sends, as above. When one lacks a field that
+[`js/types/build-ui.d.ts`](./js/types/build-ui.d.ts) marks as required, such
+as `total` of `gitRefs`, the preview prints a warning when it starts and
+lists it on the page under *Checker*: a form that reads the field would work
+on Jenkins and fail in the preview. The preview does not check answers of
+other providers.
+
+To see your form while a query runs and after one fails, add `"$delay"` or
+`"$error"` to a case, or to an answer that is a JSON object:
+
+```json
+{
+  "gitRefs": { "$cases": [
+    { "args": { "tags": "v*" }, "$delay": 1500, "answer": { "branches": [], "tags": [], "total": { "branches": 0, "tags": 0 } } },
+    { "$error": "could not list refs of https://git.example.com/app.git (TransportException)" }
+  ] },
+  "dataSources": { "$delay": 300, "providers": ["gitRefs"], "argoCdServers": [] }
+}
+```
+
+`$delay` holds the answer back for that many milliseconds, 60000 at most.
+`$error` makes the query fail the way a provider on Jenkins fails it:
+`ui.query` rejects with an `Error` whose `message` is your text. A case may
+have both. The form never sees the two keys. The preview does not start when
+a case or such an answer has another key that begins with `$`; an answer
+that has one of its own goes in a case's `answer`.
 
 Where the preview differs from Jenkins:
 
@@ -940,8 +990,13 @@ Where the preview differs from Jenkins:
 - An inline form shows your edit on the next reload. On Jenkins a build must
   run the new Jenkinsfile first ([above](#when-a-changed-form-shows-up)).
 - It shows `uiParameter` forms only, not `uiPanel`.
+- A form with `sandbox: true` gets no line about what JSON dropped from its
+  value, and no line number for an error it throws: only JSON and the
+  error's message leave the frame.
 - It listens on 127.0.0.1 and answers only requests addressed to
-  `127.0.0.1`, `localhost` or `[::1]`.
+  `127.0.0.1`, `localhost` or `[::1]`. It refuses a POST that a page of
+  another site sends, and it prints text from a request without control
+  characters.
 
 ### Editor type checking
 

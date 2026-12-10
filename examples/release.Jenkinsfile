@@ -42,17 +42,20 @@ pipeline {
           transition: border-color var(--t), background-color var(--t), box-shadow var(--t); }
         input:hover + .face { border-color: var(--input-border-hover, #9ea6b8); }
         input:checked + .face { border-color: var(--c-accent); background: color-mix(in oklch, var(--c-accent) 6%, var(--c-card)); }
-        input:focus-visible + .face { border-color: var(--c-accent); box-shadow: 0 0 0 .25rem var(--focus-input-glow, #1f6feb26); }
+        @media (forced-colors: active) { input:checked + .face { outline: 3px solid Highlight; } }
+        input:focus-visible + .face { outline: .2rem solid var(--c-text); outline-offset: 2px; }
         .tick { position: absolute; top: .875rem; right: .875rem; display: grid; place-items: center; width: 1.25rem; height: 1.25rem;
           border-radius: 50%; box-shadow: inset 0 0 0 var(--bw) var(--c-line); color: transparent; transition: background-color var(--t), color var(--t); }
-        .tick svg { width: .75rem; height: .75rem; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+        .tick svg { width: .75rem; height: .75rem; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round;
+          visibility: hidden; }
         input:checked + .face .tick { background: var(--c-accent); box-shadow: none; color: var(--button-color--primary, #fff); }
+        input:checked + .face .tick svg { visibility: visible; }
         .kind { font-size: .9375rem; font-weight: 600; }
         .next { font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
         .about, .hint { color: var(--c-muted); font-size: .8125rem; }
         .hint { margin: 0; }
         .hint.bad { color: color-mix(in oklch, var(--c-bad) 65%, var(--c-text)); }
-        input[name=override] { width: 22rem; }
+        input[name=override] { width: min(22rem, 100%); }
 
         .review { display: grid; gap: .75rem; padding: 1.5rem; border-radius: calc(var(--r) + .25rem); background: var(--c-tint); }
         .eyebrow { color: var(--c-muted); font-size: .75rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
@@ -88,7 +91,7 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
     const [error, setError] = useState(null)
     useEffect(() => {
       ui.query('gitRefs', { job: ui.job, tags: 'v*', sort: 'version-desc', limit: 50 })
-        .then(setRefs, (e) => { setRefs({ branches: [], tags: [] }); setError(e.message) })
+        .then(setRefs, (e) => setError(e.message))
     }, [])
     const set = (patch) => {
       const next = { ...c, ...patch }
@@ -96,22 +99,24 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
       setC(next)
       ui.setValue(next)
     }
-    const options = (list) => refs ? list.map((r) => html`<option key=${r.name}>${r.name}</option>`) : html`<option>Loading…</option>`
+    // Unknown is not none: without the lists each select says so and keeps the value it has.
+    const options = (list, value) => refs ? list.map((r) => html`<option key=${r.name}>${r.name}</option>`)
+      : html`<option value=${value}>${error ? 'Could not load' : 'Loading…'}</option>`
     const target = c.override || next(c.baseTag, c.bump)
     const badOverride = c.override && !VERSION.test(c.override)
 
     return html`<div class="console">
-      ${error && html`<p class="alert" role="alert">${error}</p>`}
+      ${error && html`<p class="alert" role="alert">Could not load the branches and tags: ${error}</p>`}
 
       <fieldset class="step">
         <legend><span class="num">01</span> Start from</legend>
         <div class="pair">
           <label class="field">Branch to build
             <select name="branch" value=${c.branch} disabled=${!refs} onChange=${(e) => set({ branch: e.currentTarget.value })}>
-              ${options(refs?.branches)}</select></label>
+              ${options(refs?.branches, c.branch)}</select></label>
           <label class="field">Count from tag
             <select name="baseTag" value=${c.baseTag} disabled=${!refs} onChange=${(e) => set({ baseTag: e.currentTarget.value })}>
-              ${options(refs?.tags)}</select></label>
+              ${options(refs?.tags, c.baseTag)}</select></label>
         </div>
       </fieldset>
 
