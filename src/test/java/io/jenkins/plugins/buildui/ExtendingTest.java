@@ -166,13 +166,20 @@ class ExtendingTest {
         assertEquals("{\"error\":\"no job 'secret' that you can read\"}", body(hidden));
         assertEquals(body(missing).replace("nothing", "secret"), body(hidden), "a hidden job must answer like a missing one");
 
-        // Jenkins itself throws for a job the viewer may discover but not read, which Jenkins answers with 403.
-        assertEquals(403, query("carol", "lastSuccess", "{\"job\":\"secret\"}").getWebResponse().getStatusCode());
+        // Jenkins itself throws for a job the viewer may discover but not read. The answer is 403 with the
+        // reason as JSON, which a form can show; Jenkins's own 403 is a page.
+        Page discovered = query("carol", "lastSuccess", "{\"job\":\"secret\"}");
+        assertEquals(403, discovered.getWebResponse().getStatusCode());
+        assertTrue(body(discovered).startsWith("{\"error\":\""), body(discovered));
     }
 
     @Test
     void aCheckBeyondReadAnswers403AndAnyOtherExceptionAnswers500WithoutItsMessage() throws Exception {
-        assertEquals(403, query("alice", "nextBuild", "{\"job\":\"app\"}").getWebResponse().getStatusCode());
+        Page refused = query("alice", "nextBuild", "{\"job\":\"app\"}");
+        assertEquals(403, refused.getWebResponse().getStatusCode());
+        assertEquals("application/json", refused.getWebResponse().getContentType());
+        assertTrue(body(refused).startsWith("{\"error\":\"") && body(refused).contains("Job/Build"),
+                "the form's error line must name the permission to ask for: " + body(refused));
         Page allowed = query("bob", "nextBuild", "{\"job\":\"app\"}");
         assertEquals(200, allowed.getWebResponse().getStatusCode());
         assertEquals("{\"number\":2}", body(allowed));

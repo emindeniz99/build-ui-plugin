@@ -28,7 +28,7 @@ part of this repository. Where the two disagree, this document wins.
 | Core | Framework-agnostic; knows only the `mount` contract (section 2) | A runtime can come and go without a core rewrite. |
 | v1 runtimes | `none`, `preact11-htm3`, `schema-form` and `alpine3-csp` | One stable React-style renderer, plain JS, a no-JS tier, and Alpine's CSP build, which passed strict CSP in section 6. |
 | Later runtimes | `solid2-html` not planned: it lost the comparison in section 7 | Four times larger, and breaks plain custom elements even when they are defined first. |
-| Eval runtimes (Vue, Alpine) | `alpine3` and `vue3` ship behind `allowEvalRuntimes`, a global admin setting, off by default (section 12) | Jenkins runs CSP in report-only mode by default, so these would work for months and break on the day an admin enforces CSP. The plugin never adds `unsafe-eval` to the policy. |
+| Eval runtimes (Vue, Alpine) | `alpine3` and `vue3` ship behind `allowEvalRuntimes`, a global admin setting, off by default (section 12) | Before 2.591 Jenkins runs CSP in report-only mode by default, so these would work for months and break on the day an admin enforces CSP or upgrades to a version that enforces it by default. The plugin never adds `unsafe-eval` to the policy. |
 | Component library | None in v1; packs (Web Awesome and others) stay possible later | Both motivating forms need inputs, checkboxes and cards only. |
 | Approval of form code | An admin setting, off by default (owner, 2026-10-23), built on script-security | The owner trusts everyone with push access and wants no friction by default; other Jenkins setups can opt in. |
 | Sandbox for form code | Opt-in: `sandbox: true` on `uiParameter` and `uiPanel`, or the admin setting *Run all form code in a sandbox* (`sandboxAll`, JCasC). Off by default. The code renders in `<iframe sandbox="allow-scripts">` (owner, 2026-10-23: isolated iframe, not DOM mirroring). Section 12. | An opaque-origin frame has no cookies, no Jenkins API and no access to the page, and needs no change to Jenkins's CSP. Mirroring a worker's DOM into the page would need a renderer of our own and is not built. |
@@ -212,6 +212,33 @@ validates them and nobody approves them. Choices and the facts behind them:
   security audit of 2026-12-09; Tested, `FormApprovalTest`). Approvals
   given before this change no longer match and are asked for again.
 
+**In a browser with logins (Tested, `js/e2e-secured`).** The main browser
+suite runs where Jenkins security is off: every permission check passes
+there and script-security approves everything, so it cannot see approval, a
+403 or *Visible to* fail. A second suite of 8 tests runs against a Jenkins
+that `js/e2e-secured/jenkins.yaml` sets up through Configuration as Code:
+local users and project-based matrix authorization (`matrix-auth`, test
+scope). Its browsers sign in on the login page as an administrator, a
+developer (Job/Read and Job/Build), a viewer (Job/Read) and someone with
+Overall/Read only. It covers:
+
+- code that waits for approval: the page shows the notice, no response
+  carries the code, and its content key answers 404;
+- an administrator's page view, which approves nothing even with both
+  script-security switches on; approval on the approval page; a changed
+  module, which waits again;
+- `gitRefs` for a viewer without Job/Build (403 with the permission as
+  JSON), and a browser nobody signed in to (403 for code, queries and the
+  frame document);
+- *Visible to* a folder that inherits no permission: its reader gets the
+  answer, and a viewer and an outsider get what a missing source gives,
+  while the other server sees one request;
+- a sandboxed form, whose frame's requests carry no session cookie;
+- a refused value (400, the reason, no build).
+
+Passed on 2026-12-10 in Chromium 158 on Jenkins 2.541.1; not run in Firefox
+or WebKit, nor on 2.580.3.
+
 ## 4. CSP and module serving (Tested)
 
 - Strict CSP is the design target: no `unsafe-eval`, and the plugin never
@@ -249,8 +276,11 @@ validates them and nobody approves them. Choices and the facts behind them:
   `evalInnerHtmlScripts` on the old job page, because the experiment is a
   per-user setting and the suite's Jenkins has no users.
 - Enforced mode is tested on a real Jenkins. Report-only mode, the default on
-  a production Jenkins, is tested on a real Jenkins for the eval runtimes
-  (section 12); it is the looser case.
+  a production Jenkins before 2.591, is tested on a real Jenkins for the eval
+  runtimes (section 12); it is the looser case. Since 2.591 Jenkins enforces
+  by default (Fact: Jenkins handbook, "Configuring Content Security Policy",
+  read 2026-12-10). No line that does is in the test matrix: the browser
+  suite enforces through development mode, on 2.541.1 and 2.580.3.
 
 ## 5. Validation (Tested)
 
@@ -478,8 +508,9 @@ JenkinsRule tests, 8 browser tests).
   server nothing, with or without a policy, so Firefox is not measured. DNS
   prefetch is not tested.
 - A policy the sandboxed frame enforces itself, such as a CSP `<meta>` naming
-  Jenkins's origin in its `srcdoc`. Jenkins sends its policy report-only by
-  default, so until an admin enforces it the frame can fetch from any host.
+  Jenkins's origin in its `srcdoc`. Before 2.591 Jenkins sends its policy
+  report-only by default, so until it is enforced the frame can fetch from
+  any host.
   Not built (2026-12-09): such a policy would block requests but not WebRTC,
   nor the frame navigating itself away (the page's `frame-src` governs
   that, report-only too), so the sandbox still would not stop code sending
@@ -487,9 +518,6 @@ JenkinsRule tests, 8 browser tests).
   which need eval. Revisit when browsers can block WebRTC in a frame.
 - Live theme changes in a sandboxed frame: the host copies the theme once,
   when the frame loads.
-- A browser test of approval: `hpi:run` runs without security, where
-  script-security approves everything, so `FormApprovalTest` covers approval
-  through JenkinsRule pages instead.
 - A release: the workflow and `CHANGELOG.md` exist, and a local rehearsal of
   its steps built `build-ui.hpi` 0.1.0. `CI` and `security` pass on `main`;
   release-please opens the 0.1.0 pull request, and merging it tags the
@@ -768,8 +796,8 @@ in `script-src` instead of `'self'`, and the same markup as `srcdoc`.
   sandboxed frame sent STUN packets to a UDP port of its choosing under
   Jenkins's enforced policy (`js/lab/webrtc-probe.mjs`; Firefox not
   measured, section 10).
-- Jenkins's policy is report-only by default; until an admin enforces it, the
-  frame can fetch from any host.
+- Jenkins's policy is report-only by default before 2.591; until it is
+  enforced, the frame can fetch from any host.
 - In WebKit the code can send GET requests to Jenkins with the viewer's
   session cookie, through an image or a classic script, without reading the
   answer. Jenkins core changes state only on POST with a crumb, which the
@@ -779,6 +807,14 @@ in `script-src` instead of `'self'`, and the same markup as `srcdoc`.
   test passes in all three engines, so their computed styles list custom
   properties.
 - Every frame costs a request to the protected endpoint and one per script.
+- A field that takes focus inside the frame can end under Jenkins's sticky
+  Build bar. `scroll-margin-block` in `jenkins-look.css` keeps a focused
+  field clear of the bar for a form in the page and has no effect across the
+  frame: tabbing through 40 fields at 1280x720 in Chromium (Playwright
+  1.65.2, 2026-12-10) left 12 of them covered in the frame, with the rule
+  and without it, and none in the page with it. A fix needs the frame to
+  tell the page where focus is, which is a change to `boot.js` and
+  `host.js`.
 
 ## 14. Forms from the repository and single-file forms (Tested)
 
@@ -1180,7 +1216,7 @@ quickly and shows them live, for example a cluster's state on a deploy form.
 | Method | `GET` by default, or `POST`. Sources are for reads. The settings page and the README tell admins never to point a `POST` source at a mutation | GraphQL and other query APIs read over `POST`. The plugin cannot tell a read from a write, and `/build-ui/query` answers a plain `GET` without a crumb: anyone with Overall/Read, every form they open and any page that sends them to that URL can trigger a source |
 | Body | JSON text the admin writes, sent with `Content-Type: application/json`. A placeholder may stand only inside a string value, never in a key or outside quotes. Each value passes the URL's checks and is then JSON-escaped, not percent-encoded: `"` and `\` get a backslash, and every character outside printable ASCII becomes `\uXXXX`. The settings page and every query refuse a body that is not JSON once each placeholder is a string, a placeholder outside a string value, a `GET` source with a body and a `POST` source without one. A placeholder that shares its string with other text gets a warning on the settings page. The filled body is part of the cache key | An escaped value cannot end its string, so it cannot add a key or change the JSON's shape. Inside a longer string the upstream reads the value as part of that text, for example a GraphQL query, where a value with a quote could change the query and with it what `fields` pick. The warning points to GraphQL `variables`; the default pattern lets no quote through |
 | Credential | *Secret text*, sent as `Authorization: Bearer <token>`, or as the bare value under a header the admin names. *Username with password*, sent as `Authorization: Basic`. *Certificate*, presented as the TLS client certificate through an `SSLContext` built for that query. One credential per source. A query refuses a header with a credential other than *Secret text*, a *Certificate* with an `http` URL, and a *Certificate* whose store holds no private key, which the credentials plugin accepts | As with `argoCdApp`, secrets stay on the controller. The JVM's trust store still decides which server certificates pass. `HttpJson` builds an HTTP client per exchange, so a connection that presented one source's certificate never carries another source's request |
-| Who may read | Anyone with Overall/Read, which the query endpoint already checks | A source is as visible as Jenkins itself. The settings page says so, and the projection is how an admin keeps fields out |
+| Who may read | Anyone with Overall/Read, which the query endpoint already checks. With *Visible to* (`visibleTo`, also on an ArgoCD server) set to the full name of a folder or job: only people with Item/Read on it (below) | Without the field a source is as visible as Jenkins itself, and on a role-based controller nothing else is: the day an admin adds a source for one team's form, every user could read that team's data. The settings page says who can query, and the projection is how an admin keeps fields out |
 | Projection | `items`: a JSON Pointer to a list; `fields`: lines of `name = /json/pointer`, where a `*` segment takes every element of an array. Without `fields` the whole answer goes back | Keeps fields such as a pod's environment out of the browser. Nothing is evaluated |
 | ID clashes | A provider's ID beats a configured source's, and the settings page flags the clash. Of two sources with one ID, the first answers | A source can never take over `jenkinsRuns` |
 | Shared plumbing | `HttpJson` (`GET` or `POST` with an optional JSON body and client certificate, a 15 s bound on the whole exchange, a 2 MB cap, no redirects, Jenkins's proxy settings) and `AnswerCache` (time-limited, at most 1000 entries) serve `argoCdApp` and configured sources. Both stay package-private | One tested copy of the risky code. Not public API until another plugin needs it |
@@ -1264,6 +1300,30 @@ A real Kubernetes API server was not tried.
 - A `POST` body is JSON; form-encoded bodies are not built. Every filled
   value is a JSON string, so a GraphQL variable of type `Int` or `Boolean`
   cannot come from the browser.
+- *Visible to* (Tested, `VisibleToTest`; all seven roles of the 2026-12-10
+  review asked for it before 0.1.0, because a permission model is hard to
+  tighten after people rely on it):
+  - The check is Jenkins's own rule for a job page, `getItemByFullName` as
+    the viewer, with Item/Read checked once more on the item found, since a
+    folder type may hand out its items unchecked (the test harness's
+    `MockFolder` does).
+  - It runs in `DataProvider.find` and at the top of `argoCdApp`, before the
+    cache and the shared call. Bob never gets the answer alice's query
+    cached.
+  - Hidden answers like missing: the same 404 as an unknown provider ID, the
+    same 400 as an unknown ArgoCD server, and no entry in `dataSources`.
+    Someone with Item/Discover on the item gets 403 with "Ask for Job/Read
+    there": they already know the item exists, and a form's author asked for
+    an error line that says what to ask for.
+  - It fails closed. A name that matches no item answers nobody, and an
+    administrator gets 400 with the reason so a typo does not look like a
+    missing source. An `ItemListener` rewrites the field on a rename or a
+    move and saves; a deleted item is left alone, so its sources stay
+    closed.
+  - Limits: an item created later under a deleted item's name opens the
+    source to its readers, as for anything in Jenkins that names a job. With
+    Configuration as Code the YAML still holds the old name after a rename.
+    The field does not limit which forms may ask.
 - The plugin cannot tell a read from a write. A `POST` source that points at
   a mutation lets anyone with Overall/Read run it, and any page they open
   can make their browser do so.
@@ -1316,6 +1376,21 @@ configured source make:
   forms still draw, cached answers and `jenkinsRuns` still work, queued
   builds are still checked, and a form is told "An administrator paused
   requests to other servers."
+- A request that starts a build is a form's request, so it may not list
+  refs while calls are paused or a limit is reached. It answered 400
+  "Invalid value" for a tag nobody had checked, and no person could start
+  a build of an `x-git-ref` job for as long as a pause lasted, while a
+  timer still could (measured by hand on 2.541.1, 2026-12-10). Decision,
+  2026-12-10: on the job's own `build` and `buildWithParameters` the
+  request skips a ref check it may not make, because `RefGuard` checks
+  every queued value without those limits. The request counts as one of
+  those two only when its last ancestor is the job. Every other request
+  keeps refusing: an `input` step has no queue item, and an endpoint of
+  another plugin is not known to queue (Tested:
+  `GitRefsProviderTest.aBuildStartedWhileCallsArePausedIsCheckedInTheQueueAndNotRefused`,
+  `anInputStepRefusesATagItCannotCheckWhileCallsArePaused`; each fails
+  when its half of the rule is removed). Cost: a wrong ref is then
+  refused in the queue and not on the page.
 - git-client lists refs through JGit with its global timeout, 10 minutes
   by default (Fact: `JGitAPIImpl.getRemoteReferences` in git-client 6.6.1
   passes `CliGitAPIImpl.TIMEOUT`). A thread blocked in a socket read does
@@ -1455,7 +1530,7 @@ contract; [`extending.md`](./extending.md) is the guide for plugin authors.
 
 | API | What another plugin does | Within a major version (section 11) |
 |---|---|---|
-| `DataProvider`: `getId()`, `query(JsonNode args)` | Extends it and registers it with `@Extension` | Both methods keep their signatures. `/build-ui/query/<id>?args=<json>` keeps its rules: Overall/Read, 400 with `{"error": "<message>"}` for an `IllegalArgumentException`, 404 for an unknown ID, the answer written as JSON with `Cache-Control: no-store` |
+| `DataProvider`: `getId()`, `query(JsonNode args)` | Extends it and registers it with `@Extension` | Both methods keep their signatures. `/build-ui/query/<id>?args=<json>` keeps its rules: Overall/Read, 400 with `{"error": "<message>"}` for an `IllegalArgumentException`, 403 with `{"error": "<message>"}` for an `AccessDeniedException`, 404 for an unknown ID, the answer written as JSON with `Cache-Control: no-store` |
 | `FormFrom.Reader`: `read(Job, String)` | Implements it for a store that `ScmFormReader` cannot read | The method keeps its signature, and the caller keeps the rules below |
 | `FormFrom.Files` | Builds one per read | Frozen. A new component changes the record's constructor and breaks every reader, so components change only in a major version |
 | `Providers` in `js/types/build-ui.d.ts` | Adds its providers' arguments and answers with `declare module` in a `.d.ts` next to `build-ui.d.ts`; a form pulls that file in with `/// <reference path>` (Tested, `js/test/typecheck.test.mjs`) | The shipped providers' entries change as section 11 allows for their answers |
@@ -1508,9 +1583,12 @@ with `@TestExtension` and calls them over HTTP:
   provider beats a configured data source with its ID (section 17), and
   `dataSources` lists another plugin's ID (Tested).
 - `IllegalArgumentException` becomes 400 with its message (Tested). An
-  `AccessDeniedException` becomes 403: from `checkPermission`, and from
-  `getItemByFullName` for a job the viewer may discover but not read
-  (Tested). Any other exception becomes 500 with Jenkins's error page
+  `AccessDeniedException` becomes 403 with its message as JSON: from
+  `checkPermission`, and from `getItemByFullName` for a job the viewer may
+  discover but not read (Tested). Jenkins's own 403 is a page, which left a
+  form with "HTTP 403" and no word on which permission to ask for; the
+  message is the one that page shows. Any other exception becomes 500 with
+  Jenkins's error page
   (Tested). That page carries the exception's message only while
   `jenkins.model.Jenkins.SHOW_STACK_TRACE` is on, which JenkinsRule turns on
   (Tested; Fact: `Jenkins.shouldShowStackTrace()` reads the property on

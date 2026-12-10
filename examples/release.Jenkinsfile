@@ -100,8 +100,10 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
       ui.setValue(next)
     }
     // Unknown is not none: without the lists each select says so and keeps the value it has.
-    const options = (list, value) => refs ? list.map((r) => html`<option key=${r.name}>${r.name}</option>`)
-      : html`<option value=${value}>${error ? 'Could not load' : 'Loading…'}</option>`
+    // A value the list does not have stays in the select, so it never shows one ref and sends another.
+    const options = (list, value) => !refs ? html`<option value=${value}>${error ? 'Could not load' : 'Loading…'}</option>`
+      : [list.some((r) => r.name === value) || html`<option key="" value=${value}>${value} (not in the list)</option>`,
+        ...list.map((r) => html`<option key=${r.name}>${r.name}</option>`)]
     const target = c.override || next(c.baseTag, c.bump)
     const badOverride = c.override && !VERSION.test(c.override)
 

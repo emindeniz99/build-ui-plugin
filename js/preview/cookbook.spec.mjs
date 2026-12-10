@@ -1,0 +1,143 @@
+// docs/cookbook.md is code people copy into their Jenkinsfile. Every groovy
+// block on that page must pass the checker and work in the preview under
+// Jenkins's enforced CSP, or the page hands out a recipe that fails on the
+// reader's Jenkins. The interactions below are the behaviour each recipe's
+// text promises.
+import { test, expect } from '@playwright/test';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { checkSource } from '../scripts/check.mjs';
+import { startPreview } from './server.mjs';
+
+const repo = fileURLToPath(new URL('../../', import.meta.url));
+const cookbook = readFileSync(path.join(repo, 'docs/cookbook.md'), 'utf8');
+
+// Each groovy block with the "## " heading it stands under.
+const recipes = [];
+const headings = [];
+let heading = null;
+for (const [, title, code] of cookbook.matchAll(/^## (.+)$|^```groovy\n([\s\S]*?)^```$/gm)) {
+  if (title !== undefined) headings.push(heading = title);
+  else recipes.push({ heading, code });
+}
+
+const value = async (page, name) => JSON.parse(await page.locator(`.preview-value[data-for="${name}"] .preview-json`).textContent());
+const panel = (page, name) => page.locator(`.preview-value[data-for="${name}"]`);
+
+// What the person does in each recipe, and what the page says happens.
+const interactions = {
+  'Dependent options (cascade)': async (page) => {
+    await expect(page.locator('select[name="cluster"] option')).toHaveText(['dev-1']);
+    // A new environment must bring a cluster that belongs to it, or the controller refuses the pair.
+    await page.locator('select[name="environment"]').selectOption('production');
+    await expect(page.locator('select[name="cluster"] option')).toHaveText(['prod-eu-1', 'prod-eu-2', 'prod-us-1']);
+    await expect.poll(() => value(page, 'TARGET')).toEqual({ target: 'production/prod-eu-1' });
+    await page.locator('select[name="cluster"]').selectOption('prod-us-1');
+    await expect.poll(() => value(page, 'TARGET')).toEqual({ target: 'production/prod-us-1' });
+    await page.locator('select[name="environment"]').selectOption('staging');
+    await expect(page.locator('select[name="cluster"]')).toHaveValue('staging-eu');
+    await expect.poll(() => value(page, 'TARGET')).toEqual({ target: 'staging/staging-eu' });
+    await expect(panel(page, 'TARGET')).toHaveAttribute('data-valid', 'true');
+  },
+  'Show or hide a field': async (page) => {
+    const notes = page.getByLabel('Notes for the announcement');
+    await expect(notes).toHaveCount(0);
+    await page.getByLabel('Announce the release').check();
+    await notes.fill('Out on Monday');
+    await expect.poll(() => value(page, 'RELEASE')).toEqual({ version: '1.0.0', announce: true, notes: 'Out on Monday' });
+    // Hidden again: the value must not keep what the person can no longer see.
+    await page.getByLabel('Announce the release').uncheck();
+    await expect(notes).toHaveCount(0);
+    await expect.poll(() => value(page, 'RELEASE')).toEqual({ version: '1.0.0', announce: false });
+  },
+  'Required when another field has a value': async (page) => {
+    await expect(page.locator('input[name="ticket"]')).toHaveCount(0);
+    await page.locator('select[name="environment"]').selectOption('production');
+    // No ticket yet: the person reads why, and the controller would refuse the build.
+    await expect(page.locator('.problem')).toHaveText('A production deploy needs a ticket such as OPS-1234.');
+    await expect(panel(page, 'DEPLOY')).toHaveAttribute('data-valid', 'false');
+    await expect(panel(page, 'DEPLOY').locator('.preview-errors li')).toHaveText(["/: is missing required property 'ticket'"]);
+    await page.locator('input[name="ticket"]').fill('OPS-12');
+    await expect(page.locator('.problem')).toHaveCount(0);
+    await expect.poll(() => value(page, 'DEPLOY')).toEqual({ environment: 'production', ticket: 'OPS-12' });
+    await expect(panel(page, 'DEPLOY')).toHaveAttribute('data-valid', 'true');
+    await page.locator('select[name="environment"]').selectOption('staging');
+    await expect.poll(() => value(page, 'DEPLOY')).toEqual({ environment: 'staging', ticket: '' });
+    await expect(panel(page, 'DEPLOY')).toHaveAttribute('data-valid', 'true');
+  },
+  'Choose several values': async (page) => {
+    const select = page.locator('select[name="services"]');
+    // The stored value shows as selected when the form opens.
+    await expect(select).toHaveValues(['api']);
+    await select.selectOption(['worker', 'api']);
+    await expect.poll(() => value(page, 'SERVICES')).toEqual({ services: ['api', 'worker'] });
+    await expect(select).toHaveValues(['api', 'worker']);
+  },
+  'Pick a branch or tag (`gitRefs`)': async (page) => {
+    await expect(page.locator('select[name="branch"] option')).toHaveText(['main', 'release/1.4']);
+    await expect(page.locator('select[name="branch"]')).toHaveValue('main');
+    await page.locator('select[name="branch"]').selectOption('release/1.4');
+    await expect.poll(() => value(page, 'SOURCE')).toEqual({ branch: 'release/1.4' });
+    await expect(page.locator('input[name="typed"]')).toHaveCount(0);
+  },
+  'Show live status (`ui.watch`)': async (page) => {
+    await expect(page.locator('.status')).toHaveText('Running now: #7');
+    await expect(page.locator('.problem')).toHaveCount(0);
+    await page.locator('input[name="version"]').fill('1.4.0');
+    await expect.poll(() => value(page, 'ROLLOUT')).toEqual({ version: '1.4.0' });
+  },
+  'Read the value in the Pipeline': async (page) => {
+    await page.getByLabel('worker').check();
+    await expect.poll(() => value(page, 'DEPLOY')).toEqual({ environment: 'staging', services: ['api', 'worker'], message: '' });
+  },
+};
+
+test('the page has recipes, and each one stands under its own heading', () => {
+  // A pattern that stops matching would make every test below pass over nothing.
+  expect(recipes.map((r) => r.heading)).toEqual(headings);
+  expect(recipes.length).toBeGreaterThanOrEqual(7);
+});
+
+test('the cascade recipe is examples/cascade.Jenkinsfile, so the file CI checks is the one the page shows', () => {
+  expect(recipes[0].code).toBe(readFileSync(path.join(repo, 'examples/cascade.Jenkinsfile'), 'utf8'));
+});
+
+for (const { heading: title, code } of recipes) {
+  test(`recipe "${title}": the checker finds nothing, the form mounts under CSP and does what the page says`, async ({ page }) => {
+    expect(await checkSource(code)).toEqual([]);
+    const interact = interactions[title];
+    expect(interact, `no interaction is written for "${title}"`).toBeTruthy();
+
+    const dir = mkdtempSync(path.join(tmpdir(), 'build-ui-cookbook-'));
+    writeFileSync(path.join(dir, 'Jenkinsfile'), code);
+    const logged = [];
+    const preview = await startPreview({
+      port: 0, target: path.join(dir, 'Jenkinsfile'), data: path.join(repo, 'examples/preview-data.json'),
+      log: { log() {}, error: (m) => logged.push(m) },
+    });
+    const problems = [];
+    page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
+    page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+    await page.addInitScript(() => {
+      document.addEventListener('securitypolicyviolation', (e) => console.error(`CSP ${e.violatedDirective} ${e.blockedURI}`));
+    });
+    try {
+      await page.goto(preview.url);
+      await expect(page.locator('.preview-findings')).toContainText('No findings.');
+      await expect(page.locator('.build-ui-root')).toHaveAttribute('data-mounted', 'true');
+      // The form drew itself: the JSON textarea is only the fallback when a form fails.
+      await expect(page.locator('textarea.build-ui-value')).toBeHidden();
+      // The default is a value the controller accepts, so the first click on Build works.
+      await expect(page.locator('.preview-value')).toHaveAttribute('data-valid', 'true');
+      await interact(page);
+      await expect(page.locator('.preview-csp')).toBeHidden();
+      expect(problems, problems.join('\n')).toEqual([]);
+      expect(logged, logged.join('\n')).toEqual([]);
+    } finally {
+      await preview.close();
+      rmSync(dir, { recursive: true });
+    }
+  });
+}

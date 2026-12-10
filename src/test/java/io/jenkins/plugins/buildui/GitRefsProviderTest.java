@@ -48,6 +48,7 @@ import jenkins.security.QueueItemAuthenticatorConfiguration;
 import org.htmlunit.HttpMethod;
 import org.htmlunit.Page;
 import org.htmlunit.WebRequest;
+import org.htmlunit.util.NameValuePair;
 import org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition;
 import org.jenkinsci.plugins.workflow.job.WorkflowJob;
 import org.jenkinsci.plugins.workflow.job.WorkflowRun;
@@ -319,6 +320,73 @@ class GitRefsProviderTest {
         WorkflowJob up = j.createProject(WorkflowJob.class, "up");
         up.setDefinition(new CpsFlowDefinition("build job: 'release', parameters: [string(name: 'CFG', value: '{\"tag\":\"v9.9.9\"}')]", true));
         j.buildAndAssertStatus(Result.FAILURE, up);
+    }
+
+    @Test
+    void aBuildStartedWhileCallsArePausedIsCheckedInTheQueueAndNotRefused(JenkinsRule j) throws Exception {
+        // The pause stops the calls forms make. A request that starts a build may not list refs either, but it
+        // answered 400 "Invalid value" for a tag nobody had checked, and no person could start a release for as
+        // long as the pause lasted, while a timer still could. The queue checks every build, so it checks this one.
+        WorkflowJob job = job(j, "release", TAG_PARAMETER);
+        int before = SharedCalls.maxWaiting;
+        SharedCalls.maxWaiting = 0;
+        try {
+            JenkinsRule.WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false);
+            Page refused = wc.goTo("build-ui/query/gitRefs?args=" + URLEncoder.encode("{\"job\":\"release\"}", StandardCharsets.UTF_8), null);
+            assertEquals(503, refused.getWebResponse().getStatusCode(), "the pause must be on and the refs not cached, or this test shows nothing");
+
+            // A tag the repository does not have: accepted on the request, which could ask nothing, and stopped before it starts.
+            assertEquals(201, buildWithParameters(j, "{\"tag\":\"v9.9.9\"}").getWebResponse().getStatusCode());
+            j.waitUntilNoActivity();
+            assertEquals(1, job.getLastBuild().getNumber(), "a tag the repository does not have must not start a build");
+
+            assertEquals(201, buildWithParameters(j, "{\"tag\":\"v1.10.0\"}").getWebResponse().getStatusCode());
+            j.waitUntilNoActivity();
+            assertEquals(2, job.getLastBuild().getNumber());
+            j.assertLogContains("CFG={\"tag\":\"v1.10.0\"}", job.getLastBuild());
+        } finally {
+            SharedCalls.maxWaiting = before;
+        }
+    }
+
+    @Test
+    void anInputStepRefusesATagItCannotCheckWhileCallsArePaused(JenkinsRule j) throws Exception {
+        // An input step's value goes straight into the running build: no queue item, so no second check.
+        // If the pause let it through as it lets a new build through, any string would pass as a tag.
+        WorkflowJob job = j.createProject(WorkflowJob.class, "ask");
+        job.setDefinition(new CpsFlowDefinition("node { git url: '" + repo.toUri() + "', branch: 'main' }\n"
+                + "if (currentBuild.number > 1) {\n"
+                + "  def v = input id: 'Pick', message: 'Which tag?', parameters: [uiParameter(name: 'CFG', module: 'export default () => {}', "
+                + "schema: '{\"type\":\"object\",\"properties\":{\"tag\":{\"type\":\"string\",\"x-git-ref\":\"tag\"}}}')]\n"
+                + "  echo \"GOT=${v}\"\n"
+                + "}", true));
+        j.buildAndAssertSuccess(job);
+        WorkflowRun run = job.scheduleBuild2(0).waitForStart();
+        j.waitForMessage("Input requested", run);
+        int before = SharedCalls.maxWaiting;
+        SharedCalls.maxWaiting = 0;
+        try {
+            Page refused = submitInput(j, "job/ask/2/input/Pick/submit", "{\"tag\":\"v1.10.0\"}");
+            assertEquals(400, refused.getWebResponse().getStatusCode(), refused.getWebResponse().getContentAsString());
+            assertTrue(refused.getWebResponse().getContentAsString().contains("/tag: An administrator paused requests to other servers."),
+                    refused.getWebResponse().getContentAsString());
+            assertTrue(run.isBuilding(), "the build must still wait for an answer");
+        } finally {
+            SharedCalls.maxWaiting = before;
+        }
+        int status = submitInput(j, "job/ask/2/input/Pick/submit", "{\"tag\":\"v1.10.0\"}").getWebResponse().getStatusCode();
+        assertTrue(status < 400, "after the pause the same value must be accepted, got " + status);
+        j.assertBuildStatusSuccess(j.waitForCompletion(run));
+        j.assertLogContains("GOT={\"tag\":\"v1.10.0\"}", run);
+    }
+
+    private static Page submitInput(JenkinsRule j, String path, String value) throws Exception {
+        JenkinsRule.WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false).withRedirectEnabled(false);
+        WebRequest req = new WebRequest(URI.create(j.getURL() + path).toURL(), HttpMethod.POST);
+        String quoted = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+        req.setRequestParameters(new ArrayList<>(List.of(new NameValuePair("proceed", "Proceed"),
+                new NameValuePair("json", "{\"parameter\":[{\"name\":\"CFG\",\"value\":" + quoted + "}]}"))));
+        return wc.getPage(wc.addCrumb(req));
     }
 
     @Test

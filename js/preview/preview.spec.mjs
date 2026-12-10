@@ -260,6 +260,36 @@ test('an example that waits for a query, or whose query failed, says so and neve
   }
 });
 
+// The value is what the build receives. A select that shows another tag, or none, lets a person
+// start a build from a tag they never saw, and the controller then refuses it (x-git-ref).
+test('the release example shows the tag it submits: with the shipped data, and when the tag is gone', async ({ page }) => {
+  const form = page.locator('.build-ui-root');
+  const baseTag = form.locator('select[name="baseTag"]');
+  await show(page, example('release'), async () => {
+    await expect(baseTag).toBeEnabled();
+    await expect(baseTag.locator('option:checked')).toHaveText('v1.0.0');
+    await expect.poll(async () => (await value(page, 'RELEASE')).baseTag).toBe('v1.0.0');
+  });
+  const dir = mkdtempSync(path.join(tmpdir(), 'build-ui-preview-e2e-'));
+  try {
+    const gone = path.join(dir, 'gone.json');
+    writeFileSync(gone, JSON.stringify({ gitRefs: {
+      branches: [{ name: 'main', sha: 'a'.repeat(40), repository: 'https://git.example.com/app.git' }],
+      tags: [{ name: 'v2.0.0', sha: 'b'.repeat(40), repository: 'https://git.example.com/app.git' }], total: { branches: 1, tags: 1 },
+    } }));
+    await show(page, example('release', gone), async () => {
+      await expect(baseTag).toBeEnabled();
+      // The default names a tag the list does not have. The form says so; it does not show v2.0.0 and send v1.0.0.
+      await expect(baseTag.locator('option:checked')).toHaveText('v1.0.0 (not in the list)');
+      await expect(baseTag).toHaveValue('v1.0.0');
+      await baseTag.selectOption('v2.0.0');
+      await expect.poll(async () => (await value(page, 'RELEASE')).baseTag).toBe('v2.0.0');
+    });
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
 // A 22rem field inside a label that is as wide as its content held the whole form at 22rem, so a
 // phone cut off the right-hand cards. The preview's rem is 15 px and its column at 375 px is 343 px,
 // which the 330 px of the old forms still fit, so 320 px is the width that failed here.
@@ -283,6 +313,9 @@ test('the example forms fit a phone: nothing reaches past the form at 375 px or 
             .map((el) => `${el.localName}.${el.getAttribute('class') ?? ''}[${el.getAttribute('name') ?? ''}]`);
         });
         expect(past, `${name} at ${width} px`).toEqual([]);
+        // The page around the form: a file path in the heading has no space to break at.
+        const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expect(sideways, `the preview page scrolls sideways for ${name} at ${width} px`).toBe(0);
       }
     });
   }

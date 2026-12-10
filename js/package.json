@@ -21,10 +21,11 @@
     "preview": "node preview/server.mjs",
     "preview:e2e": "playwright test -c playwright.preview.config.mjs",
     "typecheck": "node scripts/typecheck.mjs",
-    "test": "node --test test/check.test.mjs test/preview.test.mjs test/typecheck.test.mjs",
+    "test": "node --test test/check.test.mjs test/preview.test.mjs test/typecheck.test.mjs test/pack-tools.test.mjs",
     "lab": "node lab/server.mjs",
     "lab:test": "node lab/run3.mjs",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "e2e:secured": "playwright test -c playwright.secured.config.mjs"
   },
   "devDependencies": {
     "@alpinejs/csp": "^3.17.6",

@@ -6,7 +6,8 @@
 -->
 <j:jelly xmlns:j="jelly:core">
   <tr>
-    <td colspan="2" class="build-ui-panel">
+    <!-- The space below sets a panel apart from the next one's title and from the row after it. -->
+    <td colspan="2" class="build-ui-panel jenkins-!-padding-bottom-4">
       <h2>${it.title}</h2>
       <j:choose>
         <j:when test="${!it.runtimeAllowed}">
@@ -23,7 +24,8 @@
                data-css="${it.cssKey}"
                data-html="${it.htmlKey}"
                data-sandbox="${it.sandboxed}"/>
-          <textarea class="build-ui-value" hidden="hidden" readonly="readonly">${it.data}</textarea>
+          <!-- host.js shows this field when the panel fails, so it has a name for screen readers. -->
+          <textarea class="build-ui-value" hidden="hidden" readonly="readonly" aria-label="${it.title} ${%as JSON}">${it.data}</textarea>
           <script type="module" src="${resURL}/plugin/build-ui/host.js"/>
         </j:when>
         <j:otherwise>

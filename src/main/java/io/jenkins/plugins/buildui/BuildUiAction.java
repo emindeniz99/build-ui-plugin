@@ -16,6 +16,7 @@ import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
+import org.springframework.security.access.AccessDeniedException;
 
 /**
  * {@code /build-ui/<sha256>.<ext>} serves form content that a parameter
@@ -113,30 +114,36 @@ public class BuildUiAction implements RootAction {
     }
 
     private static void query(String id, StaplerRequest2 req, StaplerResponse2 rsp) throws IOException {
-        DataProvider provider = DataProvider.find(id);
         JsonNode result;
         int status = HttpServletResponse.SC_OK;
-        if (provider == null) {
-            status = HttpServletResponse.SC_NOT_FOUND;
-            result = error("unknown data provider '" + id + "'");
-        } else if (ANSWERING.incrementAndGet() > maxQueries) {
-            ANSWERING.decrementAndGet();
-            status = HttpServletResponse.SC_SERVICE_UNAVAILABLE;
-            result = error(SharedCalls.BUSY);
-        } else {
-            try {
-                String args = req.getParameter("args");
-                result = provider.query(args == null ? JsonNodeFactory.instance.objectNode() : Json.parse(args, "args"));
-            } catch (SharedCalls.Busy e) {
-                // Not the form's mistake: 503, and ui.watch asks again later.
-                status = HttpServletResponse.SC_SERVICE_UNAVAILABLE;
-                result = error(e.getMessage());
-            } catch (IllegalArgumentException e) {
-                status = HttpServletResponse.SC_BAD_REQUEST;
-                result = error(e.getMessage());
-            } finally {
+        try {
+            DataProvider provider = DataProvider.find(id);
+            if (provider == null) {
+                status = HttpServletResponse.SC_NOT_FOUND;
+                result = error("unknown data provider '" + id + "'");
+            } else if (ANSWERING.incrementAndGet() > maxQueries) {
                 ANSWERING.decrementAndGet();
+                status = HttpServletResponse.SC_SERVICE_UNAVAILABLE;
+                result = error(SharedCalls.BUSY);
+            } else {
+                try {
+                    String args = req.getParameter("args");
+                    result = provider.query(args == null ? JsonNodeFactory.instance.objectNode() : Json.parse(args, "args"));
+                } finally {
+                    ANSWERING.decrementAndGet();
+                }
             }
+        } catch (SharedCalls.Busy e) {
+            // Not the form's mistake: 503, and ui.watch asks again later.
+            status = HttpServletResponse.SC_SERVICE_UNAVAILABLE;
+            result = error(e.getMessage());
+        } catch (AccessDeniedException e) {
+            // Jenkins's own 403 is a page. A form shows this message, which names the permission to ask for.
+            status = HttpServletResponse.SC_FORBIDDEN;
+            result = error(e.getMessage());
+        } catch (IllegalArgumentException e) {
+            status = HttpServletResponse.SC_BAD_REQUEST;
+            result = error(e.getMessage());
         }
         rsp.setStatus(status);
         rsp.setContentType("application/json;charset=UTF-8");

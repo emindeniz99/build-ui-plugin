@@ -1,7 +1,7 @@
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form" xmlns:c="/lib/credentials">
   <f:entry title="${%Name}" field="name" description="${%Forms pass this as server; 'default' when they pass none.}">
-    <f:textbox default="default"/>
+    <f:textbox default="default" checkMethod="post"/>
   </f:entry>
   <f:entry title="${%URL}" field="url">
     <f:textbox checkMethod="post"/>
@@ -11,6 +11,9 @@
   </f:entry>
   <f:entry title="${%Applications}" field="apps" description="${%Glob of application names forms may read, for example web-*.}">
     <f:textbox default="*"/>
+  </f:entry>
+  <f:entry title="${%Visible to}" field="visibleTo" description="${%Optional. The full name of a folder or job, for example team-a. Only people who can read it can ask this server. Empty: everyone with Overall/Read.}">
+    <f:textbox checkMethod="post"/>
   </f:entry>
   <f:entry>
     <div align="right"><f:repeatableDeleteButton/></div>
