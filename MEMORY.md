@@ -14,8 +14,9 @@ security audit (frame document guard, errors without URLs or credentials,
 a size-bounded answer cache, one shared HTTP client, length-marked
 approval text). CI builds the plugin on 2.541.1 (Java 17) and 2.580.3
 (Java 21 and 25) and runs the browser suite with Playwright 1.65.2 in
-Chromium, Firefox and WebKit. The JS tooling needs Node 26.14.0 and pnpm
-12.26.0; the container's Node 22 cannot run the package scripts. Locally
+Chromium, Firefox and WebKit. The JS tooling needs Node 24 (exact patch in
+`.tool-versions`) and pnpm 12.26.0; the container's Node 22 cannot run the
+package scripts. Locally
 only `/opt/pw-browsers/chromium` exists: run the browser suites with
 `CHROMIUM_EXECUTABLE_PATH` (CONTRIBUTING); Firefox and WebKit run only in
 CI. Open items: `docs/design.md` section 10. Repository settings only the
@@ -64,14 +65,13 @@ vulnerability reporting.
 - 2026-12-03: not built, with revisit triggers in design.md: server push for `ui.watch`, one watcher shared by forms (section 17), runtimes from other plugins (section 19); check.mjs keeps reporting a static import of `../plugin/` so authors use `import()` in `try`
 - 2026-12-09: a `uiPanel`'s html is split like a form's (supersedes 2026-10-27): a panel script left in html was inert markup
 - 2026-12-09: CI builds the minimum line (2.541.1, Java 17) and the current LTS line (2.580.3, BOM 7436) on Java 21 and 25; the minimum stays (owner)
-- 2026-12-09: JS tooling on Node 26 (active LTS) and pnpm 12.26; TypeScript stays 6.0.3
+- 2026-12-09: JS tooling on Node 26 (active LTS) and pnpm 12.26; TypeScript stays 6.0.3 (Node part superseded 2026-12-10)
+- 2026-12-10: back to Node 24 (owner), following Stack's mature LTS policy: a new LTS major becomes the default when its successor enters Current (Node 27, April 2027). Exact Node in `.tool-versions`, a `^` range in devEngines, CI reads `node-version-file`. 24.24.0 is 3 days old: owner-approved exception for the 2026-12-07 security release
 - 2026-12-09: approval text markers carry each part's length; approvals given before ask again (no release carried the old format)
 - 2026-12-09: no frame policy of the sandbox's own: WebRTC and the frame's own navigation stay open, so it would not stop exfiltration (design.md section 10)
 
 ## Learnings
 
-- 2026-10-27: `vendor:check` also enforces host.js's gzip budget (4.5 KB since 2026-12-03); long comments in host.js count. Run it after any host.js change
-- 2026-12-03: the sandbox frame set the theme's 14px `font-size` on its root, so `rem` was 14px and Jenkins's .625rem radius came out 8.75px; font-size goes on body now
 - 2026-12-03: the full Chrome behind `CHROMIUM_EXECUTABLE_PATH` requests /favicon.ico, and the preview's 404 failed both preview tests on main; the preview answers 204
 - 2026-12-03: a grid item's `display: inline-grid` computes to `grid` (grid items are blockified); a test that pins it asserts `grid`
 - 2026-12-03: jenkins-look's `:focus` glow also hits checkboxes, so a custom switch keeps a halo after a mouse click unless it resets `box-shadow` on `:focus` and draws its ring on `:focus-visible`
@@ -93,7 +93,7 @@ vulnerability reporting.
 - 2026-12-09: Jenkins's proxy settings page assigns a new `ProxyConfiguration` to `Jenkins.proxy` (ProxyConfigurationManager.configure), so a changed object means changed settings
 - 2026-12-09: Chromium 158/159 and WebKit 27.2 send STUN packets from a sandboxed srcdoc frame under enforced CSP; Chromium reports CSP's `webrtc 'block'` as unrecognized. Firefox 159 sends nothing to a loopback STUN server even without CSP, so the probe's /no-csp control is what makes a 0 readable (js/lab/webrtc-probe.mjs)
 - 2026-12-09: `git merge -F -` does not read stdin; write the message to a file. `git commit --only` refuses new files; stage them with git add
-- 2026-12-09: the container's Node 22 cannot run the package scripts (devEngines asks for 26); a Node 26 from nodejs.org, checked against SHASUMS256.txt, plus `npm i -g --prefix <dir> pnpm@12.26.0` run them
+- 2026-12-09: the container's Node 22 cannot run the package scripts (devEngines asks for 24 or 26); that Node from nodejs.org, checked against SHASUMS256.txt, plus `npm i -g --prefix <dir> pnpm@12.26.0` run them
 
 ## Done
 
