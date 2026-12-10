@@ -811,7 +811,9 @@ the checker reads its files and checks them like inline fields; when it
 does not, you get a warning.
 
 The checker finds every `uiParameter` and `uiPanel` call and reports, with
-Jenkinsfile line numbers: module syntax errors, `import` statements, a missing
+Jenkinsfile line numbers: a field name Jenkins does not know (with the
+nearest one it does), a missing comma between two fields,
+module syntax errors, `import` statements, a missing
 `export default`, the single-file rules for a form's or a panel's `html`
 (classic or `src` scripts, two module scripts, inline handlers), a bad `formFrom` path or
 inline fields next to it, schema keywords
@@ -821,7 +823,11 @@ Groovy escapes such as `\d` that Jenkins cannot compile, unknown
 runtimes, a `sandbox` that is not `true` or `false`, and `sandbox: true`
 on a form with no code to sandbox. A `pattern` that JavaScript cannot compile gets a warning, since
 the controller compiles it as Java. It warns about runtimes that need eval. It reads string literals only; a field built from
-variables or a `"${…}"` GString gets a warning. A
+variables or a `"${…}"` GString gets a warning. In `module`, `html` and
+`css` a `${…}` that holds more than a Groovy variable such as `${env.TEAM}`
+is an error: Groovy compiles it before the browser sees the text, so the
+JavaScript in it stops the whole Jenkinsfile. Write those fields in `'…'` or
+`'''…'''`. A
 file with no `uiParameter` or `uiPanel` call fails the check.
 
 The checker also checks each parameter's default against its schema:

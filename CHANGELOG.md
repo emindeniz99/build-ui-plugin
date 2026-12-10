@@ -92,7 +92,9 @@ history.
   the Jenkins theme and meet 4.5:1 contrast.
 - A Jenkinsfile checker: `pnpm --dir js check <file>`. It warns when a
   parameter's default fails its schema, because Jenkins then refuses every
-  build started without a value for that parameter.
+  build started without a value for that parameter. It reports what Jenkins
+  cannot compile: a field name it does not know, a missing comma between two
+  fields, and JavaScript in the `${...}` of a `"..."` string.
 - A local preview: `pnpm --dir js preview <Jenkinsfile or
   formFrom folder>` renders the forms with the plugin's own `host.js` and
   runtimes under Jenkins's enforced CSP, answers `ui.query` from a JSON file,

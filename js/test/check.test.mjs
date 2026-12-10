@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkSource, splitHtml } from '../scripts/check.mjs';
+import { checkSource, FIELDS, splitHtml } from '../scripts/check.mjs';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const errors = (problems) => problems.filter((p) => p.level === 'error');
@@ -488,4 +488,77 @@ test('a formFrom folder gets the same default check, with the file names', async
     ['warning', `uiParameter 'B': forms/none: the default {} (no default.json) fails the schema: /: is missing required property 'env'`],
   ]);
   assert.match(p[0].message, REFUSED);
+});
+
+// ---- Jenkinsfiles Jenkins cannot compile ----------------------------------
+// A green check followed by "WorkflowScript: startup failed" on every branch
+// is the worst answer the checker can give, so what Groovy or the declarative
+// validator refuses is an error here too.
+
+test('a field name Jenkins does not know is an error that names the nearest field', async () => {
+  // Jenkins: `Invalid parameter "default", did you mean "defaultJson"?`, and the build never starts.
+  const p = errors(await checkSource(read('./fixtures/unknown-fields.Jenkinsfile')));
+  assert.deepEqual(p.map((x) => [x.line, x.column, x.message]), [
+    [8, 7, "uiParameter 'DEPLOY': unknown field 'default'; did you mean 'defaultJson'?"],
+    [9, 7, "uiParameter 'DEPLOY': unknown field 'desciption'; did you mean 'description'?"],
+    // Nothing is close to "script", so the message lists what the call takes.
+    [10, 7, "uiParameter 'DEPLOY': unknown field 'script'; uiParameter takes name, description, runtime, formFrom, module, html, css, schema, defaultJson, sandbox"],
+    // A panel takes other fields than a parameter.
+    [16, 35, "uiPanel 'Summary': unknown field 'schema'; uiPanel takes title, runtime, module, html, css, data, sandbox"],
+  ]);
+});
+
+test('the known fields are the names Jenkins binds in UiParameterDefinition and UiPanelStep', () => {
+  // A name missing from the checker's table is a false error; an extra one passes a file Jenkins refuses.
+  const bound = (cls) => {
+    const java = read(`../../src/main/java/io/jenkins/plugins/buildui/${cls}.java`);
+    const [, constructor] = new RegExp(`@DataBoundConstructor\\s+public ${cls}\\(@NonNull String (\\w+)\\)`).exec(java);
+    const setters = [...java.matchAll(/@DataBoundSetter\s+public void set(\w)(\w*)\(/g)].map(([, first, rest]) => first.toLowerCase() + rest);
+    return [constructor, ...setters].sort();
+  };
+  // description is a @DataBoundSetter of Jenkins's ParameterDefinition, which UiParameterDefinition extends.
+  assert.deepEqual([...FIELDS.uiParameter].sort(), [...bound('UiParameterDefinition'), 'description'].sort());
+  assert.deepEqual([...FIELDS.uiPanel].sort(), bound('UiPanelStep'));
+});
+
+test('two arguments with no comma between them are an error at the second one', async () => {
+  // Groovy: "expecting ')', found 'defaultJson' @ line 8, column 7". The checker read both fields and said "no errors".
+  const p = await checkSource(read('./fixtures/missing-comma.Jenkinsfile'));
+  assert.deepEqual(p.map((x) => [x.level, x.line, x.column, x.message]), [
+    ['error', 8, 7, "uiParameter 'DEPLOY': a comma is missing before 'defaultJson', so Jenkins cannot compile the file"],
+  ]);
+  assert.deepEqual(errors(await checkSource(`uiPanel title: 'T' module: 'export default () => {}'`)).map((x) => x.message),
+    ["uiPanel 'T': a comma is missing before 'module', so Jenkins cannot compile the file"]);
+});
+
+test('a colon inside a value is not an argument name: a ? b : c, a map, a nested call', async () => {
+  // A false "unknown field" or "comma is missing" on valid Groovy would fail the author's CI for nothing.
+  const module = "'export default ({ ui }) => ui.setValue({})'";
+  for (const src of [
+    `uiParameter(name: 'A', module: flag ? a : b, css: 'p{}')`,
+    `uiParameter(name: 'A', description: flag ? 'x' : 'y', module: ${module})`,
+    `uiParameter(name: 'A', description: env?.TEAM ?: 'none', module: ${module})`,
+    `uiPanel(title: 'T', data: [a: 1], module: ${module})`,
+    `uiPanel title: 'T', data: readFile(file: 'd.json', encoding: 'UTF-8'), module: ${module}`,
+    `input message: 'Go?', parameters: [uiParameter(name: 'A', module: ${module})]`,
+  ]) assert.deepEqual(errors(await checkSource(src)), [], src);
+  // The module after a value in brackets is still read.
+  assert.match(errors(await checkSource(`uiPanel(title: 'T', data: (a), module: 'nope(')`))[0].message, /^uiPanel 'T': module: /);
+});
+
+test('a GString with code in ${...} is an error in module, html and css; a Groovy variable alone stays a warning', async () => {
+  // Jenkins: "WorkflowScript: 13: unexpected token: >". Groovy compiles each ${...} before the browser gets the text.
+  const p = await checkSource(read('./fixtures/gstring-module.Jenkinsfile'));
+  assert.deepEqual(p.map((x) => [x.level, x.line, x.column, x.message]), [
+    ['error', 13, 36, `uiParameter 'DEPLOY': module is a "..." GString: Groovy evaluates \${...} before the browser sees it, and compiles this one as Groovy code.`
+      + ` Use '...' or '''...'''. To insert a Groovy value on purpose, write only a variable in it, such as \${env.TEAM}`],
+    // An author may insert a Groovy value on purpose, so this keeps exit 0.
+    ['warning', 17, 15, `uiParameter 'TEAM': module is a "..." GString with \${...}; use '...' or '''...''' so the value is checked and fixed`],
+  ]);
+  const levels = async (src) => (await checkSource(src)).map((x) => [x.level, x.message.replace(/^\w+ '\w+': (\w+) .*/, '$1')]);
+  assert.deepEqual(await levels(`uiParameter(name: 'A', module: 'export default ({ ui }) => ui.setValue({})', html: "<p>\${a + b}</p>", css: "p { color: \${color()} }")`),
+    [['error', 'html'], ['error', 'css']]);
+  // Other fields hold no browser code, and \${ is a literal dollar for Groovy: both stay as they were.
+  assert.deepEqual(await levels('uiParameter(name: "A", description: "${a + b}", module: "export default ({ ui }) => ui.setValue(`\\${ui.value.x}`)")'), []);
+  assert.deepEqual(await levels(`uiParameter(name: 'A', schema: "\${a + b}", module: 'export default ({ ui }) => ui.setValue({})')`), [['warning', 'schema']]);
 });

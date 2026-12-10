@@ -6,7 +6,8 @@
 //   node js/scripts/check.mjs path/to/Jenkinsfile [more files]
 //
 // It reads Groovy string literals only. A field built from variables or a
-// "${...}" GString cannot be checked and gets a warning instead.
+// "${...}" GString cannot be checked and gets a warning instead; code in the
+// ${...} of a module, html or css is an error, since Groovy compiles it.
 import { readFileSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +22,7 @@ export const contract = JSON.parse(readFileSync(
 
 /**
  * Returns tokens: { type: 'id'|'str'|'num'|'punct', value, start, end, dynamic?, nl? } with comments skipped.
- * nl is true on a token that starts a new line.
+ * nl is true on a token that starts a new line. A dynamic string lists in `braces` the offset of each "${".
  */
 export function tokenize(src) {
   const tokens = [];
@@ -43,13 +44,14 @@ export function tokenize(src) {
       let j = contentStart;
       let value = '';
       let dynamic = false;
+      const braces = [];
       while (j < src.length && !src.startsWith(close, j)) {
         const esc = dollar ? ['$$', '$/'].find((e) => src.startsWith(e, j)) : src.startsWith('\\/', j) && '\\/';
         if (esc) { value += esc[1]; j += 2; continue; }
-        if (src[j] === '$' && /[{a-zA-Z_]/.test(src[j + 1] || '')) dynamic = true;
+        if (src[j] === '$' && /[{a-zA-Z_]/.test(src[j + 1] || '')) { dynamic = true; if (src[j + 1] === '{') braces.push(j); }
         value += src[j++];
       }
-      push({ type: 'str', value, start: i, contentStart, end: j + close.length, dynamic });
+      push({ type: 'str', value, start: i, contentStart, end: j + close.length, dynamic, braces });
       i = j + close.length;
       continue;
     }
@@ -66,6 +68,7 @@ export function tokenize(src) {
       let j = contentStart;
       let value = '';
       let dynamic = false;
+      const braces = [];
       const badEscapes = [];
       while (j < src.length && !src.startsWith(quote, j)) {
         if (src[j] === '\\' && j + 1 < src.length) {
@@ -90,11 +93,11 @@ export function tokenize(src) {
           }
           continue;
         }
-        if (c === '"' && src[j] === '$' && /[{a-zA-Z_]/.test(src[j + 1] || '')) dynamic = true;
+        if (c === '"' && src[j] === '$' && /[{a-zA-Z_]/.test(src[j + 1] || '')) { dynamic = true; if (src[j + 1] === '{') braces.push(j); }
         if (quote.length === 1 && src[j] === '\n') break; // unterminated single-line string
         value += src[j++];
       }
-      push({ type: 'str', value, start: i, contentStart, end: j + quote.length, dynamic, badEscapes });
+      push({ type: 'str', value, start: i, contentStart, end: j + quote.length, dynamic, braces, badEscapes });
       i = j + quote.length;
       continue;
     }
@@ -111,8 +114,9 @@ export function tokenize(src) {
   return tokens;
 }
 
-/** Finds calls to `names` and collects their named arguments: { name, start, args: { key: token | { nonLiteral, start } } }.
- * A plain `true` or `false` becomes { type: 'bool', value, start }. */
+/** Finds calls to `names` and collects their named arguments: { name, start, args: { key: token | { nonLiteral, start } }, keys }.
+ * A plain `true` or `false` becomes { type: 'bool', value, start }. keys lists each argument name as written:
+ * { key, start, comma }, with comma false when no ',' separates it from the argument before it. */
 export function findCalls(tokens, names) {
   const calls = [];
   for (let k = 0; k < tokens.length; k++) {
@@ -121,9 +125,11 @@ export function findCalls(tokens, names) {
     const paren = tokens[k + 1]?.value === '(';
     const commandStyle = tokens[k + 1]?.type === 'id' && tokens[k + 2]?.value === ':';
     if (!paren && !commandStyle) continue;
-    const call = { name: t.value, start: t.start, args: {} };
+    const call = { name: t.value, start: t.start, args: {}, keys: [] };
     let m = paren ? k + 2 : k + 1;
     let depth = 0;
+    let first = true; // the token starts an argument, where a name stands
+    let ternary = false; // this argument has a '?', so its `x :` is the else branch of a ? b : c, not a name
     for (; m < tokens.length; m++) {
       const u = tokens[m];
       // A command-style call ends at ';' or at a new line, unless the line
@@ -135,15 +141,23 @@ export function findCalls(tokens, names) {
         if (depth === 0) break;
         depth--;
       }
-      if (depth === 0 && u.type === 'id' && tokens[m + 1]?.value === ':') {
+      const top = depth === 0 && u.type === 'punct' ? u.value : '';
+      if (depth === 0 && u.type === 'id' && tokens[m + 1]?.value === ':' && (first || !ternary)) {
         const v = tokens[m + 2];
+        call.keys.push({ key: u.value, start: u.start, comma: first });
         // 'a' + b, '''x'''.stripIndent() and the like are not plain literals.
         const plain = !OPERATORS.has(tokens[m + 3]?.value);
         if (plain && v?.type === 'str') call.args[u.value] = v;
         else if (plain && v?.type === 'id' && (v.value === 'true' || v.value === 'false')) call.args[u.value] = { type: 'bool', value: v.value === 'true', start: v.start };
         else call.args[u.value] = { nonLiteral: true, start: u.start };
+        // The value's first token is skipped; a bracket it opens still counts, so `data: [a: 1]` adds no name.
+        if (v?.type === 'punct' && '([{'.includes(v.value)) depth++;
         m += 2;
+      } else if (top === '?' && !['.', ':', '['].includes(tokens[m + 1]?.value)) {
+        ternary = true; // not ?. ?: or ?[
       }
+      first = top === ',';
+      if (first) ternary = false;
     }
     calls.push(call);
     // A command-style call stops on the first token of the next statement; scan that token again.
@@ -525,6 +539,28 @@ const FORM_FROM_MAX_CHARS = 200;
 const FORM_FROM_MAX_CODE_BYTES = 512 * 1024;
 const FORM_FROM_FIELDS = ['module', 'html', 'css', 'schema', 'defaultJson'];
 
+// The named arguments Jenkins binds: the @DataBoundConstructor parameter and the @DataBoundSetter
+// names of UiParameterDefinition (description is ParameterDefinition's) and of UiPanelStep.
+export const FIELDS = {
+  uiParameter: ['name', 'description', 'runtime', 'formFrom', ...FORM_FROM_FIELDS, 'sandbox'],
+  uiPanel: ['title', 'runtime', 'module', 'html', 'css', 'data', 'sandbox'],
+};
+// Fields that hold browser code, where a "${...}" is most often JavaScript and not Groovy.
+const CODE_FIELDS = ['module', 'html', 'css'];
+// "${env.TEAM}": a Groovy property path and nothing else. Sticky, so it is tried at one offset.
+const PLAIN_INTERPOLATION = /\$\{\s*[A-Za-z_][\w.]*\s*\}/y;
+
+/** Levenshtein distance between two names. */
+function distance(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
 export function formFromPathError(p) {
   if (p.length > FORM_FROM_MAX_CHARS) return `formFrom is ${p.length} characters; the limit is ${FORM_FROM_MAX_CHARS}`;
   if (!/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/.test(p)) {
@@ -645,11 +681,27 @@ export async function checkSource(src, { root } = {}) {
         return undefined;
       }
       if (token.dynamic) {
-        report('warning', `${key} is a "..." GString with \${...}; use '...' or '''...''' so the value is checked and fixed`, token.start);
+        // Groovy compiles what stands in ${...}. A property path may be meant; anything else in browser code is most often JavaScript.
+        const code = CODE_FIELDS.includes(key) ? token.braces.find((at) => { PLAIN_INTERPOLATION.lastIndex = at; return !PLAIN_INTERPOLATION.test(src); }) : undefined;
+        if (code !== undefined) {
+          report('error', `${key} is a "..." GString: Groovy evaluates \${...} before the browser sees it, and compiles this one as Groovy code.`
+            + ` Use '...' or '''...'''. To insert a Groovy value on purpose, write only a variable in it, such as \${env.TEAM}`, code);
+        } else {
+          report('warning', `${key} is a "..." GString with \${...}; use '...' or '''...''' so the value is checked and fixed`, token.start);
+        }
         return undefined;
       }
       return token;
     };
+    for (const { key, start, comma } of call.keys) {
+      // Groovy stops at the name: "expecting ')', found 'defaultJson'".
+      if (!comma) report('error', `a comma is missing before '${key}', so Jenkins cannot compile the file`, start);
+      const known = FIELDS[call.name];
+      if (known.includes(key)) continue;
+      const nearest = known.map((name) => [distance(key.toLowerCase(), name.toLowerCase()), name]).sort((a, b) => a[0] - b[0])[0];
+      report('error', `unknown field '${key}'; ${nearest[0] <= Math.max(key.length, nearest[1].length) / 2
+        ? `did you mean '${nearest[1]}'?` : `${call.name} takes ${known.join(', ')}`}`, start);
+    }
 
     const nameKey = call.name === 'uiParameter' ? 'name' : 'title';
     if (!(nameKey in call.args)) report('error', `${nameKey} is required`);
