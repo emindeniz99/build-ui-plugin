@@ -85,7 +85,10 @@ Lifecycle rules:
 4. If `mount` throws or rejects, the host shows the error and the JSON
    textarea, so the user can still start a build. The browser does not check
    that JSON: the controller checks it against the schema when the build is
-   submitted and answers 400 with the errors.
+   submitted and answers 400 with the errors. A panel has nothing to
+   submit, so the host shows its data as indented text in a `<pre>` that
+   carries the panel's title as its name, and leaves the read-only
+   textarea hidden (Tested, `e2e/host.spec.mjs`).
 5. A runtime ID carries only the major version. A patch update inside
    `preact11-htm3` keeps the ID; a new major gets a new ID, and old
    Jenkinsfiles keep working on the old one.
@@ -524,7 +527,7 @@ LTS line. Every raise goes in `CHANGELOG.md`.
 Size budgets (gzip): host 6 KB, sandbox boot script 2.5 KB, `preact11-htm3`
 8 KB, `schema-form` 9 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 68 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 5.2, 2.4, 6.7, 7.4, 23.4, 19.5 and 66.7 KB
+taken in the commit that raises it. Today: 5.4, 2.4, 6.7, 7.4, 23.4, 19.5 and 66.7 KB
 (Vue 3.5.46 and Alpine 3.17.6). The host
 budget went from 3 to 4 KB with the sandbox, whose frame setup and message
 handling added 1 KB to `host.js`, and to 4.5 KB with `jenkins-look.css`,

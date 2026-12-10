@@ -18,7 +18,8 @@ const baseSheet = new CSSStyleSheet();
 baseSheet.replaceSync(`
   :host { display: block; color: var(--text-color, inherit); font: inherit; }
   /* Jenkins 2.541 --error-color is under 4.5:1 on its background; mixing in the text color keeps the hue and passes, in light and dark themes. */
-  .build-ui-error { color: color-mix(in oklch, var(--error-color, #c00) 65%, var(--text-color, #000)); white-space: pre-wrap; }
+  .build-ui-error { color: color-mix(in oklch, var(--error-color, #c00) 65%, var(--text-color, #000)); }
+  .build-ui-error, .build-ui-data { white-space: pre-wrap; }
   iframe { display: block; width: 100%; height: 0; border: 0; }
 `);
 // Jenkins's look for plain inputs, selects, buttons and fieldsets; a form's own css comes after it.
@@ -142,10 +143,21 @@ function showTextarea(textarea, shown) {
 }
 
 function showError(el, textarea, error) {
-  showTextarea(textarea, true);
   // A panel's textarea is read-only.
   const what = textarea.readOnly ? 'This panel could not load; its data is shown below.' : 'This form could not load, so edit the JSON value below instead.';
   el.shadowRoot.replaceChildren(errorBox(`${what}\n${error && error.message ? error.message : error}`));
+  if (textarea.readOnly) {
+    // Nothing to edit there, so the data is indented text and not a small field.
+    const data = document.createElement('pre');
+    data.className = 'build-ui-data';
+    data.setAttribute('role', 'group');
+    data.setAttribute('aria-label', `${el.dataset.name} as JSON`);
+    const value = parseJson(textarea.value);
+    data.textContent = value === undefined ? textarea.value : JSON.stringify(value, null, 2);
+    el.shadowRoot.append(data);
+  } else {
+    showTextarea(textarea, true);
+  }
   console.error('[build-ui]', el.dataset.name, error);
 }
 

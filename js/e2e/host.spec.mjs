@@ -199,3 +199,17 @@ test('the page keeps a submitted value per job and parameter, and none over 256 
   expect(await keptFor(JSON.stringify({ pad: 'x'.repeat(262144 - 10) }))).toEqual({ 'build-ui:kept:CFG': 262144 });
   expect(await keptFor(JSON.stringify({ pad: 'x'.repeat(262144 - 9) }))).toEqual({});
 });
+
+test('a panel that fails shows its data as indented text, not in a small field nobody can edit', async ({ page, request }) => {
+  // The data is all a reader of the build page gets from a broken panel. A read-only field shows a few
+  // lines of it on one long line and reads as a broken input; a panel has nothing to edit.
+  await pipelineJob(request, 'panel-data', `
+    uiPanel title: 'Deploy', data: '{"env":"staging","services":["api","web"]}', module: 'export default function mount() { throw new Error("boom") }'`);
+  const n = await build(request, 'panel-data');
+  await page.goto(`job/panel-data/${n}/`);
+  await expect(page.getByRole('alert')).toContainText('This panel could not load; its data is shown below.');
+  const data = page.getByRole('group', { name: 'Deploy as JSON' });
+  await expect(data).toHaveJSProperty('tagName', 'PRE');
+  expect(await data.textContent()).toBe(JSON.stringify({ env: 'staging', services: ['api', 'web'] }, null, 2));
+  await expect(page.locator('textarea.build-ui-value')).toBeHidden();
+});

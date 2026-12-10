@@ -32,6 +32,8 @@ history.
   will be, in a sandboxed frame too. Before, it showed the raw JSON field,
   or nothing for a sandboxed form. The JSON field comes back when a form
   cannot load.
+- A panel that cannot load shows its data as indented JSON text under the
+  error. Before, the data sat on one line in a small read-only field.
 - `ui.setValue(undefined)` throws a `TypeError`, and the form shows the
   message. Before, the form submitted the text `undefined`, which the
   controller refuses, or kept its old value in a sandboxed frame, both
