@@ -115,7 +115,7 @@ history.
 - Examples: a reference form, parallel environment deploys, a release form
   and a `formFrom` folder, all run by the browser test suite. While a query
   is on its way or after it failed, they say "Loading…" or "Could not load",
-  never that there is nothing.
+  never that there is nothing. They fit a screen 320 px wide.
 
 #### Runtimes that need eval (optional)
 

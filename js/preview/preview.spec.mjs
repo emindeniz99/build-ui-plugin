@@ -253,6 +253,34 @@ test('an example that waits for a query, or whose query failed, says so and neve
   }
 });
 
+// A 22rem field inside a label that is as wide as its content held the whole form at 22rem, so a
+// phone cut off the right-hand cards. The preview's rem is 15 px and its column at 375 px is 343 px,
+// which the 330 px of the old forms still fit, so 320 px is the width that failed here.
+test('the example forms fit a phone: nothing reaches past the form at 375 px or 320 px', async ({ page }) => {
+  const forms = {
+    'deploy-console': ['[data-env="staging"] .when', 'ref'],
+    'parallel-envs': ['[data-env="env-1"] .when', 'branch'],
+    release: ['select[name="branch"]:enabled', 'override'],
+  };
+  for (const [name, [loaded, field]] of Object.entries(forms)) {
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await show(page, example(name), async () => {
+      await expect(page.locator(loaded)).toBeVisible();
+      // On a wide screen the field keeps its 22rem.
+      await expect(page.locator(`input[name="${field}"]`)).toHaveCSS('width', '330px');
+      for (const width of [375, 320]) {
+        await page.setViewportSize({ width, height: 800 });
+        const past = await page.locator('.build-ui-root').evaluate((host) => {
+          const edge = host.getBoundingClientRect().right + 0.5;
+          return [...host.shadowRoot.querySelectorAll('*')].filter((el) => el.getBoundingClientRect().right > edge)
+            .map((el) => `${el.localName}.${el.getAttribute('class') ?? ''}[${el.getAttribute('name') ?? ''}]`);
+        });
+        expect(past, `${name} at ${width} px`).toEqual([]);
+      }
+    });
+  }
+});
+
 test('formFrom folder: form.html renders split under CSP, and an edit reloads the page', async ({ page }) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'build-ui-preview-e2e-'));
   cpSync(path.join(examples, 'form-from/forms/deploy'), dir, { recursive: true });

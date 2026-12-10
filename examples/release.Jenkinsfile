@@ -52,7 +52,7 @@ pipeline {
         .about, .hint { color: var(--c-muted); font-size: .8125rem; }
         .hint { margin: 0; }
         .hint.bad { color: color-mix(in oklch, var(--c-bad) 65%, var(--c-text)); }
-        input[name=override] { width: 22rem; }
+        input[name=override] { width: min(22rem, 100%); }
 
         .review { display: grid; gap: .75rem; padding: 1.5rem; border-radius: calc(var(--r) + .25rem); background: var(--c-tint); }
         .eyebrow { color: var(--c-muted); font-size: .75rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }

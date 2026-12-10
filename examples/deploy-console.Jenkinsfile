@@ -33,7 +33,8 @@ pipeline {
           font: 600 .75rem/1 var(--font-family-mono, monospace); }
         .field { display: grid; gap: .5rem; }
         .ref { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem 1rem; }
-        .ref input { width: 22rem; font-family: var(--font-family-mono, monospace); }
+        .ref .field { width: min(22rem, 100%); min-width: 0; }
+        .ref input { width: 100%; font-family: var(--font-family-mono, monospace); }
         .chips { display: flex; flex-wrap: wrap; gap: .375rem; padding-bottom: .3rem; }
         .chip { min-height: 0; padding: .3rem .7rem; border-radius: 2rem; font: .8125rem var(--font-family-mono, monospace); }
         .chip[aria-pressed=true] { background: color-mix(in oklch, var(--c-accent) 14%, var(--c-card)); }
