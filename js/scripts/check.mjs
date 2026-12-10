@@ -315,6 +315,11 @@ function checkDefault(schema, value, name, report) {
     + ' Make the default pass the schema; if people start this job only from its form, ignore this warning');
 }
 
+// Only ui.setValue changes what a form submits. The test is the name alone, so a module that
+// hands ui to code outside its text gets this warning without cause; the message says so.
+const NEVER_SETS = 'the module never mentions setValue, so the form always submits the default;'
+  + ' call ui.setValue(next) when the user changes a field. If a helper calls it, ignore this warning';
+
 async function checkModule(text, report, reportAt) {
   const imports = [];
   let result;
@@ -639,6 +644,7 @@ async function checkFolder(root, rel, runtime, report) {
   } else if (runtime !== 'schema-form') {
     report('error', `${rel} has no form.mjs and no <script type="module"> in form.html; a form needs a module unless runtime is 'schema-form'`);
   }
+  if (moduleFile && runtime !== 'schema-form' && !moduleFile.text.includes('setValue')) at(moduleFile.file)('warning', NEVER_SETS);
   let schema;
   let schemaOk = schemaText !== null;
   if (schemaText !== null) {
@@ -772,6 +778,11 @@ export async function checkSource(src, { root } = {}) {
         (level, line, column, message) => problems.push({ level, line: htmlModule.base + line - 1, column, message: `${label}: ${message}` }));
     } else if (!('module' in call.args) && !formFrom && runtime !== 'schema-form' && call.name === 'uiParameter') {
       report('error', `module is required unless runtime is 'schema-form'`);
+    }
+    // A panel only reads ui.value, and schema-form writes the value itself.
+    const code = moduleToken ? moduleToken.value : htmlModule?.text;
+    if (call.name === 'uiParameter' && runtime !== 'schema-form' && code !== undefined && !code.includes('setValue')) {
+      report('warning', NEVER_SETS, (moduleToken ?? htmlToken).start);
     }
     if (runtime === 'schema-form' && call.name === 'uiParameter' && schema !== undefined && schema?.type !== 'object') {
       report('error', `runtime 'schema-form' needs a schema whose type is "object"`, schemaToken?.start);

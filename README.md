@@ -840,6 +840,12 @@ log. If people start the job only from its form, ignore the warning. The
 check runs `pattern` as a JavaScript regular expression, so a default that
 only a `pattern` refuses "may fail", and it does not check `x-git-ref`.
 
+A `uiParameter` whose module or single-file script never mentions `setValue`
+gets a warning too: only `ui.setValue` changes what a form submits, so that
+form would always submit the default. The checker looks for the name alone.
+If a helper outside the module's text calls it, ignore the warning. Panels
+and `schema-form` parameters are exempt.
+
 ### Preview a form locally
 
 ```bash

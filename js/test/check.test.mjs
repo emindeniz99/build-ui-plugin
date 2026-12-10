@@ -120,9 +120,9 @@ test('a runtime that needs eval is a warning: it breaks the day Jenkins enforces
   const contract = JSON.parse(read('../../src/main/resources/io/jenkins/plugins/buildui/contract.json'));
   assert.deepEqual([...contract.evalRuntimes].sort(), ['alpine3', 'vue3']);
   const p = await checkSource(`
-    uiParameter(name: 'A', runtime: 'vue3', module: 'export default () => {}')
+    uiParameter(name: 'A', runtime: 'vue3', module: 'export default ({ ui }) => ui.setValue({})')
     uiPanel title: 'B', runtime: 'alpine3', module: 'export default () => {}'
-    uiParameter(name: 'C', runtime: 'alpine3-csp', module: 'export default () => {}')`);
+    uiParameter(name: 'C', runtime: 'alpine3-csp', module: 'export default ({ ui }) => ui.setValue({})')`);
   assert.deepEqual(errors(p), []);
   assert.deepEqual(p.map((x) => x.message.split(';')[0]), [
     "uiParameter 'A': runtime 'vue3' needs eval",
@@ -156,7 +156,7 @@ test('comments and strings that merely mention uiParameter are ignored', async (
   const p = await checkSource(`
     // uiParameter(name: 'X')
     echo 'call uiParameter(name: here)'
-    uiParameter(name: 'C', module: 'export default () => {}')`);
+    uiParameter(name: 'C', module: 'export default ({ ui }) => ui.setValue({})')`);
   assert.deepEqual(p, []);
 });
 
@@ -261,13 +261,13 @@ test('JSON the controller refuses is an error: duplicate keys, nesting and size 
 
 test('sandbox takes a boolean, and is reported where it would sandbox nothing', async () => {
   assert.deepEqual(await checkSource(`
-    uiParameter(name: 'A', sandbox: true, module: 'export default () => {}')
+    uiParameter(name: 'A', sandbox: true, module: 'export default ({ ui }) => ui.setValue({})')
     uiPanel title: 'P', sandbox: false, module: 'export default () => {}'`), []);
   // A quoted 'true' is a string; the checker asks for the boolean the field declares.
   const p = await checkSource(`
-    uiParameter(name: 'B', sandbox: 'true', module: 'export default () => {}')
+    uiParameter(name: 'B', sandbox: 'true', module: 'export default ({ ui }) => ui.setValue({})')
     uiParameter(name: 'C', sandbox: true, runtime: 'schema-form', schema: '{"type":"object"}')
-    uiParameter(name: 'D', sandbox: params.SANDBOX, module: 'export default () => {}')`);
+    uiParameter(name: 'D', sandbox: params.SANDBOX, module: 'export default ({ ui }) => ui.setValue({})')`);
   assert.deepEqual(p.map((x) => [x.level, x.message]), [
     ['warning', "uiParameter 'B': sandbox is the string 'true'; write true or false without quotes"],
     ['warning', "uiParameter 'C': sandbox: true has no effect: this form runs no code of its own (no module, html or css)"],
@@ -284,7 +284,7 @@ test('a single-file html needs no module field, and its module script is checked
   assert.deepEqual(await checkSource(`uiParameter(name: 'C', html: '''<style>p { color: red }</style>
 <p>hi</p>
 <script type="module">
-export default function mount({ root }) { root.textContent = 'hi' }
+export default function mount({ root, ui }) { root.onchange = () => ui.setValue({ said: 'hi' }) }
 </script>''')`), []);
   const p = errors(await checkSource([
     "uiParameter(name: 'C', html: '''<p>hi</p>",
@@ -417,7 +417,7 @@ test('a formFrom folder on disk is checked like inline fields; a missing one is 
   const root = mkdtempSync(path.join(tmpdir(), 'build-ui-check-'));
   mkdirSync(path.join(root, 'forms/bad'), { recursive: true });
   writeFileSync(path.join(root, 'forms/bad/form.html'), '<p onclick="x()">hi</p>\n<script type="module">\nexport default function mount() {\n  nope(\n}\n</script>');
-  writeFileSync(path.join(root, 'forms/bad/form.mjs'), 'export default () => {}');
+  writeFileSync(path.join(root, 'forms/bad/form.mjs'), 'export default ({ ui }) => ui.setValue({})');
   writeFileSync(path.join(root, 'forms/bad/schema.json'), '{"type":"object","properties":{"a":{"$ref":"#"}}}');
   writeFileSync(path.join(root, 'forms/bad/default.json'), '{"a":1,"a":2}');
   const p = await checkSource(`
@@ -575,4 +575,41 @@ test('a GString with code in ${...} is an error in module, html and css; a Groov
   // Other fields hold no browser code, and \${ is a literal dollar for Groovy: both stay as they were.
   assert.deepEqual(await levels('uiParameter(name: "A", description: "${a + b}", module: "export default ({ ui }) => ui.setValue(`\\${ui.value.x}`)")'), []);
   assert.deepEqual(await levels(`uiParameter(name: 'A', schema: "\${a + b}", module: 'export default ({ ui }) => ui.setValue({})')`), [['warning', 'schema']]);
+});
+
+// ---- a form that never writes its value -------------------------------------
+// Only ui.setValue changes what a form submits. A form without it looks alive
+// in a demo and hands every build the default, and nothing else reports that.
+
+const NEVER_SETS = 'the module never mentions setValue, so the form always submits the default;'
+  + ' call ui.setValue(next) when the user changes a field. If a helper calls it, ignore this warning';
+
+test('a form whose module never mentions setValue is a warning: it would always submit the default', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'build-ui-check-setvalue-'));
+  mkdirSync(path.join(root, 'forms/quiet'), { recursive: true });
+  writeFileSync(path.join(root, 'forms/quiet/form.mjs'), 'export default ({ root }) => { root.textContent = "hi" }');
+  const p = await checkSource(`
+    uiParameter(name: 'A', module: 'export default ({ root }) => { root.textContent = "hi" }')
+    uiParameter(name: 'B', html: '<input name="branch"><script type="module">export default ({ root }) => root.firstChild.focus()</script>')
+    input message: 'Go?', parameters: [uiParameter(name: 'C', module: 'export default () => {}')]
+    uiParameter(name: 'D', formFrom: 'forms/quiet')`, { root });
+  assert.deepEqual(p.map((x) => [x.level, x.line, x.message]), [
+    ['warning', 2, `uiParameter 'A': ${NEVER_SETS}`],
+    ['warning', 3, `uiParameter 'B': ${NEVER_SETS}`],
+    // The form of an input step is the same form.
+    ['warning', 4, `uiParameter 'C': ${NEVER_SETS}`],
+    ['warning', 5, `uiParameter 'D': forms/quiet/form.mjs: ${NEVER_SETS}`],
+  ]);
+});
+
+test('no setValue warning for a panel, for schema-form, or for a module whose helper takes ui', async () => {
+  // A panel only reads ui.value and schema-form writes the value itself: a warning there would teach authors to skip it.
+  assert.deepEqual(await checkSource(`
+    uiPanel title: 'Summary', data: '{"env":"dev"}', module: 'export default ({ root, ui }) => { root.textContent = ui.value.env }'
+    uiPanel(title: 'Single', data: '{"env":"dev"}', html: '<p></p><script type="module">export default ({ root, ui }) => { root.firstChild.textContent = ui.value.env }</script>')
+    uiParameter(name: 'S', runtime: 'schema-form', schema: '{"type":"object"}')
+    uiParameter(name: 'H', module: 'const wire = (ui) => ui.setValue({}); export default ({ ui }) => wire(ui)')`), []);
+  // A module the checker cannot read gets no verdict on what it calls.
+  const p = await checkSource(`uiParameter(name: 'V', module: moduleText)`);
+  assert.deepEqual(p.map((x) => x.message), ["uiParameter 'V': module is not a plain string literal, so it was not checked"]);
 });

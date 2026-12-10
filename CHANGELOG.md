@@ -96,7 +96,8 @@ history.
   cannot compile: a field name it does not know, a missing comma between two
   fields, and JavaScript in the `${...}` of a `"..."` string. For a
   conditional schema keyword such as `if` or `oneOf` it says what to do
-  instead.
+  instead. It warns when a form's module never mentions `setValue`, since
+  that form would always submit the default.
 - A local preview: `pnpm --dir js preview <Jenkinsfile or
   formFrom folder>` renders the forms with the plugin's own `host.js` and
   runtimes under Jenkins's enforced CSP, answers `ui.query` from a JSON file,
