@@ -35,6 +35,19 @@ class JsonTest {
     }
 
     @Test
+    void rejectsTextAfterTheValueBecauseTheSchemaOnlySawTheFirstDocument() {
+        // A script or trigger plugin can queue a raw string. The schema checked {"env":"dev"}; jq in the build read both.
+        IllegalArgumentException second = assertThrows(IllegalArgumentException.class,
+                () -> Json.parse("{\"env\":\"dev\"}{\"env\":\"prod\"}", "value"));
+        assertEquals("value has a second JSON value after the first; a value is one JSON document", second.getMessage());
+        assertThrows(IllegalArgumentException.class, () -> Json.parse("1 2", "value"));
+        IllegalArgumentException tail = assertThrows(IllegalArgumentException.class,
+                () -> Json.parse("{\"a\":1}\n<script>alert(1)</script>", "value"));
+        assertTrue(tail.getMessage().startsWith("value is not valid JSON"), tail.getMessage());
+        assertEquals("{\"a\":1}", Json.write(Json.parse("{\"a\":1}\n  ", "value")), "space after the value stays legal");
+    }
+
+    @Test
     void writesCompactJsonForTheBuild() {
         assertEquals("{\"a\":[1,2]}", Json.write(Json.parse("{ \"a\" : [ 1, 2 ] }", "value")));
     }

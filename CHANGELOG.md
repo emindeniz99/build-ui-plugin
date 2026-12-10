@@ -90,7 +90,8 @@ history.
 
 - Works with Jenkins's enforced Content Security Policy and never loosens it.
 - JSON limits: 256 KiB, depth 32, 1000 items or properties; regular
-  expressions in schemas run with a 50 ms budget per value.
+  expressions in schemas run with a 50 ms budget per value. A value is one
+  JSON document: text after it is refused.
 - Glob filters (`gitRefs`, ArgoCD `apps`) match without regular
   expressions, in time bounded by glob length times name length.
 - Accessible: no axe violations in the reference and parallel-envs examples,

@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectWriter;
 import com.fasterxml.jackson.databind.cfg.JsonNodeFeature;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import java.io.IOException;
 import java.util.Iterator;
@@ -38,6 +39,8 @@ public final class Json {
                             .build())
                     .build())
             .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+            // A reader that takes more than the first document (jq prints both) would see what the schema never checked.
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             // Exact numbers: as a double, 1e400 became Infinity, which the schema
             // check could not compare and Json.write turned into a string.
             .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
@@ -57,6 +60,9 @@ public final class Json {
         JsonNode node;
         try {
             node = MAPPER.readTree(text);
+        } catch (MismatchedInputException e) {
+            // For a tree only FAIL_ON_TRAILING_TOKENS raises it, and its own message names Jackson classes.
+            throw new IllegalArgumentException(what + " has a second JSON value after the first; a value is one JSON document", e);
         } catch (JsonProcessingException e) {
             throw new IllegalArgumentException(what + " is not valid JSON: " + e.getOriginalMessage(), e);
         }
