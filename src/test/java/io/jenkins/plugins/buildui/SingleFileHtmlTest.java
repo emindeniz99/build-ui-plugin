@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -101,6 +102,26 @@ class SingleFileHtmlTest {
         assertHandlerRefused("<!-- old --!>" + RUNS + "-->");
         // A handler inside a real comment never runs.
         assertEquals("<!-- " + RUNS + " --><!----><p>x</p>", SingleFileHtml.split("<!-- " + RUNS + " --><!----><p>x</p>", "html").html());
+    }
+
+    @Test
+    void aCdataSectionIsRefusedBecauseSvgAndMathCouldHideAHandlerBehindIt() {
+        // HTML reads "<![CDATA[" as a comment up to the first '>', SVG and MathML as text up to "]]>".
+        // The handler check reads it the HTML way, so in each of these the browser ran a handler the
+        // check never saw, and an admin who approved the form had read "no code in the html".
+        // The same inputs as js/test/check.test.mjs.
+        for (String html : List.of(
+                "<svg><![CDATA[><!--]]>" + RUNS + "--></svg>",
+                "<math><![CDATA[><!--]]>" + RUNS + "-->",
+                "<svg><![CDATA[><a title=\"]]>" + RUNS + "\"></svg>",
+                "<svg><![CDATA[><!--]]><svg onload=alert(1)>-->")) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> SingleFileHtml.split(html, "html"), html);
+            assertEquals("html has a <![CDATA[ section; a browser reads it as a comment in HTML and as text inside <svg> and <math>,"
+                    + " so write the text without it", e.getMessage());
+        }
+        // A doctype, a comment or module code that merely holds the text, and lowercase (never CDATA to a browser) still pass.
+        SingleFileHtml.split("<!DOCTYPE html><!-- <![CDATA[ old ]]> --><p>x</p><![cdata[>"
+                + "<script type=\"module\">export default () => \"<![CDATA[\"</script>", "html");
     }
 
     @Test

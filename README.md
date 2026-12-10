@@ -143,7 +143,8 @@ The controller refuses the form, with the reason, when the text has:
 - markup a browser reads differently from the check: a `<` right before a
   `<script>` or `<style>`, or the end tag of a `<textarea>`, `<title>`,
   `<noscript>`, `<iframe>`, `<noembed>`, `<noframes>` or `<xmp>` inside a
-  tag or comment.
+  tag or comment, or a `<![CDATA[` section, which HTML reads as a comment
+  and SVG and MathML read as text.
 
 A script ends at the first `</script`, and a style at the first `</style`,
 as in any HTML page.

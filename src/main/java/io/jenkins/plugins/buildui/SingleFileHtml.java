@@ -125,6 +125,12 @@ final class SingleFileHtml {
             if (lt < 0) {
                 break;
             }
+            if (html.startsWith("<![CDATA[", lt)) {
+                // HTML ends this "comment" at the first '>'; SVG and MathML read text up to "]]>", so what
+                // follows could be markup this check never sees.
+                throw new IllegalArgumentException(what + " has a <![CDATA[ section; a browser reads it as a comment in HTML"
+                        + " and as text inside <svg> and <math>, so write the text without it");
+            }
             Construct c = Construct.at(html, lt);
             int end = c.end() < 0 ? n : c.end();
             String hidden = ends.crossedBy(lt, end);
