@@ -53,7 +53,9 @@ test('the form gets index.jelly markup and the shipped host.js, runtime and cont
   await withPreview({ target: path.join(examples, 'reference.Jenkinsfile') }, async ({ url }) => {
     const text = await (await fetch(url)).text();
     assert.match(text, /<div name="parameter" class="build-ui">/);
-    assert.match(text, /<textarea name="value" class="jenkins-input build-ui-value"/);
+    // The entry's title is not a label element, so index.jelly names the field for a screen reader. The preview's
+    // accessibility checks are only worth something when the page under them carries the same name.
+    assert.match(text, /<textarea name="value" class="jenkins-input build-ui-value" rows="6" spellcheck="false" aria-label="BUILD_CONFIG as JSON">/);
     assert.equal(attr(text, 'data-name'), 'BUILD_CONFIG');
     assert.equal(attr(text, 'data-runtime'), 'preact11-htm3');
     assert.equal(attr(text, 'data-eval'), 'false');
@@ -344,7 +346,7 @@ test('a formFrom folder renders on its own or through its Jenkinsfile, with --ro
     const text = await (await fetch(url)).text();
     assert.equal(attr(text, 'data-name'), 'deploy');
     assert.equal(attr(text, 'data-runtime'), 'preact11-htm3');
-    assert.match(text, /spellcheck="false">\{ &quot;env&quot;: &quot;dev&quot;, &quot;dryRun&quot;: true \}<\/textarea>/, 'default.json fills the textarea');
+    assert.match(text, /spellcheck="false" aria-label="[^"]+ as JSON">\{ &quot;env&quot;: &quot;dev&quot;, &quot;dryRun&quot;: true \}<\/textarea>/, 'default.json fills the textarea');
     const module = await (await fetch(new URL(`build-ui/${attr(text, 'data-module')}`, url))).text();
     assert.ok(html.includes(module), 'the module is the script of form.html');
   });
