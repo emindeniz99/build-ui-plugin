@@ -296,7 +296,21 @@ class DataSourcesTest {
         HttpDataSource.DescriptorImpl descriptor = j.jenkins.getDescriptorByType(HttpDataSource.DescriptorImpl.class);
         assertEquals(FormValidation.Kind.ERROR, descriptor.doCheckId("jenkinsRuns").kind);
         assertEquals(FormValidation.Kind.OK, descriptor.doCheckId("pods").kind);
-        assertEquals(FormValidation.Kind.ERROR, descriptor.doCheckUrl("https://{host}/x").kind);
+        assertEquals(FormValidation.Kind.ERROR, descriptor.doCheckUrl("https://{host}/x", null).kind);
+    }
+
+    /**
+     * The warning is about the credential. An admin who picked none was told that a credential they do not have
+     * travels in clear text, which reads as a fault in the source they are setting up.
+     */
+    @Test
+    void plainHttpWarnsAboutClearTextOnlyWhenTheSourceSendsACredential() {
+        HttpDataSource.DescriptorImpl descriptor = j.jenkins.getDescriptorByType(HttpDataSource.DescriptorImpl.class);
+        FormValidation withCredential = descriptor.doCheckUrl("http://api.example.com/pods", "k8s-token");
+        assertEquals(FormValidation.Kind.WARNING, withCredential.kind);
+        assertEquals("The credential travels in clear text over http", withCredential.getMessage());
+        assertEquals(FormValidation.Kind.OK, descriptor.doCheckUrl("http://api.example.com/pods", "").kind);
+        assertEquals(FormValidation.Kind.OK, descriptor.doCheckUrl("https://api.example.com/pods", "k8s-token").kind);
     }
 
     @Test

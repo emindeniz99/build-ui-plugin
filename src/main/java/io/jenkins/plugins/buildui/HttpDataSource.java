@@ -659,14 +659,15 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
         }
 
         @POST
-        public FormValidation doCheckUrl(@QueryParameter String value) {
+        public FormValidation doCheckUrl(@QueryParameter String value, @QueryParameter String credentialsId) {
             Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             String template = Util.fixNull(value).trim();
             String problem = templateProblem(template);
             if (problem != null) {
                 return FormValidation.error("Cannot use this URL: " + problem);
             }
-            return template.startsWith("http:")
+            // A source without a credential sends nothing secret, so plain http needs no warning.
+            return template.startsWith("http:") && Util.fixEmptyAndTrim(credentialsId) != null
                     ? FormValidation.warning("The credential travels in clear text over http")
                     : FormValidation.ok();
         }
