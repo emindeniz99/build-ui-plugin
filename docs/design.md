@@ -1426,6 +1426,16 @@ configured source make:
   when its half of the rule is removed). Cost: a wrong ref is then
   refused in the queue and not on the form's page; the job's page lists
   the refusal afterwards (section 5, `Refusals`).
+- An `input` step can be answered from a page that names no job: another
+  plugin's URL, and Blue Ocean's REST API is believed to be one (guess:
+  its jar was not read). The value then had no repository to be checked
+  against and no queue item for `RefGuard`, so any string passed as a
+  Git ref (measured: HTTP 200 for a tag that does not exist, before the
+  fix). Decision, 2026-12-10: a value for a parameter that no job holds,
+  on a request without a job, is refused when its schema has `x-git-ref`
+  or the parameter has `formFrom`. A job's own parameter on such a
+  request (the CLI) still goes to the queue and is checked there.
+  (Tested: `GitRefsProviderTest.anInputStepAnsweredFromAPageThatNamesNoJobRefusesARefNothingCanCheck`.)
 - git-client lists refs through JGit with its global timeout, 10 minutes
   by default (Fact: `JGitAPIImpl.getRemoteReferences` in git-client 6.6.1
   passes `CliGitAPIImpl.TIMEOUT`). A thread blocked in a socket read does

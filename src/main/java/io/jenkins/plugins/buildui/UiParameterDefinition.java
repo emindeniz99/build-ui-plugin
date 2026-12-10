@@ -487,6 +487,10 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         return create(value, requestJob());
     }
 
+    /** Why a value is refused where no job is known whose repository could say that its Git ref exists. */
+    static final String NO_JOB_FOR_REF = "its schema has x-git-ref, and this page does not say which job the value is for,"
+            + " so Jenkins cannot check the Git ref; answer on the build's own page";
+
     private UiParameterValue create(String value, @CheckForNull Job<?, ?> job) {
         StaplerRequest2 req = Stapler.getCurrentRequest2();
         if (formFrom != null && req != null) {
@@ -495,6 +499,12 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
             } catch (IllegalArgumentException e) {
                 throw new InvalidValueException("Invalid value for parameter '" + getName() + "': " + e.getMessage());
             }
+        }
+        if (job == null && needsQueueCheck() && ownerJob() == null) {
+            // No job's repository to ask, and no queue item: the parameter of no job is an input step's, and its
+            // value goes straight into the running build. A job's own parameter is checked again in the queue.
+            throw new InvalidValueException("Invalid value for parameter '" + getName() + "': "
+                    + (formFrom != null ? FormFrom.UNSUPPORTED_INPUT : NO_JOB_FOR_REF));
         }
         List<String> errors = errorsFor(value, job);
         if (!errors.isEmpty()) {

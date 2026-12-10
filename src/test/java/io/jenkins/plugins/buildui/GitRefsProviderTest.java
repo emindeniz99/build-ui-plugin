@@ -16,9 +16,12 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.model.Item;
+import hudson.model.ParameterDefinition;
+import hudson.model.ParameterValue;
 import hudson.model.ParametersAction;
 import hudson.model.ParametersDefinitionProperty;
 import hudson.model.Result;
+import hudson.model.RootAction;
 import hudson.model.StringParameterValue;
 import hudson.model.User;
 import hudson.model.queue.QueueTaskFuture;
@@ -45,6 +48,7 @@ import java.util.stream.StreamSupport;
 import jenkins.model.Jenkins;
 import jenkins.security.QueueItemAuthenticator;
 import jenkins.security.QueueItemAuthenticatorConfiguration;
+import net.sf.json.JSONObject;
 import org.htmlunit.HttpMethod;
 import org.htmlunit.Page;
 import org.htmlunit.WebRequest;
@@ -52,13 +56,20 @@ import org.htmlunit.util.NameValuePair;
 import org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition;
 import org.jenkinsci.plugins.workflow.job.WorkflowJob;
 import org.jenkinsci.plugins.workflow.job.WorkflowRun;
+import org.jenkinsci.plugins.workflow.support.steps.input.InputAction;
+import org.jenkinsci.plugins.workflow.support.steps.input.InputStepExecution;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.MockQueueItemAuthenticator;
+import org.jvnet.hudson.test.TestExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+import org.kohsuke.stapler.HttpResponse;
+import org.kohsuke.stapler.QueryParameter;
+import org.kohsuke.stapler.StaplerRequest2;
+import org.kohsuke.stapler.verb.POST;
 
 @WithJenkins
 class GitRefsProviderTest {
@@ -378,6 +389,100 @@ class GitRefsProviderTest {
         assertTrue(status < 400, "after the pause the same value must be accepted, got " + status);
         j.assertBuildStatusSuccess(j.waitForCompletion(run));
         j.assertLogContains("GOT={\"tag\":\"v1.10.0\"}", run);
+    }
+
+    @Test
+    void anInputStepAnsweredFromAPageThatNamesNoJobRefusesARefNothingCanCheck(JenkinsRule j) throws Exception {
+        // A page of another plugin may answer an input step at its own URL. The request then has no job, so the
+        // controller does not know whose repository holds the ref, and an input step has no queue item that
+        // RefGuard could check afterwards. Accepted unchecked, any string would pass as a tag there, which the
+        // build's own page never allows. A value without a ref needs no repository and must still pass.
+        // Its own job name: the refs cache is static, and the next test must list the refs of its job itself.
+        WorkflowJob job = j.createProject(WorkflowJob.class, "ask-elsewhere");
+        job.setDefinition(new CpsFlowDefinition("node { git url: '" + repo.toUri() + "', branch: 'main' }\n"
+                + "if (currentBuild.number > 1) {\n"
+                + "  def plain = input id: 'Plain', message: 'Which size?', parameters: [uiParameter(name: 'CFG', module: 'export default () => {}', "
+                + "schema: '{\"type\":\"object\",\"properties\":{\"size\":{\"type\":\"integer\"}}}')]\n"
+                + "  echo \"PLAIN=${plain}\"\n"
+                + "  def v = input id: 'Pick', message: 'Which tag?', parameters: [uiParameter(name: 'CFG', module: 'export default () => {}', "
+                + "schema: '{\"type\":\"object\",\"properties\":{\"tag\":{\"type\":\"string\",\"x-git-ref\":\"tag\"}}}')]\n"
+                + "  echo \"GOT=${v}\"\n"
+                + "}", true));
+        j.buildAndAssertSuccess(job);
+        WorkflowRun run = job.scheduleBuild2(0).waitForStart();
+        waitForInput(run, "Plain");
+
+        Page plain = answerElsewhere(j, "Plain", "{\"size\":3}");
+        assertEquals(200, plain.getWebResponse().getStatusCode(), plain.getWebResponse().getContentAsString());
+        j.waitForMessage("PLAIN={\"size\":3}", run);
+        waitForInput(run, "Pick");
+
+        for (String tag : List.of("no-such-tag", "v1.10.0")) {
+            Page refused = answerElsewhere(j, "Pick", "{\"tag\":\"" + tag + "\"}");
+            String body = refused.getWebResponse().getContentAsString();
+            assertEquals(400, refused.getWebResponse().getStatusCode(), body);
+            assertTrue(body.contains(UiParameterDefinition.NO_JOB_FOR_REF), body);
+        }
+        assertTrue(run.isBuilding(), "the build must still wait for an answer");
+
+        Page missing = submitInput(j, "job/ask-elsewhere/2/input/Pick/submit", "{\"tag\":\"no-such-tag\"}");
+        assertEquals(400, missing.getWebResponse().getStatusCode(), missing.getWebResponse().getContentAsString());
+        int status = submitInput(j, "job/ask-elsewhere/2/input/Pick/submit", "{\"tag\":\"v1.10.0\"}").getWebResponse().getStatusCode();
+        assertTrue(status < 400, "the build's own page checks the tag and must accept one that exists, got " + status);
+        j.assertBuildStatusSuccess(j.waitForCompletion(run));
+        j.assertLogContains("GOT={\"tag\":\"v1.10.0\"}", run);
+    }
+
+    /** The console says "Input requested" for each step with parameters, so the step is found by its ID. */
+    private static void waitForInput(WorkflowRun run, String id) throws Exception {
+        for (int i = 0; i < 600; i++) {
+            InputAction action = run.getAction(InputAction.class);
+            if (action != null && action.getExecutions().stream().anyMatch(e -> e.getId().equals(id))) {
+                return;
+            }
+            Thread.sleep(100);
+        }
+        throw new AssertionError("input " + id + " never waited for an answer");
+    }
+
+    private static Page answerElsewhere(JenkinsRule j, String id, String value) throws Exception {
+        JenkinsRule.WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false).withRedirectEnabled(false);
+        WebRequest req = new WebRequest(URI.create(j.getURL() + "other-page/answer").toURL(), HttpMethod.POST);
+        req.setRequestParameters(new ArrayList<>(List.of(new NameValuePair("id", id), new NameValuePair("value", value))));
+        return wc.getPage(wc.addCrumb(req));
+    }
+
+    /**
+     * A page that answers an input step of build 2 of the job "ask-elsewhere" at a URL that names no job. It does what
+     * the input step's own page does with a parameter (createValue(request, json), then the value goes to the
+     * step). Blue Ocean's REST API is believed to work this way; its jar is not a test dependency, so this
+     * stands in for any such page.
+     */
+    @TestExtension("anInputStepAnsweredFromAPageThatNamesNoJobRefusesARefNothingCanCheck")
+    public static final class OtherPage implements RootAction {
+        @Override
+        public String getIconFileName() {
+            return null;
+        }
+
+        @Override
+        public String getDisplayName() {
+            return null;
+        }
+
+        @Override
+        public String getUrlName() {
+            return "other-page";
+        }
+
+        @POST
+        public HttpResponse doAnswer(StaplerRequest2 req, @QueryParameter String id, @QueryParameter String value) throws Exception {
+            WorkflowRun run = Jenkins.get().getItemByFullName("ask-elsewhere", WorkflowJob.class).getBuildByNumber(2);
+            InputStepExecution execution = run.getAction(InputAction.class).getExecution(id);
+            ParameterDefinition definition = execution.getInput().getParameters().get(0);
+            ParameterValue answer = definition.createValue(req, new JSONObject().element("name", definition.getName()).element("value", value));
+            return execution.proceed(Map.of(definition.getName(), answer.getValue()));
+        }
     }
 
     private static Page submitInput(JenkinsRule j, String path, String value) throws Exception {

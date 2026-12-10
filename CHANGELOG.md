@@ -113,6 +113,9 @@ history.
   forms make to other servers. A build someone starts during the pause, or
   while a limit is reached, is not refused for an `x-git-ref` value nobody
   could check: it is queued, and the queue checks it like any other build.
+  An `input` step answered on another plugin's page, which names no job,
+  refuses an `x-git-ref` or `formFrom` value, because no repository and no
+  queue could check it there; the build's own page checks it as before.
 - `gitRefs` fetches and holds branches and tags only, never a host's pull
   request refs, and its cache holds at most 200 000 refs.
 - Other plugins can add providers and a `formFrom` reader, and serve
