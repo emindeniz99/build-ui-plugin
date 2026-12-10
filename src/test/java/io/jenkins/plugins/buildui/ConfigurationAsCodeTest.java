@@ -4,6 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import hudson.ExtensionList;
+import hudson.XmlFile;
+import hudson.model.Saveable;
+import hudson.model.listeners.SaveableListener;
 import io.jenkins.plugins.casc.ConfigurationAsCode;
 import io.jenkins.plugins.casc.ConfigurationContext;
 import io.jenkins.plugins.casc.ConfiguratorRegistry;
@@ -11,6 +15,7 @@ import io.jenkins.plugins.casc.model.CNode;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.JenkinsRule;
@@ -47,6 +52,33 @@ class ConfigurationAsCodeTest {
         CNode exported = registry.lookupOrFail(BuildUiConfiguration.class).describe(BuildUiConfiguration.get(), context);
         String text = exported.toString();
         assertTrue(text.contains("argocd.example.com") && text.contains("web-*"), text);
+    }
+
+    @Test
+    void oneSaveOfTheSettingsWritesTheFileOnce(JenkinsRule j, @TempDir Path dir) throws Exception {
+        // Each setter saves. One click on Save wrote the file four to six times, and Job Configuration
+        // History kept a version for each, all but the last a state that nobody chose.
+        AtomicInteger writes = new AtomicInteger();
+        ExtensionList.lookup(SaveableListener.class).add(new SaveableListener() {
+            @Override
+            public void onChange(Saveable o, XmlFile file) {
+                if (o instanceof BuildUiConfiguration) {
+                    writes.incrementAndGet();
+                }
+            }
+        });
+        BuildUiConfiguration.get().setRequireApproval(true);
+        assertEquals(1, writes.getAndSet(0), "a caller that sets one value still saves it");
+
+        j.configRoundtrip();
+        assertEquals(1, writes.getAndSet(0), "the settings page");
+        assertTrue(new BuildUiConfiguration().isRequireApproval(), "the one write must hold what the page sent");
+
+        Path file = dir.resolve("jenkins.yaml");
+        Files.writeString(file, YAML);
+        ConfigurationAsCode.get().configure(file.toString());
+        assertEquals(1, writes.get(), "Configuration as Code");
+        assertEquals(1, new BuildUiConfiguration().getArgoCdServers().size());
     }
 
     static final String DATA_SOURCES_YAML = """

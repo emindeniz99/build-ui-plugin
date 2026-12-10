@@ -1,6 +1,8 @@
 package io.jenkins.plugins.buildui;
 
+import hudson.BulkChange;
 import hudson.Extension;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -60,8 +62,13 @@ public class BuildUiConfiguration extends GlobalConfiguration {
         }
         argoCdServers = new ArrayList<>();
         dataSources = new ArrayList<>();
-        req.bindJSON(this, json);
-        save();
+        // Every setter saves, for callers that set one value. Here that was up to six writes of the file for one click.
+        try (BulkChange once = new BulkChange(this)) {
+            req.bindJSON(this, json);
+            once.commit();
+        } catch (IOException e) {
+            throw new FormException(e, "buildUi");
+        }
         return true;
     }
 
