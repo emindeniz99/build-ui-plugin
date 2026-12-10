@@ -36,6 +36,10 @@ history.
   message. Before, the form submitted the text `undefined`, which the
   controller refuses, or kept its old value in a sandboxed frame, both
   without a word to the author.
+- A browser whose value the controller refuses gets the reason as a page in
+  Jenkins's layout, under the job or the paused build, still with HTTP 400.
+  Before, it got one line of plain text on an empty page. Scripts and
+  other clients that do not ask for `text/html` keep the plain text.
 - Forms also mount in the in-page Build dialog of Jenkins's "New job page"
   experiment, where Jenkins loads a page's scripts as classic scripts.
 - Single-file forms and panels: `html` may hold the whole form or panel.

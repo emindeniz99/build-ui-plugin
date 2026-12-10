@@ -233,6 +233,19 @@ validates them and nobody approves them. Choices and the facts behind them:
   value: the form and `buildWithParameters` answer 400 with the reason, the
   `build` step fails with it, and `QueueGuard` (a `QueueDecisionHandler`)
   refuses to queue a hand-built invalid `ParametersAction`.
+- The 400 has two shapes (Tested). A request whose `Accept` header names
+  `text/html` is a browser: `InvalidValueException` forwards it to core's
+  `error` view under the job, or under the run for an `input` step, as
+  `hudson.model.Failure` does. The plugin has no page of its own for this,
+  so no second place prints a user's value into HTML: core's view escapes
+  the reason and loads nothing of the form. Every other request gets the
+  reason as `text/plain`, as before. Core's view also sends the reason as
+  an `X-Error` header, so the plugin replaces control characters with spaces
+  and cuts the reason at 2000 characters. Measured on 2.541.1: without the
+  cut, a reason of about 20 KB (600 unknown properties) answered 500,
+  because Jetty allows 8 KB for all response headers. Core's view has no
+  place for a link, so the way back is the breadcrumb to the job or run, or
+  the browser's Back button.
 - `x-git-ref` is checked before the build starts, never under the queue
   lock. `Queue.schedule2` calls every `QueueDecisionHandler` with the lock
   for the whole queue held (Fact: jenkins-core 2.541.1 bytecode), and listing

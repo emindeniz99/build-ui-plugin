@@ -793,7 +793,10 @@ into the frame when it loads. A theme change after that does not reach the frame
 The controller checks every value, whatever started the build: the form,
 `buildWithParameters`, the `build` step, and a queue-level check for values
 made in code. An invalid value gets HTTP 400 with the reason, or fails the
-`build` step with it. A `formFrom` value queued another way (a `build` step,
+`build` step with it. A browser gets the reason as a Jenkins page under the
+job, or under the paused build for an `input` step; every client that does
+not ask for `text/html` (a script, `curl`) gets one line of plain text. The
+page shows the first 2000 characters of a longer reason. A `formFrom` value queued another way (a `build` step,
 a timer, a script) waits in the queue while the controller reads
 `schema.json`, as for `x-git-ref` below, and is cancelled if it fails.
 
