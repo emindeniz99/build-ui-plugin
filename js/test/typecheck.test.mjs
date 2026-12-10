@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -96,4 +97,27 @@ test('the forms in examples/ check clean once their mount is annotated', () => {
     return [file, `// @ts-check\n${typed}`];
   }));
   assert.deepEqual(checkText(files).map((p) => `${p.file}:${p.line}: ${p.message}`), []);
+});
+
+test('the CLI says what to do with a Jenkinsfile, and answers --help and no arguments with its usage', () => {
+  // The README's first forms are inline, so an author runs typecheck on the Jenkinsfile first.
+  // "reads .js and .mjs files only" named the limit and not the next step.
+  // Runs the CLI the way `pnpm --dir js typecheck ...` does: cwd is js/, the caller's directory is in INIT_CWD.
+  const cli = (args) => spawnSync(process.execPath, [at('../scripts/typecheck.mjs'), ...args], {
+    cwd: at('..'), encoding: 'utf8', env: { ...process.env, INIT_CWD: at('../..') },
+  });
+  const jenkinsfile = cli(['examples/reference.Jenkinsfile']);
+  assert.equal(jenkinsfile.status, 2);
+  assert.equal(jenkinsfile.stdout, '');
+  assert.equal(jenkinsfile.stderr, `typecheck reads .js and .mjs files only: examples/reference.Jenkinsfile
+A module inside a Jenkinsfile or a form.html has no file for TypeScript to read.
+Move it to form.mjs in a formFrom folder and pass that file. To check a
+Jenkinsfile, run: pnpm --dir js check <Jenkinsfile>
+`);
+  const help = cli(['--help']);
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /^usage: pnpm --dir js typecheck <form\.mjs> \[more \.js or \.mjs files\]\n/);
+  const none = cli([]);
+  assert.equal(none.status, 2);
+  assert.equal(none.stderr, help.stdout);
 });

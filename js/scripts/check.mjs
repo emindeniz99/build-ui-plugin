@@ -802,10 +802,24 @@ export async function checkSource(src, { root } = {}) {
   return problems.sort((a, b) => a.line - b.line || a.column - b.column);
 }
 
+const USAGE = `usage: pnpm --dir js check <Jenkinsfile> [more Jenkinsfiles]
+       node js/scripts/check.mjs <Jenkinsfile> [more Jenkinsfiles]
+
+Checks every uiParameter and uiPanel call of each file and prints what Jenkins
+or the browser would refuse, with Jenkinsfile line numbers.
+Paths are relative to the directory you run the command from. A formFrom
+folder is read from the Git top level of its Jenkinsfile and checked with it.
+Exit status: 0 no errors (warnings allowed), 1 an error or a file with no
+call to check, 2 no file given.`;
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const files = process.argv.slice(2);
+  if (files.includes('--help') || files.includes('-h')) {
+    console.log(USAGE);
+    process.exit(0);
+  }
   if (files.length === 0) {
-    console.error('usage: check.mjs <Jenkinsfile> [...]');
+    console.error(USAGE);
     process.exit(2);
   }
   // `pnpm --dir js check <file>` runs this in js/; pnpm puts the caller's directory in INIT_CWD.
@@ -818,7 +832,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     try {
       src = readFileSync(full, 'utf8');
     } catch (e) {
-      console.error(`${file}: cannot read: ${e.code ?? e.message}`);
+      console.error(e.code === 'EISDIR'
+        ? `${file}: is a folder; pass a Jenkinsfile. A formFrom folder is checked through the Jenkinsfile that names it`
+        : `${file}: cannot read: ${e.code ?? e.message}`);
       errors++;
       continue;
     }

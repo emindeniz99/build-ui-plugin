@@ -42,10 +42,24 @@ export function typecheck(files) {
   });
 }
 
+// What to do with a module that has no file of its own.
+const INLINE = `A module inside a Jenkinsfile or a form.html has no file for TypeScript to read.
+Move it to form.mjs in a formFrom folder and pass that file. To check a
+Jenkinsfile, run: pnpm --dir js check <Jenkinsfile>`;
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
+  const usage = `usage: pnpm --dir js typecheck <form.mjs> [more .js or .mjs files]
+
+Type-checks form module files against js/types/build-ui.d.ts, as an editor
+does for a file that starts with // @ts-check.
+${INLINE}`;
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log(usage);
+    process.exit(0);
+  }
   if (args.length === 0) {
-    console.error('usage: typecheck.mjs <form.mjs> [...]');
+    console.error(usage);
     process.exit(2);
   }
   // `pnpm --dir js typecheck <file>` runs this in js/; pnpm puts the caller's directory in INIT_CWD.
@@ -53,7 +67,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const files = args.map((f) => path.resolve(base, f));
   const wrong = files.filter((f) => !/\.m?js$/.test(f));
   if (wrong.length) {
-    console.error(`typecheck reads .js and .mjs files only: ${wrong.map((f) => path.relative(base, f)).join(', ')}`);
+    console.error(`typecheck reads .js and .mjs files only: ${wrong.map((f) => path.relative(base, f)).join(', ')}\n${INLINE}`);
     process.exit(2);
   }
   const problems = typecheck(files);

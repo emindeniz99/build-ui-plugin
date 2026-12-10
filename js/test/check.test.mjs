@@ -613,3 +613,26 @@ test('no setValue warning for a panel, for schema-form, or for a module whose he
   const p = await checkSource(`uiParameter(name: 'V', module: moduleText)`);
   assert.deepEqual(p.map((x) => x.message), ["uiParameter 'V': module is not a plain string literal, so it was not checked"]);
 });
+
+// ---- messages that say where and what to do ---------------------------------
+
+test('the CLI answers --help with its usage and exit 0, and no arguments with the usage and exit 2', () => {
+  // `check --help` printed "--help: cannot read: ENOENT": the first thing a new author types must say what to pass.
+  const help = cli(['--help'], projectDir);
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /^usage: pnpm --dir js check <Jenkinsfile> \[more Jenkinsfiles\]\n/);
+  assert.match(help.stdout, /Exit status: 0 no errors \(warnings allowed\), 1 an error or a file with no\ncall to check, 2 no file given\.\n$/);
+  assert.equal(help.stderr, '');
+  const none = cli([], projectDir);
+  assert.equal(none.status, 2);
+  assert.equal(none.stdout, '');
+  assert.equal(none.stderr, help.stdout);
+});
+
+test('a folder given to the CLI is answered with what to pass, not with EISDIR', () => {
+  // The preview takes a formFrom folder, so an author tries the same here.
+  const r = cli(['examples/form-from/forms/deploy'], projectDir);
+  assert.equal(r.status, 1);
+  assert.deepEqual(r.stderr.trim().split('\n'),
+    ['examples/form-from/forms/deploy: is a folder; pass a Jenkinsfile. A formFrom folder is checked through the Jenkinsfile that names it']);
+});
