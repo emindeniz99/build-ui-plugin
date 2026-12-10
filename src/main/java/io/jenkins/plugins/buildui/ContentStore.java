@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.kohsuke.accmod.Restricted;
@@ -19,15 +20,18 @@ public final class ContentStore {
 
     static final int CAPACITY = 2000;
 
+    /**
+     * The count alone let 2000 texts of 512 KiB hold 1000 MiB of heap. 64 MiB
+     * is 128 texts of that size; texts of 20 KB reach the count first (40 MB).
+     */
+    static final long MAX_BYTES = 64L * 1024 * 1024;
+
     @Restricted(NoExternalUse.class)
     public record Content(byte[] bytes, String contentType) {}
 
-    private static final Map<String, Content> ENTRIES = new LinkedHashMap<>(64, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<String, Content> eldest) {
-            return size() > CAPACITY;
-        }
-    };
+    /** In order of use, the least recently used entry first. */
+    private static final Map<String, Content> ENTRIES = new LinkedHashMap<>(64, 0.75f, true);
+    private static long held;
 
     private ContentStore() {}
 
@@ -36,7 +40,16 @@ public final class ContentStore {
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
         String key = sha256(bytes) + "." + extension;
         synchronized (ENTRIES) {
-            ENTRIES.putIfAbsent(key, new Content(bytes, contentType));
+            // get() counts as a use, so text that pages still register goes last.
+            if (ENTRIES.get(key) == null) {
+                ENTRIES.put(key, new Content(bytes, contentType));
+                held += bytes.length;
+                Iterator<Content> oldestFirst = ENTRIES.values().iterator();
+                while (ENTRIES.size() > CAPACITY || held > MAX_BYTES) {
+                    held -= oldestFirst.next().bytes().length;
+                    oldestFirst.remove();
+                }
+            }
         }
         return key;
     }
@@ -51,6 +64,19 @@ public final class ContentStore {
     static void clear() {
         synchronized (ENTRIES) {
             ENTRIES.clear();
+            held = 0;
+        }
+    }
+
+    static int size() {
+        synchronized (ENTRIES) {
+            return ENTRIES.size();
+        }
+    }
+
+    static long bytes() {
+        synchronized (ENTRIES) {
+            return held;
         }
     }
 

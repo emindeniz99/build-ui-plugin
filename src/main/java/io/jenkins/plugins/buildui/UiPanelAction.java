@@ -2,6 +2,7 @@ package io.jenkins.plugins.buildui;
 
 import hudson.model.InvisibleAction;
 import hudson.model.Job;
+import java.nio.charset.StandardCharsets;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 
@@ -29,6 +30,15 @@ public class UiPanelAction extends InvisibleAction {
 
     public String getTitle() {
         return title;
+    }
+
+    /** The UTF-8 bytes of the text build.xml keeps for this panel; {@link UiPanelStep} adds them up per build. */
+    long bytes() {
+        long bytes = 0;
+        for (String text : new String[] {title, module, html, css, data}) {
+            bytes += text == null ? 0 : text.getBytes(StandardCharsets.UTF_8).length;
+        }
+        return bytes;
     }
 
     public String getRuntime() {

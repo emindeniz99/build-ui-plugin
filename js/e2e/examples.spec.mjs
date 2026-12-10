@@ -68,7 +68,7 @@ test('parallel-envs: the controller rejects an empty environment list', async ({
     DEPLOY: JSON.stringify({ branch: 'main', envs: [], services: ['api'], autoDeploy: false }),
   });
   expect(res.status()).toBe(400);
-  expect(await res.text()).toContain('/envs: must have at least 1 items');
+  expect(await res.text()).toContain('/envs: must have at least 1 item');
 });
 
 test('release: refs come from the job\'s repository, newest version first, and x-git-ref guards the value', async ({ page, request }) => {

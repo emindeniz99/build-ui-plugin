@@ -20,7 +20,7 @@ import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.ExtensionList;
 import hudson.Util;
-import hudson.model.AbstractDescribableImpl;
+import hudson.model.Describable;
 import hudson.model.Descriptor;
 import hudson.security.ACL;
 import hudson.util.FormValidation;
@@ -65,7 +65,7 @@ import org.kohsuke.stapler.verb.POST;
  * string, and the credential stays on the controller. See design section 17.
  */
 @Restricted(NoExternalUse.class)
-public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
+public class HttpDataSource implements Describable<HttpDataSource> {
 
     static final Pattern ID = Pattern.compile("[A-Za-z][A-Za-z0-9_-]{0,63}");
     static final Pattern PLACEHOLDER = Pattern.compile("\\{([A-Za-z][A-Za-z0-9_]{0,63})\\}");
@@ -200,6 +200,31 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
         this.visibleTo = VisibleTo.clean(visibleTo);
     }
 
+    /**
+     * Why no query of this source can work as it is saved; empty when nothing
+     * is known to be wrong. For the log at start: no message quotes the URL or
+     * the body, so none carries a password or a token.
+     */
+    List<String> problems() {
+        List<String> out = new ArrayList<>();
+        String problem = templateProblem(url);
+        if (problem != null) {
+            out.add("its URL template is invalid (" + problem + ")");
+        }
+        problem = bodyProblem(getMethod(), Util.fixEmptyAndTrim(body));
+        if (problem != null) {
+            out.add("its body is invalid (" + problem + ")");
+        }
+        if (credentialsId != null && credential(credentialsId) == null) {
+            out.add("its credential '" + credentialsId + "' is missing");
+        }
+        problem = VisibleTo.problem(visibleTo);
+        if (problem != null) {
+            out.add(problem);
+        }
+        return out;
+    }
+
     DataProvider provider() {
         return new DataProvider() {
             @Override
@@ -242,7 +267,11 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
             throw new IllegalArgumentException(who + " refused the credential (HTTP " + answer.status() + ")");
         }
         if (answer.status() < 200 || answer.status() > 299) {
-            throw new IllegalArgumentException(who + " answered HTTP " + answer.status());
+            String message = who + " answered HTTP " + answer.status();
+            // Most 4xx answers are about these arguments, such as a name the source does not have: it works.
+            throw answer.status() / 100 == 4 && answer.status() != 407 && answer.status() != 429
+                    ? new SharedCalls.Declined(message)
+                    : new IllegalArgumentException(message);
         }
         JsonNode result = project(HttpJson.json(answer, who), items, wanted, who);
         if (cacheSeconds > 0) {
@@ -583,12 +612,16 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
         return out;
     }
 
-    /** Keeps what the admin listed: the list at {@code items}, and in each element (or the answer) the fields. */
+    /**
+     * Keeps what the admin listed: the list at {@code items}, and in each
+     * element (or the answer) the fields. An answer that is an array is the
+     * list when no pointer names one; a pointer cannot say "the answer itself".
+     */
     static JsonNode project(JsonNode answer, String items, Map<String, String> fields, String who) {
-        if (items == null) {
+        if (items == null && (fields.isEmpty() || !answer.isArray())) {
             return fields.isEmpty() ? answer : pick(answer, fields);
         }
-        JsonNode list = at(answer, items);
+        JsonNode list = items == null ? answer : at(answer, items);
         if (!list.isArray()) {
             throw new IllegalArgumentException(who + " answered without a list at " + items);
         }
@@ -667,7 +700,9 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
                     return FormValidation.error("'" + id + "' is a data provider's ID. The provider answers, never this source");
                 }
             }
-            return FormValidation.ok();
+            // The saved settings: Configuration as Code can hold two sources with one ID. The page refuses to save them.
+            String twice = BuildUiConfiguration.twiceSource(id);
+            return twice == null ? FormValidation.ok() : FormValidation.error(twice);
         }
 
         @POST

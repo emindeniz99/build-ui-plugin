@@ -28,13 +28,13 @@ part of this repository. Where the two disagree, this document wins.
 | Core | Framework-agnostic; knows only the `mount` contract (section 2) | A runtime can come and go without a core rewrite. |
 | v1 runtimes | `none`, `preact11-htm3`, `schema-form` and `alpine3-csp` | One stable React-style renderer, plain JS, a no-JS tier, and Alpine's CSP build, which passed strict CSP in section 6. |
 | Later runtimes | `solid2-html` not planned: it lost the comparison in section 7 | Four times larger, and breaks plain custom elements even when they are defined first. |
-| Eval runtimes (Vue, Alpine) | `alpine3` and `vue3` ship behind `allowEvalRuntimes`, a global admin setting, off by default (section 12) | Before 2.591 Jenkins runs CSP in report-only mode by default, so these would work for months and break on the day an admin enforces CSP or upgrades to a version that enforces it by default. The plugin never adds `unsafe-eval` to the policy. |
+| Eval runtimes (Vue, Alpine) | `alpine3` and `vue3` ship behind `allowEvalRuntimes`, a global admin setting, off by default (section 12) | Before 2.591 Jenkins runs CSP in report-only mode by default, so these would work for months and break on the day an admin enforces CSP or upgrades to a version that enforces it by default. The plugin never adds `unsafe-eval` to the policy. Labelled experimental on 2026-12-10 (role review, C10): the README, the settings page, the admin guide and the CHANGELOG say so, and that a Jenkins which enforces CSP by default blocks them. Open: whether to cut both and the setting before 0.1.0 (the panel voted 5 to 2 for a cut; the owner decides). |
 | Component library | None in v1; packs (Web Awesome and others) stay possible later | Both motivating forms need inputs, checkboxes and cards only. |
 | Approval of form code | An admin setting, off by default (owner, 2026-10-23), built on script-security | The owner trusts everyone with push access and wants no friction by default; other Jenkins setups can opt in. |
 | Sandbox for form code | Opt-in: `sandbox: true` on `uiParameter` and `uiPanel`, or the admin setting *Run all form code in a sandbox* (`sandboxAll`, JCasC). Off by default. The code renders in `<iframe sandbox="allow-scripts">` (owner, 2026-10-23: isolated iframe, not DOM mirroring). Section 12. | An opaque-origin frame has no cookies, no Jenkins API and no access to the page, and needs no change to Jenkins's CSP. Mirroring a worker's DOM into the page would need a renderer of our own and is not built. |
 | Surfaces, in order | Build with Parameters form, then the `input` step, then panels on the build page (`uiPanel` step). All three are built. | The `input` step is the same form problem; build-page panels are a different product. |
 | Declarative no-JS tier | Built as the `schema-form` runtime, which exports `mount` itself, so a job needs no module | It needs nothing from the core and proves the contract with a second consumer. |
-| Data providers | `DataProvider` extension point; ships `jenkinsRuns` (Item/Read), `gitRefs` (Item/Build, optional Git plugin) and `argoCdApp` (admin-configured servers) | No provider takes a URL from the browser: `gitRefs` takes a job, plus a glob that picks among that job's remotes (section 16); `argoCdApp` takes a server name and an app name matched against an admin glob. That rules out SSRF through providers, and credentials stay on the controller. Admin-configured HTTP sources, discovery and `ui.watch`: section 17. |
+| Data providers | `DataProvider` extension point; ships `jenkinsRuns` (Item/Read), `gitRefs` (Item/Build, optional Git plugin) and `argoCdApp` (admin-configured servers; labelled experimental on 2026-12-10, role review C10: it may change or be removed in a later release) | No provider takes a URL from the browser: `gitRefs` takes a job, plus a glob that picks among that job's remotes (section 16); `argoCdApp` takes a server name and an app name matched against an admin glob. That rules out SSRF through providers, and credentials stay on the controller. Admin-configured HTTP sources, discovery and `ui.watch`: section 17. |
 | Git Parameter parity | `gitRefs` gains `repository`, `search`, `offset` and a `total` count; `x-git-repository` narrows `x-git-ref`. A JenkinsRule test compares both plugins' lists on one repository (section 16) | The RFC: "do not replace it until parity is demonstrated". |
 | Forms kept in the repository | `formFrom: '<folder>'` reads `form.mjs`, `form.html`, `form.css`, `schema.json` and `default.json` from the head of the job's branch through the SCM API (owner, 2026-10-27); section 14 | Jenkins stores parameter definitions in the job, so an inline form changes only after a build runs the new Jenkinsfile. Reading the branch head shows a push on the next page load. |
 | Single-file form | One `<script type="module">` and any `<style>` in `html` or `form.html` are split out on the controller (owner, 2026-10-27); section 14 | No browser loads HTML modules, and Jenkins's CSP blocks inline scripts. Design choice, not measured here. |
@@ -208,8 +208,28 @@ or WebKit, nor on 2.580.3.
   panels, so the endpoint does not know which job asked. A user with
   Overall/Read who learns a hash can fetch that text. The hash appears only on
   pages of jobs the user can read.
-- The store holds the 2000 most recently used entries in memory. Definitions
-  register their text each time a page renders, so a restart refills it.
+- The store holds the most recently used entries in memory: at most 2000,
+  and at most 64 MiB of text. Definitions register their text each time a
+  page renders, so a restart refills it. The count alone let 2000 texts of
+  512 KiB hold 1000 MiB of heap; 64 MiB is 128 texts of that size, and
+  texts of 20 KB reach the count first (Tested, `SizeLimitsTest`).
+- `module`, `html` and `css` are at most 512 KiB each, the limit a
+  `formFrom` file has (section 14). `FormCode` checks all three, so the
+  limit holds for a `uiParameter`, a `uiPanel` and a folder read by another
+  plugin's reader. The message names the field, its size and the limit, and
+  the checker and the preview use the same words (Tested, `SizeLimitsTest`,
+  `check.test.mjs`, `preview.test.mjs`). Groovy refuses a string literal
+  over 65 535 characters, so text this large reaches a Jenkinsfile field
+  through `readFile`, `libraryResource` or a concatenation, which the
+  checker cannot read (Measured 2026-12-10 in a Pipeline build on 2.541.1:
+  "String too long ... only a maximum of 65535 is allowed").
+- The panels of one build hold at most 1 MiB together: titles, code and
+  data. Each `uiPanel` call adds a panel to `build.xml`, so the limit per
+  field alone let a loop write without end. 1 MiB is 50 panels of 20 KB,
+  the size the review of 2026-12-10 counted with, or two panels whose
+  module is at the limit of a field. Before the limit, 100 calls with a
+  300 KiB module wrote 30 MB into one `build.xml` (Tested,
+  `UiPanelStepTest`).
 - CSS reaches the page through a constructed stylesheet (`adoptedStyleSheets`)
   inside the form's shadow root, never as an injected `<style>` tag. HTML goes
   in with `innerHTML`; enforced CSP drops inline event handlers in it without
@@ -645,7 +665,11 @@ covers the browser side: Chromium, Firefox and WebKit on Jenkins 2.541.1 and
 4. `SandboxAction` (`/build-ui-sandbox/`, an `UnprotectedRootAction`) serves,
    with `Access-Control-Allow-Origin: *`, the boot script and the runtime
    bundles from a fixed list (the request path is only a key into that list)
-   and `module/<token>.mjs`.
+   and `module/<token>.mjs`. The listed files carry `Cache-Control: no-cache`
+   and an `ETag`, the SHA-256 of the file; a request that names the tag gets
+   304 without the file (Tested, `SandboxTest`). A module URL keeps
+   `no-store` and gets no tag, so no browser keeps a module under a spent
+   token. What the tag saves depends on the browser: see "Measured" below.
 5. Tokens (`SandboxTokens`): 128 random bits from `SecureRandom`, bound to one
    content key, used up by the first request, valid for 60 s, at most
    10 000 held (the oldest goes first). The content key itself never reaches
@@ -672,6 +696,17 @@ module scripts load in CORS mode and need `Access-Control-Allow-Origin`;
 inline scripts, `eval` and `blob:` imports are blocked; the frame document
 request carries the viewer's cookies, and the frame's own requests carry
 none.
+
+Chromium keeps no file for a sandboxed frame (Measured 2026-12-10, Chromium
+158, `js/lab/cache-probe.mjs`): on a reload and on a new navigation the
+frame's requests for its scripts carried no `If-None-Match` and got the
+whole file, also for a file served `max-age=31536000, immutable`, while a
+module the page itself loads was asked for with its tag and got 304. So in
+Chromium the `ETag` of item 4 saves nothing, and a content hash in the URL
+would not either: every sandboxed form load downloads the boot script and
+its runtime (16 to 180 KB before compression). Winstone compresses
+responses with gzip by default (Fact: the `--compression` option of the
+winstone.jar that 2.541.1 ships). Firefox and WebKit are not measured.
 
 From the browser suite against Jenkins:
 
@@ -1251,8 +1286,9 @@ quickly and shows them live, for example a cluster's state on a deploy form.
 | Body | JSON text the admin writes, sent with `Content-Type: application/json`. A placeholder may stand only inside a string value, never in a key or outside quotes. Each value passes the URL's checks and is then JSON-escaped, not percent-encoded: `"` and `\` get a backslash, and every character outside printable ASCII becomes `\uXXXX`. The settings page and every query refuse a body that is not JSON once each placeholder is a string, a placeholder outside a string value, a `GET` source with a body and a `POST` source without one. A placeholder that shares its string with other text gets a warning on the settings page. The filled body is part of the cache key | An escaped value cannot end its string, so it cannot add a key or change the JSON's shape. Inside a longer string the upstream reads the value as part of that text, for example a GraphQL query, where a value with a quote could change the query and with it what `fields` pick. The warning points to GraphQL `variables`; the default pattern lets no quote through |
 | Credential | *Secret text*, sent as `Authorization: Bearer <token>`, or as the bare value under a header the admin names. *Username with password*, sent as `Authorization: Basic`. *Certificate*, presented as the TLS client certificate through an `SSLContext` built for that query. One credential per source. A query refuses a header with a credential other than *Secret text*, a *Certificate* with an `http` URL, and a *Certificate* whose store holds no private key, which the credentials plugin accepts | As with `argoCdApp`, secrets stay on the controller. The JVM's trust store still decides which server certificates pass. `HttpJson` builds an HTTP client per exchange, so a connection that presented one source's certificate never carries another source's request |
 | Who may read | Anyone with Overall/Read, which the query endpoint already checks. With *Visible to* (`visibleTo`, also on an ArgoCD server) set to the full name of a folder or job: only people with Item/Read on it (below) | Without the field a source is as visible as Jenkins itself, and on a role-based controller nothing else is: the day an admin adds a source for one team's form, every user could read that team's data. The settings page says who can query, and the projection is how an admin keeps fields out |
-| Projection | `items`: a JSON Pointer to a list; `fields`: lines of `name = /json/pointer`, where a `*` segment takes every element of an array. Without `fields` the whole answer goes back | Keeps fields such as a pod's environment out of the browser. Nothing is evaluated |
-| ID clashes | A provider's ID beats a configured source's, and the settings page flags the clash. Of two sources with one ID, the first answers | A source can never take over `jenkinsRuns` |
+| Projection | `items`: a JSON Pointer to a list; `fields`: lines of `name = /json/pointer`, where a `*` segment takes every element of an array. Without `items`, an answer that is an array is the list (a pointer cannot name the answer itself: `/` is the key ""), and any other answer gives one object (Tested: `HttpDataSourceTest`). Without `fields` the whole answer goes back | Keeps fields such as a pod's environment out of the browser. Nothing is evaluated |
+| ID clashes | A provider's ID beats a configured source's, and the settings page flags the clash. Of two sources with one ID, or two ArgoCD servers with one name, the first answers. The settings page refuses to save such a pair (`FormException`, before anything is set) and shows the error under the ID or name of a saved pair; a setter cannot refuse, so Configuration as Code and a file on disk get one WARNING per list when they are set or loaded (Tested: `DataSourcesTest`, `ArgoCdAppProviderTest`) | A source can never take over `jenkinsRuns` |
+| Settings that cannot work | The settings page shows an error under the field and saves anyway, and Configuration as Code checks nothing. After Jenkins has loaded its jobs (`@Initializer(after = JOB_LOADED)`, not fatal), `BuildUiConfiguration` logs one WARNING per source or server with an invalid URL template or body, a credential ID that is missing, or a *Visible to* that names no folder or job. A message names the problem and the credential ID, never the URL or the body. Patterns, fields and the kind of the credential are not checked, and a save or a reload of the YAML logs nothing (Tested: `SettingsAtStartTest`, which fails when the check runs before the jobs are loaded) | A refused apply at boot keeps Jenkins from starting, so a source that cannot work is logged, not refused. The check waits for the jobs because *Visible to* names one of them |
 | Shared plumbing | `HttpJson` (`GET` or `POST` with an optional JSON body and client certificate, a 15 s bound on the whole exchange, a 2 MB cap, no redirects, Jenkins's proxy settings) and `AnswerCache` (time-limited, at most 1000 entries) serve `argoCdApp` and configured sources. Both stay package-private | One tested copy of the risky code. Not public API until another plugin needs it |
 | Live data | `ui.watch(id, args, onAnswer, { every })` calls `onAnswer(answer, null)` or `onAnswer(undefined, error)` now and then every `every` ms (default 10 s, at least 5 s). It waits while the page is hidden, doubles the wait after each failure up to 5 minutes, and stops when its returned function runs or the form goes away. It is built on `ui.query`, in `host.js` and in the sandbox frame | Polling through Jenkins keeps the permission check and the cache, so many viewers cost the upstream one call per cache period. Server push (SSE, WebSocket) would hold a request thread per viewer |
 | Discovery | `ui.query('dataSources')` answers `{ providers, argoCdServers }`: the IDs a form can query and the names of the ArgoCD servers | A form shows live data where it is configured and stays quiet elsewhere |
@@ -1448,8 +1484,28 @@ configured source make:
   the hung threads at 160. And a queue check is never turned away by a
   limit, because `RefGuard` cancels the build when its check fails; it
   waits at most 60 s, then cancels with the reason (before: 10 minutes).
-- The first request that gives up on a call logs one WARNING, "... has
-  not answered for 20 s".
+- The log gets two lines per outage, not one per call. `SharedCalls` keeps
+  what fails by the name of the work and the server ("asking data source
+  'pods'", "listing refs of <URL without its user part>"). The first
+  failure logs one WARNING, "... started to fail: <the browser's
+  message>"; a request that gave up after 20 s on a call that hangs counts
+  as one ("no answer after 20 s"), unless the request spent its time on an
+  earlier call. One INFO, "... works again", follows the first answer that
+  comes at least 10 s after the last failure, so one argument that fails
+  among others that work does not fill the log. Every failed call is at
+  FINE with its chain of causes (class names and messages). A JDK or JGit
+  message can quote the URL, so each URL in that text loses its user part
+  (`GitRefsProvider.withoutUserInfo`) and its query; all text is one line
+  (Tested: `SharedCallsTest`, `DataSourcesTest`).
+- An answer about one request is no outage: ArgoCD's 404 for an
+  application and a source's 4xx (other than 401, 403, 407 and 429) go to
+  the browser and to FINE, and count as an answer of the server (Tested:
+  `ArgoCdAppProviderTest`, `DataSourcesTest`). Limit: a source that
+  answers 5xx for one argument and 200 for others can log a WARNING and an
+  INFO in turns, at most one pair per 10 s.
+- `FormApproval` logs one INFO when a form's code goes to the pending
+  list. It names the job and the form, never the code (Tested:
+  `FormApprovalTest`).
 - `/build-ui/query` itself answers at most 100 queries at a time, half of
   the pool, for a provider of another plugin that waits without a limit
   of its own (Tested: `QueryLimitTest`).
@@ -1573,7 +1629,7 @@ contract; [`extending.md`](./extending.md) is the guide for plugin authors.
 
 ### Public API
 
-| API | What another plugin does | Within a major version (section 11) |
+| API | What another plugin does | Within a major version, from 1.0 on (section 11) |
 |---|---|---|
 | `DataProvider`: `getId()`, `query(JsonNode args)` | Extends it and registers it with `@Extension` | Both methods keep their signatures. `/build-ui/query/<id>?args=<json>` keeps its rules: Overall/Read, 400 with `{"error": "<message>"}` for an `IllegalArgumentException`, 403 with `{"error": "<message>"}` for an `AccessDeniedException`, 404 for an unknown ID, the answer written as JSON with `Cache-Control: no-store` |
 | `FormFrom.Reader`: `read(Job, String)` | Implements it for a store that `ScmFormReader` cannot read | The method keeps its signature, and the caller keeps the rules below |
@@ -1601,6 +1657,19 @@ fails another plugin's build when it uses one. `FormFrom` itself carries
 none, because `Reader` and `Files` nest in it; its other members are
 package-private. `ApiSurfaceTest` fails when a new public type is neither
 in the table nor marked (Tested).
+
+Decided 2026-12-10 (role review, C10): the three Java types carry
+`@Restricted(Beta.class)` until 1.0. A 0.x release may change them, and
+the CHANGELOG says so when one does; the third column holds from 1.0 on.
+Another plugin's build fails at its access-modifier check unless its POM
+sets `<useBeta>true</useBeta>` (Fact: `Beta.error` in
+access-modifier-annotation 1.35 skips types of the inspected module and
+reads the property `useBeta`; the plugin parent POM 6.2250 passes that
+property to the checker. Not run against a second plugin's build).
+build-ui's own code and tests are the inspected module, so they need no
+property. `ApiSurfaceTest` fails when one of the three loses the mark,
+when another public type is not `NoExternalUse`, and when the guide stops
+showing the property (Tested).
 
 Not an extension point (decided 2026-12-03): runtimes. `contract.json` fixes
 the list, and each runtime is part of the contract: the checker knows its
@@ -1695,8 +1764,9 @@ Read in `FormFrom` and `ScmFormReader`:
 - A read returns `Files`: the revision it read, for the log, and the text of
   `form.mjs`, `form.html`, `form.css`, `schema.json` and `default.json`,
   null for a file that does not exist. build-ui parses the JSON files with
-  their 256 KiB limit but does not measure the code files: the reader
-  enforces 512 KiB per code file, as `ScmFormReader` does.
+  their 256 KiB limit and refuses a code file over 512 KiB. A reader stops
+  reading at that size, as `ScmFormReader` does, so it never holds a larger
+  file in memory.
 - An `IllegalArgumentException` whose message starts with `formFrom`
   reaches the page and the 400 answer as written. Any other exception is
   logged, and the viewer sees only `formFrom: could not read '<path>' from

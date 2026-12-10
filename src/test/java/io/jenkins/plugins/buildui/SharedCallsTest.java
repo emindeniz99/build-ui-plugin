@@ -12,8 +12,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.logging.Level;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.jvnet.hudson.test.LogRecorder;
 
 /**
  * Why these matter: Jenkins answers every page from one pool of request
@@ -272,6 +274,105 @@ class SharedCallsTest {
         } finally {
             hung.countDown();
         }
+    }
+
+    @Test
+    void theLogSaysOnceThatAServerStartedToFailAndOnceThatItWorksAgain() {
+        // An administrator who reads the log must see an outage as two lines, its start and its end.
+        // One line per failed call would be thousands while a form is open, and nobody would read them.
+        try (LogRecorder log = new LogRecorder().record(SharedCalls.class, Level.FINE).capture(100)) {
+            for (int i = 0; i < 3; i++) {
+                assertThrows(IllegalArgumentException.class, () -> calls.get("pods of a", "asking data source 'pods'", JENKINS, () -> {
+                    throw new IllegalArgumentException("data source 'pods' answered HTTP 503");
+                }));
+                calls.forgetFailures();
+            }
+            assertEquals(List.of("WARNING asking data source 'pods' started to fail: data source 'pods' answered HTTP 503."
+                    + " Its next failures are logged at FINE until it works again."), lines(log, Level.INFO));
+            assertEquals(3, lines(log, Level.FINE).size(), "each failed call is in the log at FINE: " + lines(log, Level.FINE));
+
+            // Other arguments are answered while the failure of the first is still remembered: not the end of the outage.
+            assertThrows(IllegalArgumentException.class, () -> calls.get("pods of a", "asking data source 'pods'", JENKINS, () -> {
+                throw new IllegalArgumentException("data source 'pods' answered HTTP 503");
+            }));
+            calls.get("pods of b", "asking data source 'pods'", JENKINS, () -> "ok");
+            assertEquals(1, lines(log, Level.INFO).size(), lines(log, Level.INFO).toString());
+
+            calls.forgetFailures();
+            calls.get("pods of a", "asking data source 'pods'", JENKINS, () -> "ok");
+            calls.get("pods of c", "asking data source 'pods'", JENKINS, () -> "ok");
+            assertEquals("INFO asking data source 'pods' works again", lines(log, Level.INFO).get(1));
+            assertEquals(2, lines(log, Level.INFO).size(), "one line for the end, not one per answer");
+
+            assertThrows(IllegalArgumentException.class, () -> calls.get("pods of a", "asking data source 'pods'", JENKINS, () -> {
+                throw new IllegalArgumentException("data source 'pods' answered HTTP 503");
+            }));
+            assertEquals(3, lines(log, Level.INFO).size(), "a second outage is said again");
+        }
+    }
+
+    @Test
+    void anAnswerAboutOneRequestIsNotLoggedAsTheServerFailing() {
+        // A form that asks for an application that does not exist gets 404. ArgoCD works; a WARNING
+        // would send an administrator to look for an outage that is a typing error in a Jenkinsfile.
+        try (LogRecorder log = new LogRecorder().record(SharedCalls.class, Level.FINE).capture(100)) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> calls.get("app web-old", "asking ArgoCD server 'default'", JENKINS, () -> {
+                throw new SharedCalls.Declined("ArgoCD has no application 'web-old'");
+            }));
+            assertEquals("ArgoCD has no application 'web-old'", e.getMessage());
+            assertEquals(List.of(), lines(log, Level.INFO));
+            assertEquals(List.of("FINE asking ArgoCD server 'default' was told: ArgoCD has no application 'web-old'"), lines(log, Level.FINE));
+        }
+    }
+
+    @Test
+    void aCallThatHangsIsOneWarningAndARequestOutOfTimeBlamesNobody() throws Exception {
+        // A server that hangs never fails a call, so without this line the log stayed empty during
+        // the outage that costs most. Every viewer that gave up used to add a line of its own.
+        CountDownLatch hung = new CountDownLatch(1);
+        SharedCalls.requestWaitMillis = 100;
+        try (LogRecorder log = new LogRecorder().record(SharedCalls.class, Level.FINE).capture(100)) {
+            for (int i = 0; i < 3; i++) {
+                assertThrows(IllegalArgumentException.class, () -> calls.get("refs", "listing refs of https://git.example.com/app.git", form(null, 10_000), () -> {
+                    await(hung);
+                    return "late";
+                }));
+            }
+            assertEquals(List.of("WARNING listing refs of https://git.example.com/app.git started to fail: no answer after 0 s."
+                    + " Its next failures are logged at FINE until it works again."), lines(log, Level.INFO));
+
+            // This request has 10 ms left of its 20 s because an earlier call took them. The server it asks now is not late.
+            SharedCalls.requestWaitMillis = 20_000;
+            assertThrows(IllegalArgumentException.class, () -> calls.get("other", "asking data source 'pods'", form(null, 10), () -> {
+                await(hung);
+                return "late";
+            }));
+            assertEquals(1, lines(log, Level.INFO).size(), lines(log, Level.INFO).toString());
+        } finally {
+            hung.countDown();
+        }
+    }
+
+    @Test
+    void aPasswordInACausesUrlNeverReachesTheLog() {
+        // JGit starts its message with the remote URL as the job has it, and a token in that URL is
+        // a credential. The log is read by more people than the job's configuration is.
+        Throwable failure = new IllegalArgumentException("could not list refs of https://git.example.com/app.git (TransportException)",
+                new java.io.IOException("https://deploy:s3cret@git.example.com/app.git?private_token=t0ken: not authorized\r\nWARNING forged",
+                        new IllegalStateException("'https://s3cret@git.example.com/app.git' and scp-like git@git.example.com:app.git")));
+        assertEquals("; java.io.IOException: https://git.example.com/app.git not authorized WARNING forged"
+                + "; java.lang.IllegalStateException: 'https://git.example.com/app.git' and scp-like git@git.example.com:app.git",
+                SharedCalls.causes(failure));
+        assertEquals("", SharedCalls.causes(new IllegalArgumentException("a message that is already safe")));
+    }
+
+    /** The log's lines at {@code level} and above, oldest first. */
+    private static List<String> lines(LogRecorder log, Level level) {
+        return log.getRecords().stream()
+                .filter(r -> level == Level.FINE ? r.getLevel() == Level.FINE : r.getLevel().intValue() >= level.intValue())
+                .sorted(java.util.Comparator.comparingLong(java.util.logging.LogRecord::getSequenceNumber))
+                .map(r -> r.getLevel() + " " + r.getMessage())
+                .toList();
     }
 
     private static void await(CountDownLatch latch) {

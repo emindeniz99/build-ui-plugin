@@ -1,0 +1,14 @@
+<div>
+  <p>
+    A JSON Pointer to the list in the answer, for example <code>/items</code>
+    for <code>{"items": [...]}</code>. Each element of the list gives one
+    object with the <em>Fields</em>. A query fails when the pointer finds no
+    list.
+  </p>
+  <p>
+    Leave it empty when the answer itself is a list, such as
+    <code>[{"name": "api"}, {"name": "web"}]</code>: the fields are read from
+    each element. Leave it empty also when the answer is one object: the
+    fields are read from that object.
+  </p>
+</div>

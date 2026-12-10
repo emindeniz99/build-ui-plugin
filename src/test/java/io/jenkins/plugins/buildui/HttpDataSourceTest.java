@@ -279,6 +279,21 @@ class HttpDataSourceTest {
     }
 
     @Test
+    void anAnswerThatIsAListGivesOneObjectPerElementWithoutAListPointer() throws Exception {
+        // A bare array is the commonest answer of an internal API. No pointer names "the answer
+        // itself", so an admin had two choices: nulls with HTTP 200, or every field in the browser.
+        JsonNode answer = json("[{\"name\":\"api\",\"version\":\"1.4\",\"owner\":\"PRIVATE\"},{\"name\":\"web\"}]");
+        JsonNode out = HttpDataSource.project(answer, null, HttpDataSource.fieldLines("name = /name\nversion = /version", "s"), "s");
+        assertEquals("[{\"name\":\"api\",\"version\":\"1.4\"},{\"name\":\"web\",\"version\":null}]", out.toString());
+        assertEquals(answer, HttpDataSource.project(answer, null, Map.of(), "s"), "without fields the whole answer goes back, as before");
+        assertEquals("[]", HttpDataSource.project(json("[]"), null, Map.of("name", "/name"), "s").toString());
+        // The settings page shows this file under the ? of "List"; without it nothing told an admin to leave the field empty.
+        try (java.io.InputStream help = HttpDataSource.class.getResourceAsStream("HttpDataSource/help-items.html")) {
+            assertTrue(new String(help.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).contains("Leave it empty when the answer itself is a list"));
+        }
+    }
+
+    @Test
     void encodingLeavesOnlyUnreservedCharacters() {
         assertEquals("aZ09-._~", HttpDataSource.encode("aZ09-._~"));
         assertEquals("%C3%A7%2F%3F%23%5B%5D%40%21%24%26%27%28%29%2A%2B%2C%3B%3D%25%20", HttpDataSource.encode("ç/?#[]@!$&'()*+,;=% "));

@@ -68,10 +68,20 @@ final class VisibleTo {
                 throw new AccessDeniedException(what + " is for people who can read '" + item + "'. Ask for Job/Read there.");
             default:
                 if (Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
-                    throw new IllegalArgumentException(what + " is visible to '" + item + "', and no folder or job has that name");
+                    throw new IllegalArgumentException(what + namesNothing(item));
                 }
                 return false;
         }
+    }
+
+    private static String namesNothing(String item) {
+        return " is visible to '" + item + "', and no folder or job has that name";
+    }
+
+    /** Why nobody can query something visible to {@code item}, or null. For the log at start, which runs as SYSTEM and so sees every item. */
+    @CheckForNull
+    static String problem(@CheckForNull String item) {
+        return item == null || Jenkins.get().getItemByFullName(item) != null ? null : "it" + namesNothing(item);
     }
 
     /** {@link #allows} without the two exceptions, for a list of what the current user may query. */

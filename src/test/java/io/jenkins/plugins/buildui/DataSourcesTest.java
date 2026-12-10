@@ -3,6 +3,7 @@ package io.jenkins.plugins.buildui;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.cloudbees.plugins.credentials.CredentialsScope;
@@ -12,6 +13,7 @@ import com.sun.net.httpserver.HttpServer;
 import hudson.util.FormValidation;
 import hudson.util.Secret;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -25,8 +27,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
 import java.util.stream.Collectors;
 import jenkins.model.Jenkins;
+import org.htmlunit.FailingHttpStatusCodeException;
 import org.htmlunit.Page;
 import org.htmlunit.html.DomElement;
 import org.htmlunit.html.DomNode;
@@ -37,6 +41,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.LogRecorder;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
@@ -90,6 +95,8 @@ class DataSourcesTest {
                 exchange.sendResponseHeaders(302, -1);
             } else if (path.startsWith("/locked")) {
                 exchange.sendResponseHeaders(401, -1);
+            } else if (path.startsWith("/gone")) {
+                exchange.sendResponseHeaders(404, -1);
             } else {
                 byte[] body = (path.startsWith("/graphql") ? DEPLOYMENTS : PODS).getBytes(StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(200, body.length);
@@ -207,6 +214,37 @@ class DataSourcesTest {
         HttpJson.CALLS.forgetFailures();
         query("locked", "{}");
         assertEquals(2, requests.size(), "after the period the upstream is asked again");
+    }
+
+    @Test
+    void theLogSaysOnceWhichSourceFailsAndWhyButNeverItsQueryOrCredential() throws Exception {
+        // A form shows "could not reach data source 'down' (ConnectException)" and no more. The
+        // administrator needs the cause to act on it, and the log is the one place that may hold it.
+        int closed;
+        try (ServerSocket socket = new ServerSocket(0)) {
+            closed = socket.getLocalPort();
+        }
+        HttpDataSource down = new HttpDataSource("down", "http://127.0.0.1:" + closed + "/status?key=s3cret");
+        down.setCredentialsId("k8s-token");
+        BuildUiConfiguration.get().setDataSources(List.of(down, new HttpDataSource("gone", base + "/gone/{x}")));
+        try (LogRecorder log = new LogRecorder().record(SharedCalls.class, Level.FINE).capture(100)) {
+            for (int i = 0; i < 2; i++) {
+                assertEquals("{\"error\":\"could not reach data source 'down' (ConnectException)\"}", body(query("down", "{}")));
+                HttpJson.CALLS.forgetFailures();
+            }
+            // The source answered; that it has no 'a' is not an outage.
+            assertEquals("{\"error\":\"data source 'gone' answered HTTP 404\"}", body(query("gone", "{\"x\":\"a\"}")));
+
+            List<String> lines = log.getRecords().stream().map(r -> r.getLevel() + " " + r.getMessage()).toList();
+            assertEquals(List.of("WARNING asking data source 'down' started to fail: could not reach data source 'down' (ConnectException)."
+                    + " Its next failures are logged at FINE until it works again."),
+                    lines.stream().filter(line -> !line.startsWith("FINE")).toList());
+            String all = String.join("\n", lines);
+            assertTrue(all.contains("FINE asking data source 'down' failed: could not reach data source 'down' (ConnectException);"
+                    + " java.util.concurrent.ExecutionException: java.net.ConnectException"), all);
+            assertTrue(all.contains("FINE asking data source 'gone' was told: data source 'gone' answered HTTP 404"), all);
+            assertFalse(all.contains("s3cret") || all.contains("t0ken"), all);
+        }
     }
 
     @Test
@@ -340,6 +378,30 @@ class DataSourcesTest {
     /** FormValidation keeps its message escaped for HTML. */
     private static String text(FormValidation validation) {
         return validation.getMessage().replace("&#039;", "'");
+    }
+
+    @Test
+    void twoSourcesWithOneIdAreRefusedOnThePageAndSaidInTheLog() throws Exception {
+        // Of two sources with one ID the first answers and the second never does. The administrator
+        // who added the second saw every query still go to the old URL, and nothing said why.
+        String problem = "More than one data source has the ID 'pods'. Only the first of them answers, so give each its own.";
+        try (LogRecorder log = new LogRecorder().record(BuildUiConfiguration.class, Level.WARNING).capture(100)) {
+            // As Configuration as Code sets them; an apply cannot be refused per entry.
+            BuildUiConfiguration.get().setDataSources(List.of(new HttpDataSource("pods", base + "/first"),
+                    new HttpDataSource("nodes", base + "/nodes"), new HttpDataSource(" pods ", base + "/second")));
+            assertEquals(List.of(problem), log.getMessages());
+            // What a restart reads from disk.
+            new BuildUiConfiguration();
+            assertEquals(List.of(problem, problem), log.getMessages());
+        }
+        HttpDataSource.DescriptorImpl descriptor = j.jenkins.getDescriptorByType(HttpDataSource.DescriptorImpl.class);
+        assertEquals(FormValidation.Kind.ERROR, descriptor.doCheckId("pods").kind, "the page must show which ID it is");
+        assertEquals(FormValidation.Kind.OK, descriptor.doCheckId("nodes").kind);
+
+        HtmlPage page = j.createWebClient().goTo("manage/configure");
+        FailingHttpStatusCodeException refused = assertThrows(FailingHttpStatusCodeException.class, () -> j.submit(page.getFormByName("config")));
+        assertEquals(400, refused.getStatusCode());
+        assertTrue(refused.getResponse().getContentAsString().contains("More than one data source has the ID"), refused.getResponse().getContentAsString());
     }
 
     @Test

@@ -45,6 +45,8 @@ function matchesType(type, v) {
 
 const where = (at) => `${at === '' ? '/' : at}: `;
 const int = (n) => Math.trunc(Number(n));
+/** "1 character", "2 characters", as the controller writes it. */
+const count = (n, one, many) => `${int(n)} ${int(n) === 1 ? one : many}`;
 
 function compile(pattern) {
   for (const flags of ['u', '']) {
@@ -67,8 +69,8 @@ function check(s, v, at, errors) {
 
   if (typeof v === 'string') {
     const length = [...v].length; // code points, as the controller counts
-    if ('minLength' in s && length < int(s.minLength)) errors.push(`${where(at)}must have at least ${int(s.minLength)} characters`);
-    if ('maxLength' in s && length > int(s.maxLength)) errors.push(`${where(at)}must have at most ${int(s.maxLength)} characters`);
+    if ('minLength' in s && length < int(s.minLength)) errors.push(`${where(at)}must have at least ${count(s.minLength, 'character', 'characters')}`);
+    if ('maxLength' in s && length > int(s.maxLength)) errors.push(`${where(at)}must have at most ${count(s.maxLength, 'character', 'characters')}`);
     if ('pattern' in s) {
       const re = compile(s.pattern);
       if (!re) errors.push(`${where(at)}pattern ${s.pattern} does not compile as a JavaScript regular expression, so the preview cannot check it`);
@@ -82,8 +84,8 @@ function check(s, v, at, errors) {
     if ('exclusiveMaximum' in s && v >= s.exclusiveMaximum) errors.push(`${where(at)}must be < ${s.exclusiveMaximum}`);
   }
   if (Array.isArray(v)) {
-    if ('minItems' in s && v.length < int(s.minItems)) errors.push(`${where(at)}must have at least ${int(s.minItems)} items`);
-    if ('maxItems' in s && v.length > int(s.maxItems)) errors.push(`${where(at)}must have at most ${int(s.maxItems)} items`);
+    if ('minItems' in s && v.length < int(s.minItems)) errors.push(`${where(at)}must have at least ${count(s.minItems, 'item', 'items')}`);
+    if ('maxItems' in s && v.length > int(s.maxItems)) errors.push(`${where(at)}must have at most ${count(s.maxItems, 'item', 'items')}`);
     if (s.uniqueItems === true) {
       const dup = v.find((item, i) => v.slice(0, i).some((seen) => equal(seen, item)));
       if (dup !== undefined) errors.push(`${where(at)}has duplicate item ${JSON.stringify(dup)}`);
@@ -92,8 +94,8 @@ function check(s, v, at, errors) {
   }
   if (isObject(v)) {
     const size = Object.keys(v).length;
-    if ('minProperties' in s && size < int(s.minProperties)) errors.push(`${where(at)}must have at least ${int(s.minProperties)} properties`);
-    if ('maxProperties' in s && size > int(s.maxProperties)) errors.push(`${where(at)}must have at most ${int(s.maxProperties)} properties`);
+    if ('minProperties' in s && size < int(s.minProperties)) errors.push(`${where(at)}must have at least ${count(s.minProperties, 'property', 'properties')}`);
+    if ('maxProperties' in s && size > int(s.maxProperties)) errors.push(`${where(at)}must have at most ${count(s.maxProperties, 'property', 'properties')}`);
     for (const name of s.required ?? []) {
       if (!Object.hasOwn(v, name)) errors.push(`${where(at)}is missing required property '${name}'`);
     }

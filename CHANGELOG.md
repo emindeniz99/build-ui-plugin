@@ -70,15 +70,24 @@ history.
   equivalent settings; the README lists where they differ.
 - Works next to Git Parameter and Active Choices on one form, and after a
   job is renamed or moved into a folder (tested).
-- `argoCdApp`: health, sync state, revision and images of an ArgoCD
+- `argoCdApp` (experimental: it may change or be removed in a later
+  release): health, sync state, revision and images of an ArgoCD
   application, from servers an admin configures under Manage Jenkins » System
   » Build UI or with Configuration as Code (`unclassified.buildUi`).
 - HTTP data sources an admin configures under the same settings or in
   JCasC: a URL template whose `{placeholders}` the form fills, `GET` or a
   JSON `POST` body (for GraphQL), a *Secret text*, *Username with password*
   or *Certificate* credential, argument patterns, and a projection that
-  keeps only the listed fields. Kubernetes, Prometheus or an internal API
-  connect without a plugin release.
+  keeps only the listed fields, from one object, from a list inside the
+  answer or from an answer that is itself a list. Kubernetes, Prometheus or
+  an internal API connect without a plugin release.
+- Two data sources with one ID, or two ArgoCD servers with one name, are
+  refused on the settings page. Configuration as Code logs a WARNING for
+  them, and the first answers.
+- At each start, once the jobs are loaded, the log has one WARNING for each
+  data source or ArgoCD server whose saved settings cannot work: an invalid
+  URL template or body, a credential that is missing, or a *Visible to*
+  that names no folder or job. The line never holds the URL.
 - *Visible to* on a data source or an ArgoCD server: the name of a folder or
   job whose readers alone may query it. For everyone else it answers as if
   it were not configured. Empty keeps it open to everyone with Overall/Read.
@@ -116,12 +125,19 @@ history.
   An `input` step answered on another plugin's page, which names no job,
   refuses an `x-git-ref` or `formFrom` value, because no repository and no
   queue could check it there; the build's own page checks it as before.
+- The controller log says when a data source, an ArgoCD server or a Git
+  remote starts to fail (one WARNING) and when it works again (one INFO).
+  A log recorder for `io.jenkins.plugins.buildui` at `FINE` shows the cause
+  of each failed call; a URL in it has no user name, password or query.
+  One INFO names the job and the form whose code waits for approval.
 - `gitRefs` fetches and holds branches and tags only, never a host's pull
   request refs, and its cache holds at most 200 000 refs.
 - Other plugins can add providers and a `formFrom` reader, and serve
   libraries that forms on the page import:
   [`docs/extending.md`](./docs/extending.md). Every public class outside
   that API is marked internal, so a plugin that uses one fails its own build.
+  The API is beta until 1.0: it may change in a 0.x release, and a plugin
+  that uses it sets `<useBeta>true</useBeta>` in its POM.
 
 #### Safety and quality
 
@@ -131,6 +147,11 @@ history.
   data source's argument pattern. A pattern that recurses too deep for a
   long value is an error in the list, not a crash. A value is one JSON
   document: text after it is refused.
+- Size limits for form code: a `module`, `html` or `css` is at most 512 KiB,
+  in a `uiParameter`, a `uiPanel` and a `formFrom` folder, and the panels of
+  one build hold at most 1 MiB together. A larger one fails the build with
+  the field, its size and the limit; the checker and the preview report the
+  same. The controller keeps at most 64 MiB of form code in memory.
 - Glob filters (`gitRefs`, ArgoCD `apps`) match without regular
   expressions, in time bounded by glob length times name length.
 - Accessible: no axe violations in the reference and parallel-envs examples,
@@ -182,12 +203,16 @@ history.
   what is selected and where the keyboard focus is in forced colours
   (Windows High Contrast) too.
 
-#### Runtimes that need eval (optional)
+#### Runtimes that need eval (experimental, optional)
 
 - `alpine3` (Alpine 3.17.6) and `vue3` (Vue 3.5.46 with its template
   compiler), off by default. An admin allows them with *Allow runtimes that
   need eval* or `unclassified.buildUi.allowEvalRuntimes`. They work only
-  while Jenkins sends CSP in report-only mode.
+  while Jenkins sends CSP in report-only mode. A Jenkins that enforces its
+  CSP by default blocks them: weekly 2.591 and newer, and the LTS line after
+  it.
+- Both runtimes and the setting are experimental: they may change or be
+  removed in a later release.
 - While the setting is off, their forms and panels show a notice and the
   JSON field, and Jenkins never sends their code. With the setting on and CSP
   enforced, the form says its runtime needs eval and shows the JSON field.
@@ -213,6 +238,11 @@ history.
   code. Configuration as Code: `unclassified.buildUi.sandboxAll`.
 - With approval on, sandboxed forms still need it; an approval given only for
   the sandbox does not carry over when a Jenkinsfile drops `sandbox: true`.
+- The sandbox's own scripts (the boot script and the runtimes) answer with
+  an `ETag`, and a browser that still has a file gets HTTP 304 in place of
+  the file. Chromium keeps no files for a sandboxed frame, so there each
+  form load downloads them as before (measured in Chromium 158; Firefox and
+  WebKit not measured).
 - The frame gets its document through `srcdoc` and inherits the page's
   Content Security Policy. A frame with a document of its own ran no script
   in WebKit, which reads `'self'` there as the frame's opaque origin.

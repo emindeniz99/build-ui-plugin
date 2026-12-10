@@ -259,6 +259,23 @@ test('JSON the controller refuses is an error: duplicate keys, nesting and size 
   ]);
 });
 
+test('a module, html or css over 512 KiB is an error that names the field, its size and the limit', async () => {
+  // A parameter keeps its code in the job's config.xml and a panel in every build.xml, so Jenkins refuses larger text.
+  const big = 'x'.repeat(600 * 1024);
+  const p = errors(await checkSource(`
+    uiParameter(name: 'C', module: 'export default ({ ui }) => ui.setValue({}) // ${big}')
+    uiPanel(title: 'P', html: '<p>${big}</p>', css: '/* ${big} */', module: 'export default () => {}')
+    uiParameter(name: 'OK', module: 'export default ({ ui }) => ui.setValue({}) // ${'x'.repeat(500 * 1024)}')`));
+  assert.deepEqual(p.map((x) => x.message), [
+    "uiParameter 'C': module is 601 KiB; the limit is 512 KiB",
+    "uiPanel 'P': html is 601 KiB; the limit is 512 KiB",
+    "uiPanel 'P': css is 601 KiB; the limit is 512 KiB",
+  ]);
+  // The limit counts bytes, as the controller does: 200 000 characters of three bytes each are over it.
+  const wide = errors(await checkSource(`uiPanel(title: 'W', css: '/* ${'\u20ac'.repeat(200_000)} */', module: 'export default () => {}')`));
+  assert.deepEqual(wide.map((x) => x.message), ["uiPanel 'W': css is 586 KiB; the limit is 512 KiB"]);
+});
+
 test('sandbox takes a boolean, and is reported where it would sandbox nothing', async () => {
   assert.deepEqual(await checkSource(`
     uiParameter(name: 'A', sandbox: true, module: 'export default ({ ui }) => ui.setValue({})')
@@ -464,7 +481,7 @@ test('a default that fails its schema is a warning that names the messages and t
   const p = (await checkSource(read('./fixtures/default-fails-schema.Jenkinsfile'))).map((x) => [x.level, x.line, x.message]);
   // A warning, not an error: a job that people start only from its form may have no valid default on purpose (TICKET).
   assert.deepEqual(p.map(([level, line, message]) => [level, line, message.split('. Jenkins ')[0]]), [
-    ['warning', 11, "uiParameter 'DEPLOY': defaultJson fails the schema: /branch: must have at least 1 characters; /services: must have at least 1 items"],
+    ['warning', 11, "uiParameter 'DEPLOY': defaultJson fails the schema: /branch: must have at least 1 character; /services: must have at least 1 item"],
     ['warning', 13, "uiParameter 'TICKET': the default {} (no defaultJson) fails the schema: /: is missing required property 'ticket'"],
     // Java and JavaScript regular expressions differ, so a pattern miss alone is worded as "may".
     ['warning', 20, "uiParameter 'VERSION': defaultJson may fail the schema: /tag: must match ^v[0-9]+$ (may differ on the controller, which runs pattern as a Java regular expression)"],

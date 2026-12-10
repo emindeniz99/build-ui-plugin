@@ -65,7 +65,7 @@ Where the plugin keeps things:
 |---|---|
 | A form's module, HTML, CSS, schema and default | The job's `config.xml`, as part of the parameter. For `formFrom`, only the folder path; the files stay in the repository |
 | The value a build got | That build's `build.xml` |
-| A panel's code and data | That build's `build.xml`. The data is one JSON document within the limits below. The code has no size limit, and neither has the number of panels a build adds [`UiPanelStep`] |
+| A panel's code and data | That build's `build.xml`. The data is one JSON document within the limits below. Each code field holds at most 512 KiB, and all panels of one build together at most 1 MiB [`UiPanelStep`] |
 | The settings below | `io.jenkins.plugins.buildui.BuildUiConfiguration.xml` in the Jenkins home. The plugin writes this file itself when a folder or job that a *Visible to* names is renamed or moved |
 | Approved and pending form code | `scriptApproval.xml`, which the Script Security plugin owns |
 | Form code on its way to browsers, sandbox tokens, cached answers | Memory of the Jenkins process only. A restart empties them, and they fill again as pages are opened |
@@ -142,6 +142,9 @@ which the page runs for it with the person's session [`SandboxAction`,
 
 ### Allow runtimes that need eval (`allowEvalRuntimes`)
 
+Experimental: the two runtimes and this setting may change or be removed
+in a later release.
+
 On: the runtimes `alpine3` and `vue3` are allowed. They compile templates
 with `eval`, which works only while Jenkins does not enforce its Content
 Security Policy [`Runtimes`, `EvalRuntimesTest`]. The Jenkins handbook says
@@ -155,6 +158,9 @@ the policy.
   JSON field, and its code is not sent to browsers.
 
 ### ArgoCD servers (`argoCdServers`)
+
+Experimental: the `argoCdApp` provider, these settings and the answer may
+change or be removed in a later release.
 
 Each entry has a name, a URL, a *Secret text* credential with an ArgoCD API
 token, a glob of the application names forms may read (`*` when empty) and,
@@ -178,6 +184,11 @@ with `ui.query('argoCdApp', ...)` [`ArgoCdServer`, `ArgoCdAppProvider`].
 Each entry lets forms read one HTTP JSON API with `ui.query('<id>', ...)`.
 *Visible to* (`visibleTo`) limits an entry to the people who can read one
 folder or job. Read the next section before you add one.
+
+Each source needs its own ID, and each ArgoCD server its own name. The
+settings page refuses to save two with one. Configuration as Code saves
+them and logs a WARNING, and only the first of them answers
+[`DataSourcesTest.twoSourcesWithOneIdAreRefusedOnThePageAndSaidInTheLog`].
 
 ## Before you add a data source
 
@@ -205,7 +216,8 @@ item can query [`VisibleTo`, `VisibleToTest`]:
 - The field follows a rename or a move of the item, and the plugin saves
   the new name. After the item is deleted nobody can query, until the field
   names an item that exists. So a folder or job created later under the
-  deleted name opens the source to its readers.
+  deleted name opens the source to its readers. The log names such a source
+  at the next start of Jenkins ([Logs](#logs)).
 - With Configuration as Code the YAML keeps the name it has. After a
   rename, change the name in the YAML too, or the next reload brings the
   old one back.
@@ -254,9 +266,10 @@ JSON-escaped in the body. A `POST` source runs whenever someone opens a form
 that queries it, so point it only at reads.
 
 **What comes back (the projection).** *List* (`items`) is a JSON Pointer to
-the list in the answer. *Fields* names what each entry keeps, one
-`name = /json/pointer` per line. Without *Fields* the whole upstream answer
-reaches the browser of everyone who can query.
+the list in the answer. Leave it empty when the answer itself is a list.
+*Fields* names what each entry keeps, one `name = /json/pointer` per line.
+Without *Fields* the whole upstream answer reaches the browser of everyone
+who can query.
 
 So, before you save a source:
 
@@ -273,8 +286,13 @@ So, before you save a source:
 
 The settings page and JCasC accept a source that cannot work, for example
 one whose credential ID does not exist. Nothing is logged when you save it.
-The first query shows the error (`the credential of data source '<id>' is
-missing`), so try a new source once. Open
+At each start, once Jenkins has loaded its jobs, the log has one WARNING for
+each source and each ArgoCD server with an invalid URL template or body, a
+credential that is missing or a *Visible to* that names no folder or job
+([Logs](#logs)) [`SettingsAtStartTest`]. That check does not cover the
+patterns, the fields or the kind of the credential, and a reload of the
+YAML is not a start. The first query shows every such error (`the
+credential of data source '<id>' is missing`), so try a new source once. Open
 `<jenkins>/build-ui/query/<id>?args=<url-encoded JSON>` in your browser, for
 example `.../build-ui/query/pods?args=%7B%22namespace%22%3A%22shop%22%7D`.
 `<jenkins>/build-ui/query/dataSources` lists the IDs you can query, so ask
@@ -294,6 +312,14 @@ Values and schemas [`json/Json`, `json/Schema`, `UiParameterValue`]:
 | Length of a `pattern` | 256 characters |
 | Time for all patterns of one document | 50 ms, then the value is refused |
 | Value exported as an environment variable | up to 32 KiB; a larger value stays in `params` only |
+
+Form code in a Jenkinsfile, and panels [`FormCode`, `UiPanelStep`,
+`SizeLimitsTest`, `UiPanelStepTest`]:
+
+| Limit | Value |
+|---|---|
+| `module`, `html` or `css` of a `uiParameter` or a `uiPanel` | 512 KiB each, counted as UTF-8. A larger one is refused with the field, its size and the limit |
+| All panels of one build together: titles, code and data | 1 MiB. The `uiPanel` step that would pass it fails the build. Panels are stored in each build's `build.xml` |
 
 Data queries and calls to other servers, which are Git servers, ArgoCD and
 configured data sources [`BuildUiAction`, `SharedCalls`, `GitRefsProvider`,
@@ -359,7 +385,7 @@ Other stores in memory [`ContentStore`, `SandboxTokens`,
 
 | Limit | Value |
 |---|---|
-| Form code texts held for browsers | the 2000 most recently used. There is no limit in bytes |
+| Form code texts held for browsers | the 2000 most recently used, and at most 64 MiB of text |
 | Sandbox tokens | 10 000, each valid for 60 s and for one request |
 | Builds per `jenkinsRuns` answer | 20 by default, at most 100 |
 
@@ -373,7 +399,13 @@ log recorder for that name at level `FINE` under *Manage Jenkins* »
 |---|---|---|---|
 | `...QueueGuard` | WARNING | `Not scheduling <job>: parameter <name>: <reasons>` | A build was refused because its value, or the default, fails the schema |
 | `...RefGuard` | WARNING | `Cancelling a queued build of <job>: <reasons>` | A queued build was cancelled after the check against the repository |
-| `...SharedCalls` | WARNING | `<work> has not answered for 20 s`, or `60 s` for the check of a queued build. `<work>` is `listing refs of <URL without user or token>`, `asking data source '<id>'` or `asking ArgoCD server '<name>'` | A request gave up waiting for a call to another server. Logged once per call |
+| `...SharedCalls` | WARNING | `<work> started to fail: <reason>. Its next failures are logged at FINE until it works again.` `<work>` is `listing refs of <URL without user or token>`, `asking data source '<id>'` or `asking ArgoCD server '<name>'`. `<reason>` is what the form shows, or `no answer after 20 s` (`60 s` for the check of a queued build) | A data source, an ArgoCD server or a Git remote failed and had worked before. Once per outage |
+| `...SharedCalls` | INFO | `<work> works again` | The first answer that comes at least 10 s after the last failure |
+| `...SharedCalls` | FINE | `<work> failed: <reason>; <class>: <message>; ...`, the chain of causes. A URL in it has no user name, password or query | Each failed call |
+| `...SharedCalls` | FINE | `<work> was told: <reason>` | The server answered about one request: HTTP 404 from ArgoCD, or 4xx from a data source other than 401, 403, 407 and 429. Not counted as a failure |
+| `...FormApproval` | INFO | `The code of form '<name>' of job '<job>' waits for approval under Manage Jenkins » In-process Script Approval` | A form's or panel's code went to the pending list. Once per version of the code, and again after a restart while it still waits. The code is never logged |
+| `...BuildUiConfiguration` | WARNING | `More than one data source has the ID '<id>'. Only the first of them answers, so give each its own.` The same for `ArgoCD server has the name` | Configuration as Code set such a list, or Jenkins loaded one from disk |
+| `...BuildUiConfiguration` | WARNING | `Data source '<id>' cannot work as it is saved: <problems>. Change it under Manage Jenkins » System » Build UI.` The same for `ArgoCD server '<name>'`. The problems are `its URL template is invalid (<why>)`, `its body is invalid (<why>)`, `its credential '<credential ID>' is missing` and `it is visible to '<name>', and no folder or job has that name`. The URL and the body are never logged | Once per source or server at each start, after Jenkins has loaded its jobs |
 | `...FormFrom` | WARNING, with stack trace | `Could not read formFrom '<path>' of <job>` | Reading a form folder failed for a reason the browser is not told |
 | `...FormFrom` | FINE | `Read formFrom '<path>' of <job> at <revision>` and the reason of an ordinary failure | Each uncached read |
 | `...FormFrom` | FINE | `formFrom '<path>' of <job> is still at <revision>` | A cache entry ran out and the branch head had not moved, so the files were not read |
@@ -387,12 +419,12 @@ The plugin logs nothing in these cases today:
 - a data query, whoever asked and whatever the answer;
 - a query refused with 503, over a limit or while calls are paused;
 - a query refused with 403 or hidden by *Visible to*;
-- a call to a data source, ArgoCD or a Git server that answers with an
-  error. The person sees the error in the form, and that is all;
-- form code sent for approval, approved or denied. Script Security's page
-  shows the pending list;
-- a change of the settings above, a *Visible to* the plugin rewrote after a
-  rename, and a source or server that cannot work;
+- form code approved or denied. Script Security's page shows the pending
+  list;
+- a change of the settings above, and a *Visible to* the plugin rewrote
+  after a rename;
+- a source or server that cannot work, between the save and the next start
+  of Jenkins;
 - a sandbox token that was refused.
 
 When someone reports "took longer than 20 s; try again shortly", look for

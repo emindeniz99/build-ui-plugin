@@ -2,6 +2,7 @@ package io.jenkins.plugins.buildui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.cloudbees.plugins.credentials.CredentialsScope;
@@ -16,6 +17,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
+import org.htmlunit.FailingHttpStatusCodeException;
 import org.htmlunit.Page;
 import org.htmlunit.html.DomElement;
 import org.htmlunit.html.DomNode;
@@ -26,6 +29,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.LogRecorder;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
 @WithJenkins
@@ -129,6 +133,17 @@ class ArgoCdAppProviderTest {
     }
 
     @Test
+    void aMissingApplicationIsNotLoggedAsAServerThatFails() throws Exception {
+        // ArgoCD answered: the name in a Jenkinsfile is wrong. A WARNING would send an administrator
+        // after an outage that does not exist, once for every form with a mistyped name.
+        try (LogRecorder log = new LogRecorder().record(SharedCalls.class, Level.FINE).capture(100)) {
+            assertEquals(400, query("{\"app\":\"web-old\"}").getWebResponse().getStatusCode());
+            assertEquals(List.of("FINE asking ArgoCD server 'default' was told: ArgoCD has no application 'web-old'"),
+                    log.getRecords().stream().map(r -> r.getLevel() + " " + r.getMessage()).toList());
+        }
+    }
+
+    @Test
     void aServerUrlThatHoldsAPasswordNeverReachesTheBrowserInAnError() throws Exception {
         // URI.create and Java's HTTP client quote the whole URL in their messages, and the query
         // endpoint shows a provider's message to the form.
@@ -170,7 +185,7 @@ class ArgoCdAppProviderTest {
     void aBadUrlOnTheSettingsPageGetsTheFormAUrlTakes() {
         hudson.util.FormValidation bad = j.jenkins.getDescriptorByType(ArgoCdServer.DescriptorImpl.class).doCheckUrl("ht!tp://x y");
         assertEquals(hudson.util.FormValidation.Kind.ERROR, bad.kind);
-        assertEquals("Not a URL. Use the form https://argocd.example.com", bad.getMessage());
+        assertEquals("Cannot use this URL: it is not a URL; use the form https://argocd.example.com", bad.getMessage());
     }
 
     /**
@@ -216,6 +231,28 @@ class ArgoCdAppProviderTest {
         j.submit(form);
         assertEquals(List.of(), BuildUiConfiguration.get().getArgoCdServers());
         assertEquals(List.of(), new BuildUiConfiguration().getArgoCdServers(), "the deletion must reach disk");
+    }
+
+    @Test
+    void twoServersWithOneNameAreRefusedOnThePageAndSaidInTheLog() throws Exception {
+        // The second server with a name never answers: forms that should read the new ArgoCD kept
+        // reading the old one, and its token kept being sent there, without a word anywhere.
+        String problem = "More than one ArgoCD server has the name 'default'. Only the first of them answers, so give each its own.";
+        try (LogRecorder log = new LogRecorder().record(BuildUiConfiguration.class, Level.WARNING).capture(100)) {
+            // As Configuration as Code sets them. A server without a name is called default.
+            BuildUiConfiguration.get().setArgoCdServers(List.of(BuildUiConfiguration.get().getArgoCdServers().get(0),
+                    new ArgoCdServer("", "https://argocd.example.com", null)));
+            new BuildUiConfiguration();
+            assertEquals(List.of(problem, problem), log.getMessages());
+        }
+        ArgoCdServer.DescriptorImpl descriptor = j.jenkins.getDescriptorByType(ArgoCdServer.DescriptorImpl.class);
+        assertEquals(hudson.util.FormValidation.Kind.ERROR, descriptor.doCheckName(" default").kind, "the page must show which name it is");
+        assertEquals(hudson.util.FormValidation.Kind.OK, descriptor.doCheckName("staging").kind);
+
+        HtmlPage page = j.createWebClient().goTo("manage/configure");
+        FailingHttpStatusCodeException refused = assertThrows(FailingHttpStatusCodeException.class, () -> j.submit(page.getFormByName("config")));
+        assertEquals(400, refused.getStatusCode());
+        assertTrue(refused.getResponse().getContentAsString().contains("More than one ArgoCD server has the name"), refused.getResponse().getContentAsString());
     }
 
     @Test

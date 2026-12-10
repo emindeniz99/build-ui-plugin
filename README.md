@@ -28,7 +28,7 @@ plugin's theme (shown when your browser prefers dark).
   server data and a reusable section fits in about 60 Jenkinsfile lines.
 - **Out of scope for v1:** a component library, TSX, and mirroring a
   sandboxed form's DOM into the page. Renderers that need eval (`alpine3`,
-  `vue3`) ship off by default, behind an admin setting.
+  `vue3`) are experimental and ship off by default, behind an admin setting.
 - **Known limit:** with the default settings, anyone who can push a
   Jenkinsfile can run JavaScript in the browser of every user who opens the
   form, admins included. Run it on a Jenkins where you trust everyone with
@@ -227,7 +227,7 @@ HTML, CSS or schema:
 | Field | Meaning |
 |---|---|
 | `name` | Parameter name, as in `params.NAME` |
-| `runtime` | `preact11-htm3` (default), `none`, `schema-form` or `alpine3-csp`; `alpine3` and `vue3` only where an admin allows them ([below](#runtimes-that-need-eval-off-by-default)) |
+| `runtime` | `preact11-htm3` (default), `none`, `schema-form` or `alpine3-csp`; `alpine3` and `vue3`, both experimental, only where an admin allows them ([below](#runtimes-that-need-eval-off-by-default)) |
 | `formFrom` | A folder of the repository that holds the form's files ([above](#forms-in-the-repository-formfrom)); excludes the five fields below it |
 | `module` | An ES module whose default export is `mount` (not needed for `schema-form` or a single-file `html`) |
 | `html` | Markup put into the form's root before `mount` runs; may hold the whole form ([above](#one-html-text-for-the-whole-form)) |
@@ -405,9 +405,15 @@ the page, so give each form its own names, for example after the parameter.
 `alpine3` (Alpine 3.17.6, 19.5 KB gzipped, same `runtime` as `alpine3-csp`)
 and `vue3` (Vue 3.5.46 with its template compiler, 66.7 KB gzipped, `runtime`
 holds Vue's whole API) turn templates into code with eval. Jenkins's Content
-Security Policy forbids eval. Jenkins sends that policy in report-only mode
-unless an admin enforces it, so these runtimes work today and stop working the
-day an admin enforces CSP. That is why they are off by default.
+Security Policy forbids eval. A Jenkins that enforces the policy by default
+blocks these runtimes: weekly 2.591 and newer, and the LTS line after it. An
+older Jenkins sends the policy in report-only mode unless an admin enforces
+it; there they work until the day it is enforced. That is why they are off
+by default.
+
+Both runtimes and the setting that allows them are experimental: they may
+change or be removed in a later release. `alpine3-csp` needs no eval and is
+not experimental.
 
 - An admin allows them with *Allow runtimes that need eval* under Manage
   Jenkins » System » Build UI, or with Configuration as Code:
@@ -517,6 +523,8 @@ build, not the queue. A job
 that has not checked out yet has no refs to compare with, so the check waits
 for its first checkout; `defaultJson` is checked when a build uses it.
 
+`argoCdApp` is experimental: the provider, its settings and its answer may
+change or be removed in a later release.
 `ui.query('argoCdApp', { app: 'web', server: 'default' })` returns the status
 of one ArgoCD application: `name`, `project`, `namespace`, `health`, `sync`,
 `revision`, `operation`, `reconciledAt` and `images`. An admin adds the
@@ -584,14 +592,14 @@ unclassified:
 
 | Setting | Meaning |
 |---|---|
-| `id` | What forms pass to `ui.query`. A provider with the same ID answers instead, and the settings page flags the clash. Of two sources with one ID, the first answers |
+| `id` | What forms pass to `ui.query`. A provider with the same ID answers instead, and the settings page flags the clash. Each source needs its own ID, and each ArgoCD server its own name: the settings page refuses to save two with one, and Configuration as Code logs a WARNING and lets the first answer |
 | `url` | The URL, with `{placeholders}` the form fills. Scheme, host and port are fixed text. Write other braces as `%7B` and `%7D` |
 | `method` | `GET` (default) or `POST`. `POST` sends `body` as `application/json` |
 | `body` | For `POST` only: JSON with `{placeholders}` inside string values. Write an opening brace that is not a placeholder as `\u007B` |
 | `credentialsId` | Optional. A *Secret text*, *Username with password* or *Certificate* credential; the list below says how each is sent |
 | `header` | Optional. Sends a *Secret text* credential's bare value under this header instead, for example `X-Api-Key` |
-| `items` | Optional JSON Pointer to the list in the answer |
-| `fields` | `name = /json/pointer` lines, read from each list element or, without `items`, from the answer. A `*` segment takes every element of an array; `~1` stands for a `/` inside a key. Without `fields` the whole answer goes back |
+| `items` | Optional JSON Pointer to the list in the answer. Leave it empty when the answer itself is a list |
+| `fields` | `name = /json/pointer` lines, read from each element of the list. Without `items` they are read from each element of an answer that is a list, and from any other answer as one object. A `*` segment takes every element of an array; `~1` stands for a `/` inside a key. Without `fields` the whole answer goes back |
 | `patterns` | `name = regular expression` lines. A placeholder without a line accepts `[A-Za-z0-9._-]{1,100}`. A match gets 50 ms |
 | `cacheSeconds` | How long every viewer gets the same answer. Default 10; `0` asks the source on every query |
 | `visibleTo` | Optional. The full name of a folder or job, for example `team-a`. Only people with Job/Read on it can query the source. Empty: everyone with Overall/Read |
@@ -634,6 +642,20 @@ item can query:
 `fields` is how an admin keeps the rest of an answer, such as a pod's
 environment, out of the browser.
 
+When a data source, an ArgoCD server or a Git remote starts to fail, the
+controller log gets one WARNING with the message the form shows, and one
+INFO when it works again. For the cause of each failed call, such as which
+certificate Jenkins refused, add a log recorder for
+`io.jenkins.plugins.buildui` at `FINE` under *Manage Jenkins* » *System
+Log*. A URL in the log has no user name, password or query. An answer about
+one request, such as HTTP 404 for a name the server does not have, is at
+`FINE` only.
+
+At each start, once Jenkins has loaded its jobs, the log has one WARNING for
+each data source and each ArgoCD server whose saved settings cannot work: an
+invalid URL template or body, a credential that is missing, or a *Visible
+to* that names no folder or job.
+
 A source is for reads. Never point a `POST` source at a mutation or another
 call that changes something: every form a viewer opens can query it in their
 name, and a link on another site can send their browser to the query URL.
@@ -656,6 +678,8 @@ if (argoCdServers.includes('default')) {
 Another plugin can add providers of its own, and serve a library that forms
 on the page import. [`docs/extending.md`](./docs/extending.md) shows how,
 and what a provider must check itself, since Jenkins checks only Overall/Read.
+The Java API is beta until 1.0: it may change in a 0.x release, and a plugin
+that uses it opts in with `<useBeta>true</useBeta>`.
 
 #### Coming from Git Parameter
 
@@ -700,6 +724,9 @@ Its `html` may hold the whole panel, split by the same rules as a
 single-file form.
 `ui.job` is the build's job; `ui.schema` is `null`, because a panel has no
 schema.
+Each call stores its panel in the build's `build.xml`. The panels of one
+build hold at most 1 MiB together (titles, code and data); a call that would
+go over it fails the build, so a loop cannot fill the controller's disk.
 
 ### `input` step
 
@@ -732,7 +759,8 @@ With approval on:
   pending list holds one entry per form, so a new push replaces the older
   pending version.
 - A `schema-form` parameter with no module, HTML or CSS needs no approval.
-- The code goes to the pending list the first time someone opens the form.
+- The code goes to the pending list the first time someone opens the form,
+  and the controller log gets one INFO line that names the job and the form.
   Code an admin denies stays hidden and is not listed again until it changes
   or Jenkins restarts.
 - Opening a form approves nothing, for an admin too. Where script-security
@@ -828,6 +856,9 @@ controller log keeps the reasons.
 
 - JSON: at most 256 KiB, nesting depth 32, 1000 items per array, 1000
   properties per object, no duplicate keys.
+- Code: `module`, `html` and `css` are at most 512 KiB each, counted as
+  UTF-8 bytes, in a `uiParameter` and in a `uiPanel`. A larger one fails the
+  build that defines it, with the field, its size and the limit.
 - Schema keywords: `type`, `enum`, `const`, `required`, `properties`,
   `additionalProperties`, `minProperties`, `maxProperties`, `items`,
   `minItems`, `maxItems`, `uniqueItems`, `minLength`, `maxLength`, `pattern`,
@@ -874,6 +905,7 @@ module syntax errors, `import` statements, a missing
 inline fields next to it, schema keywords
 and keyword values the controller rejects, invalid JSON in `schema`,
 `defaultJson` and `data` (duplicate keys and the limits above included),
+a `module`, `html` or `css` over 512 KiB,
 Groovy escapes such as `\d` that Jenkins cannot compile, unknown
 runtimes, a `sandbox` that is not `true` or `false`, and `sandbox: true`
 on a form with no code to sandbox. A `pattern` that JavaScript cannot compile gets a warning, since

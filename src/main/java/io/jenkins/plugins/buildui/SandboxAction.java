@@ -7,7 +7,7 @@ import hudson.model.UnprotectedRootAction;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URL;
+import java.net.URI;
 import java.util.HashMap;
 import java.util.Map;
 import jenkins.model.Jenkins;
@@ -24,9 +24,10 @@ import org.kohsuke.stapler.StaplerResponse2;
  *
  * <ul>
  *   <li>the plugin's boot script and runtime bundles, from a fixed list; no
- *       part of the request path reaches the file system;
+ *       part of the request path reaches the file system. They carry an
+ *       {@code ETag}, and a request that names it gets 304 without the file;
  *   <li>{@code module/<token>.mjs}: the module a {@link SandboxTokens} token
- *       was minted for, once.
+ *       was minted for, once, with {@code no-store} and no tag.
  * </ul>
  */
 @Extension
@@ -73,6 +74,7 @@ public class SandboxAction implements UnprotectedRootAction {
         String path = req.getRestOfPath();
         path = path.startsWith("/") ? path.substring(1) : path;
         byte[] body = null;
+        String tag = null;
         if (path.startsWith("module/") && path.endsWith(".mjs")) {
             String token = path.substring("module/".length(), path.length() - ".mjs".length());
             String key = SandboxTokens.TOKEN.matcher(token).matches() ? SandboxTokens.redeem(token, System.currentTimeMillis()) : null;
@@ -82,12 +84,23 @@ public class SandboxAction implements UnprotectedRootAction {
         } else if (FILES.containsKey(path)) {
             body = resource(FILES.get(path));
             rsp.setHeader("Cache-Control", "no-cache");
+            tag = body == null ? null : ContentStore.sha256(body);
         }
         if (body == null) {
             rsp.sendError(HttpServletResponse.SC_NOT_FOUND);
             return;
         }
         rsp.setHeader("Access-Control-Allow-Origin", "*");
+        if (tag != null) {
+            // no-cache makes the browser ask before each use; the tag lets it ask without downloading the file again.
+            // Compared by the hash alone: a proxy or Jetty's gzip marks the tag weak or adds a suffix inside the quotes.
+            rsp.setHeader("ETag", '"' + tag + '"');
+            String known = req.getHeader("If-None-Match");
+            if (known != null && known.contains(tag)) {
+                rsp.setStatus(HttpServletResponse.SC_NOT_MODIFIED);
+                return;
+            }
+        }
         rsp.setContentType("text/javascript;charset=UTF-8");
         rsp.getOutputStream().write(body);
     }
@@ -98,7 +111,7 @@ public class SandboxAction implements UnprotectedRootAction {
         if (plugin == null) {
             return null;
         }
-        try (InputStream in = new URL(plugin.baseResourceURL, name).openStream()) {
+        try (InputStream in = URI.create(plugin.baseResourceURL.toString()).resolve(name).toURL().openStream()) {
             return in.readAllBytes();
         }
     }

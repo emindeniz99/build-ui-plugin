@@ -26,6 +26,14 @@ import org.kohsuke.stapler.DataBoundSetter;
 @Restricted(NoExternalUse.class)
 public class UiPanelStep extends Step {
 
+    /**
+     * What the panels of one build may hold together: titles, code and data.
+     * Each call adds a panel to build.xml, so the limits per field alone let a
+     * loop write without end. 1 MiB is 50 panels of 20 KB, or two whose module
+     * is at the limit of a field.
+     */
+    static final int MAX_RUN_BYTES = 1024 * 1024;
+
     private final String title;
     private String runtime = Runtimes.PREACT;
     private String module;
@@ -122,6 +130,15 @@ public class UiPanelStep extends Step {
         @Override
         protected Void run() throws Exception {
             Run<?, ?> run = getContext().get(Run.class);
+            long bytes = action.bytes();
+            for (UiPanelAction panel : run.getActions(UiPanelAction.class)) {
+                bytes += panel.bytes();
+            }
+            if (bytes > MAX_RUN_BYTES) {
+                throw new AbortException("uiPanel '" + action.getTitle() + "': the panels of this build would hold "
+                        + (bytes + 1023) / 1024 + " KiB together (titles, code and data); the limit is "
+                        + MAX_RUN_BYTES / 1024 + " KiB per build");
+            }
             run.addAction(action);
             run.save();
             return null;

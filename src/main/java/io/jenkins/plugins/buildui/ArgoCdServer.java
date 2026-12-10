@@ -5,12 +5,14 @@ import com.cloudbees.plugins.credentials.common.StandardListBoxModel;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.Util;
-import hudson.model.AbstractDescribableImpl;
+import hudson.model.Describable;
 import hudson.model.Descriptor;
 import hudson.security.ACL;
 import hudson.util.FormValidation;
 import hudson.util.ListBoxModel;
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
 import jenkins.model.Jenkins;
 import org.jenkinsci.plugins.plaincredentials.StringCredentials;
 import org.kohsuke.accmod.Restricted;
@@ -22,7 +24,7 @@ import org.kohsuke.stapler.verb.POST;
 
 /** One ArgoCD server an admin lets forms read application status from. */
 @Restricted(NoExternalUse.class)
-public class ArgoCdServer extends AbstractDescribableImpl<ArgoCdServer> {
+public class ArgoCdServer implements Describable<ArgoCdServer> {
 
     private final String name;
     private final String url;
@@ -74,6 +76,36 @@ public class ArgoCdServer extends AbstractDescribableImpl<ArgoCdServer> {
         return Globs.compile(apps, "apps").matches(app);
     }
 
+    /** Why this cannot be a server's URL, or null. Messages never quote the URL, which may hold a password. */
+    static String urlProblem(String url) {
+        try {
+            URI uri = URI.create(url);
+            if (!"https".equals(uri.getScheme()) && !"http".equals(uri.getScheme())) {
+                return "use an http or https URL";
+            }
+            return uri.getRawUserInfo() == null ? null : "keep the user name and password in a credential, not in the URL";
+        } catch (IllegalArgumentException e) {
+            return "it is not a URL; use the form https://argocd.example.com";
+        }
+    }
+
+    /** Why no query of this server can work as it is saved; empty when nothing is known to be wrong. For the log at start. */
+    List<String> problems() {
+        List<String> out = new ArrayList<>();
+        String problem = urlProblem(url);
+        if (problem != null) {
+            out.add("its URL is invalid (" + problem + ")");
+        }
+        if (credentialsId != null && ArgoCdAppProvider.credential(credentialsId) == null) {
+            out.add("its token credential '" + credentialsId + "' is missing");
+        }
+        problem = VisibleTo.problem(visibleTo);
+        if (problem != null) {
+            out.add(problem);
+        }
+        return out;
+    }
+
     @Extension
     @Restricted(NoExternalUse.class)
     public static class DescriptorImpl extends Descriptor<ArgoCdServer> {
@@ -87,28 +119,25 @@ public class ArgoCdServer extends AbstractDescribableImpl<ArgoCdServer> {
         @POST
         public FormValidation doCheckName(@QueryParameter String value) {
             Jenkins.get().checkPermission(Jenkins.ADMINISTER);
-            return Util.fixEmptyAndTrim(value) == null
-                    ? FormValidation.error("Enter a name. Without one, this server is saved as 'default'")
-                    : FormValidation.ok();
+            if (Util.fixEmptyAndTrim(value) == null) {
+                return FormValidation.error("Enter a name. Without one, this server is saved as 'default'");
+            }
+            // The saved settings: Configuration as Code can hold two servers with one name. The page refuses to save them.
+            String twice = BuildUiConfiguration.twiceServer(value.trim());
+            return twice == null ? FormValidation.ok() : FormValidation.error(twice);
         }
 
         @POST
         public FormValidation doCheckUrl(@QueryParameter String value) {
             Jenkins.get().checkPermission(Jenkins.ADMINISTER);
-            try {
-                URI uri = URI.create(value.trim());
-                if (!"https".equals(uri.getScheme()) && !"http".equals(uri.getScheme())) {
-                    return FormValidation.error("Use an http or https URL");
-                }
-                if (uri.getRawUserInfo() != null) {
-                    return FormValidation.error("Keep the user name and password in a credential, not in the URL");
-                }
-                return "http".equals(uri.getScheme())
-                        ? FormValidation.warning("The token travels in clear text over http")
-                        : FormValidation.ok();
-            } catch (IllegalArgumentException e) {
-                return FormValidation.error("Not a URL. Use the form https://argocd.example.com");
+            String url = value.trim();
+            String problem = urlProblem(url);
+            if (problem != null) {
+                return FormValidation.error("Cannot use this URL: " + problem);
             }
+            return url.startsWith("http:")
+                    ? FormValidation.warning("The token travels in clear text over http")
+                    : FormValidation.ok();
         }
 
         @POST

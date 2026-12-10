@@ -42,7 +42,7 @@ test('reference.Jenkinsfile: the form mounts, reads fixtures, and the value and 
     // No service fails the schema's minItems; the panel shows the controller's message.
     await page.locator('input[name="api"]').uncheck();
     await expect(panel).toHaveAttribute('data-valid', 'false');
-    await expect(panel.locator('.preview-errors li')).toHaveText(['/services: must have at least 1 items']);
+    await expect(panel.locator('.preview-errors li')).toHaveText(['/services: must have at least 1 item']);
 
     await page.locator('input[name="worker"]').check();
     await page.locator('input[name="deploy"]').check();

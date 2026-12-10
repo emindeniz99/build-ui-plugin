@@ -182,6 +182,10 @@ class EvalRuntimesTest {
         String page = page("admin", "manage/configure");
         assertTrue(page.contains("Allow runtimes that need eval"), "setting missing");
         assertTrue(page.contains("stop working the day Jenkins enforces"), "an admin must learn the cost before turning it on");
+        // A current weekly blocks these runtimes whatever the setting says; an admin who ticks the box there gets nothing.
+        assertTrue(page.contains("Experimental, off by default."), "the eval runtimes must be labelled experimental");
+        assertTrue(page.contains("enforces its Content Security Policy by default blocks them: weekly 2.591 and newer, and the LTS line after it"), page);
+        assertTrue(page.contains("Experimental. Servers whose application status"), "argoCdApp's settings must be labelled experimental");
     }
 
     private static List<ScriptApproval.PendingScript> pending() {

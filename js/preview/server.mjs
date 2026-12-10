@@ -18,7 +18,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
-  checkSchema, checkSource, contract, findCalls, formFromPathError, parseJson, readFormFolder, repoRoot, splitHtml, tokenize,
+  checkSchema, checkSource, codeSizeError, contract, findCalls, formFromPathError, parseJson, readFormFolder, repoRoot, splitHtml,
+  tokenize,
 } from '../scripts/check.mjs';
 import { equal, validate } from './schema.mjs';
 
@@ -51,6 +52,11 @@ function formCode({ module, html, css, schema, defaultJson }, files) {
   const htmlName = files ? 'form.html' : 'html';
   const errors = [];
   const report = (level, message) => { if (level === 'error') errors.push(message); };
+  // The controller measures the fields before it reads them.
+  for (const [name, text] of [[files ? 'form.mjs' : 'module', module], [htmlName, html], [files ? 'form.css' : 'css', css]]) {
+    const tooLarge = text == null ? null : codeSizeError(name, text);
+    if (tooLarge) errors.push(tooLarge);
+  }
   const parts = blank(html) ? { module: null, html: null, css: null, errors: [] } : splitHtml(html, htmlName);
   errors.push(...parts.errors);
   const m = blank(module) ? null : module;

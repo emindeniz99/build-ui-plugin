@@ -587,6 +587,13 @@ export function splitHtml(html, what) {
 // Mirrors FormFrom.java.
 const FORM_FROM_MAX_CHARS = 200;
 const FORM_FROM_MAX_CODE_BYTES = 512 * 1024;
+
+/** Why the controller refuses this module, html or css (FormCode.java), or null. `name` is the field or file. */
+export function codeSizeError(name, text) {
+  const bytes = Buffer.byteLength(text);
+  return bytes > FORM_FROM_MAX_CODE_BYTES
+    ? `${name} is ${Math.ceil(bytes / 1024)} KiB; the limit is ${FORM_FROM_MAX_CODE_BYTES / 1024} KiB` : null;
+}
 const FORM_FROM_FIELDS = ['module', 'html', 'css', 'schema', 'defaultJson'];
 
 // The named arguments Jenkins binds: the @DataBoundConstructor parameter and the @DataBoundSetter
@@ -810,7 +817,7 @@ export async function checkSource(src, { root } = {}) {
         if ('module' in call.args) report('error', 'html has a <script type="module"> and the form has module too; keep one of them', htmlToken.start);
       }
     }
-    field('css');
+    const cssToken = field('css');
 
     const formFrom = 'formFrom' in call.args && call.name === 'uiParameter';
     if (formFrom) {
@@ -826,6 +833,10 @@ export async function checkSource(src, { root } = {}) {
     }
 
     const moduleToken = field('module');
+    for (const [key, token] of [['module', moduleToken], ['html', htmlToken], ['css', cssToken]]) {
+      const tooLarge = token && codeSizeError(key, token.value);
+      if (tooLarge) report('error', tooLarge, token.start);
+    }
     if (moduleToken) {
       const base = lineOf(src, moduleToken.contentStart);
       await checkModule(moduleToken.value, (level, message) => report(level, message, moduleToken.start),
