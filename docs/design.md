@@ -28,7 +28,7 @@ part of this repository. Where the two disagree, this document wins.
 | Core | Framework-agnostic; knows only the `mount` contract (section 2) | A runtime can come and go without a core rewrite. |
 | v1 runtimes | `none`, `preact11-htm3`, `schema-form` and `alpine3-csp` | One stable React-style renderer, plain JS, a no-JS tier, and Alpine's CSP build, which passed strict CSP in section 6. |
 | Later runtimes | `solid2-html` not planned: it lost the comparison in section 7 | Four times larger, and breaks plain custom elements even when they are defined first. |
-| Eval runtimes (Vue, Alpine) | `alpine3` and `vue3` ship behind `allowEvalRuntimes`, a global admin setting, off by default (section 12) | Jenkins runs CSP in report-only mode by default, so these would work for months and break on the day an admin enforces CSP. The plugin never adds `unsafe-eval` to the policy. |
+| Eval runtimes (Vue, Alpine) | `alpine3` and `vue3` ship behind `allowEvalRuntimes`, a global admin setting, off by default (section 12) | Before 2.591 Jenkins runs CSP in report-only mode by default, so these would work for months and break on the day an admin enforces CSP or upgrades to a version that enforces it by default. The plugin never adds `unsafe-eval` to the policy. |
 | Component library | None in v1; packs (Web Awesome and others) stay possible later | Both motivating forms need inputs, checkboxes and cards only. |
 | Approval of form code | An admin setting, off by default (owner, 2026-10-23), built on script-security | The owner trusts everyone with push access and wants no friction by default; other Jenkins setups can opt in. |
 | Sandbox for form code | Opt-in: `sandbox: true` on `uiParameter` and `uiPanel`, or the admin setting *Run all form code in a sandbox* (`sandboxAll`, JCasC). Off by default. The code renders in `<iframe sandbox="allow-scripts">` (owner, 2026-10-23: isolated iframe, not DOM mirroring). Section 12. | An opaque-origin frame has no cookies, no Jenkins API and no access to the page, and needs no change to Jenkins's CSP. Mirroring a worker's DOM into the page would need a renderer of our own and is not built. |
@@ -216,8 +216,11 @@ or WebKit, nor on 2.580.3.
   an error.
 - The checker reports `on*=` attributes and `<script>` in `html`.
 - Enforced mode is tested on a real Jenkins. Report-only mode, the default on
-  a production Jenkins, is tested on a real Jenkins for the eval runtimes
-  (section 12); it is the looser case.
+  a production Jenkins before 2.591, is tested on a real Jenkins for the eval
+  runtimes (section 12); it is the looser case. Since 2.591 Jenkins enforces
+  by default (Fact: Jenkins handbook, "Configuring Content Security Policy",
+  read 2026-12-10). No line that does is in the test matrix: the browser
+  suite enforces through development mode, on 2.541.1 and 2.580.3.
 
 ## 5. Validation (Tested)
 
@@ -432,8 +435,9 @@ JenkinsRule tests, 8 browser tests).
   server nothing, with or without a policy, so Firefox is not measured. DNS
   prefetch is not tested.
 - A policy the sandboxed frame enforces itself, such as a CSP `<meta>` naming
-  Jenkins's origin in its `srcdoc`. Jenkins sends its policy report-only by
-  default, so until an admin enforces it the frame can fetch from any host.
+  Jenkins's origin in its `srcdoc`. Before 2.591 Jenkins sends its policy
+  report-only by default, so until it is enforced the frame can fetch from
+  any host.
   Not built (2026-12-09): such a policy would block requests but not WebRTC,
   nor the frame navigating itself away (the page's `frame-src` governs
   that, report-only too), so the sandbox still would not stop code sending
@@ -716,8 +720,8 @@ in `script-src` instead of `'self'`, and the same markup as `srcdoc`.
   sandboxed frame sent STUN packets to a UDP port of its choosing under
   Jenkins's enforced policy (`js/lab/webrtc-probe.mjs`; Firefox not
   measured, section 10).
-- Jenkins's policy is report-only by default; until an admin enforces it, the
-  frame can fetch from any host.
+- Jenkins's policy is report-only by default before 2.591; until it is
+  enforced, the frame can fetch from any host.
 - In WebKit the code can send GET requests to Jenkins with the viewer's
   session cookie, through an image or a classic script, without reading the
   answer. Jenkins core changes state only on POST with a crumb, which the
@@ -727,6 +731,14 @@ in `script-src` instead of `'self'`, and the same markup as `srcdoc`.
   test passes in all three engines, so their computed styles list custom
   properties.
 - Every frame costs a request to the protected endpoint and one per script.
+- A field that takes focus inside the frame can end under Jenkins's sticky
+  Build bar. `scroll-margin-block` in `jenkins-look.css` keeps a focused
+  field clear of the bar for a form in the page and has no effect across the
+  frame: tabbing through 40 fields at 1280x720 in Chromium (Playwright
+  1.65.2, 2026-12-10) left 12 of them covered in the frame, with the rule
+  and without it, and none in the page with it. A fix needs the frame to
+  tell the page where focus is, which is a change to `boot.js` and
+  `host.js`.
 
 ## 14. Forms from the repository and single-file forms (Tested)
 

@@ -85,6 +85,14 @@ public class ArgoCdServer extends AbstractDescribableImpl<ArgoCdServer> {
         }
 
         @POST
+        public FormValidation doCheckName(@QueryParameter String value) {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+            return Util.fixEmptyAndTrim(value) == null
+                    ? FormValidation.error("Enter a name. Without one, this server is saved as 'default'")
+                    : FormValidation.ok();
+        }
+
+        @POST
         public FormValidation doCheckUrl(@QueryParameter String value) {
             Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             try {
@@ -99,7 +107,7 @@ public class ArgoCdServer extends AbstractDescribableImpl<ArgoCdServer> {
                         ? FormValidation.warning("The token travels in clear text over http")
                         : FormValidation.ok();
             } catch (IllegalArgumentException e) {
-                return FormValidation.error("Not a URL: " + e.getMessage());
+                return FormValidation.error("Not a URL. Use the form https://argocd.example.com");
             }
         }
 

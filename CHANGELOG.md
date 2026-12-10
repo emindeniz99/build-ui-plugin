@@ -70,6 +70,11 @@ history.
 - *Visible to* on a data source or an ArgoCD server: the name of a folder or
   job whose readers alone may query it. For everyone else it answers as if
   it were not configured. Empty keeps it open to everyone with Overall/Read.
+- The settings page checks a source while an admin fills it in. Plain
+  `http:` gets the clear-text warning only when the source sends a
+  credential, a pattern that does not compile comes with the regular
+  expression's error, and a wrong line with its number and the form a line
+  takes. An ArgoCD server without a name is flagged.
 - `ui.query('dataSources')` lists what the viewer can query, so a form shows
   live data where it is configured and stays quiet elsewhere.
 - `ui.watch(id, args, onAnswer)` polls a provider (every 10 s by default, 5 s
@@ -112,8 +117,12 @@ history.
 - Glob filters (`gitRefs`, ArgoCD `apps`) match without regular
   expressions, in time bounded by glob length times name length.
 - Accessible: no axe violations in the reference and parallel-envs examples,
-  a `schema-form` form and the error fallback; forms work with the keyboard, typing "/" included; colors follow
-  the Jenkins theme and meet 4.5:1 contrast.
+  a `schema-form` form, the error fallback, a form's notices and panels on a
+  build page. The JSON field a form falls back to has a name for screen
+  readers. Forms work with the keyboard, typing "/" included, and a field
+  that takes focus scrolls clear of Jenkins's sticky Build bar; colors follow
+  the Jenkins theme and meet 4.5:1 contrast, and focus keeps an outline in
+  forced-colours mode (Windows High Contrast).
 - A Jenkinsfile checker: `pnpm --dir js check <file>`. It warns when a
   parameter's default fails its schema, because Jenkins then refuses every
   build started without a value for that parameter. It reports what Jenkins
@@ -194,4 +203,5 @@ Jenkinsfile can run JavaScript in the browser of every user who opens the
 form. A sandboxed form can still show misleading content in its frame and put
 data the viewer can read through `ui.query` into the submitted value. It can
 also send that data out: through WebRTC, which CSP does not cover, and, while
-Jenkins sends its policy report-only (the default), through any request.
+Jenkins sends its policy report-only (the default before Jenkins 2.591),
+through any request.
