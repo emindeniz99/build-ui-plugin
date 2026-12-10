@@ -166,6 +166,33 @@ validates them and nobody approves them. Choices and the facts behind them:
   security audit of 2026-12-09; Tested, `FormApprovalTest`). Approvals
   given before this change no longer match and are asked for again.
 
+**In a browser with logins (Tested, `js/e2e-secured`).** The main browser
+suite runs where Jenkins security is off: every permission check passes
+there and script-security approves everything, so it cannot see approval, a
+403 or *Visible to* fail. A second suite of 8 tests runs against a Jenkins
+that `js/e2e-secured/jenkins.yaml` sets up through Configuration as Code:
+local users and project-based matrix authorization (`matrix-auth`, test
+scope). Its browsers sign in on the login page as an administrator, a
+developer (Job/Read and Job/Build), a viewer (Job/Read) and someone with
+Overall/Read only. It covers:
+
+- code that waits for approval: the page shows the notice, no response
+  carries the code, and its content key answers 404;
+- an administrator's page view, which approves nothing even with both
+  script-security switches on; approval on the approval page; a changed
+  module, which waits again;
+- `gitRefs` for a viewer without Job/Build (403 with the permission as
+  JSON), and a browser nobody signed in to (403 for code, queries and the
+  frame document);
+- *Visible to* a folder that inherits no permission: its reader gets the
+  answer, and a viewer and an outsider get what a missing source gives,
+  while the other server sees one request;
+- a sandboxed form, whose frame's requests carry no session cookie;
+- a refused value (400, the reason, no build).
+
+Passed on 2026-12-10 in Chromium 158 on Jenkins 2.541.1; not run in Firefox
+or WebKit, nor on 2.580.3.
+
 ## 4. CSP and module serving (Tested)
 
 - Strict CSP is the design target: no `unsafe-eval`, and the plugin never
@@ -438,9 +465,6 @@ JenkinsRule tests, 8 browser tests).
   which need eval. Revisit when browsers can block WebRTC in a frame.
 - Live theme changes in a sandboxed frame: the host copies the theme once,
   when the frame loads.
-- A browser test of approval: `hpi:run` runs without security, where
-  script-security approves everything, so `FormApprovalTest` covers approval
-  through JenkinsRule pages instead.
 - A release: the workflow and `CHANGELOG.md` exist, and a local rehearsal of
   its steps built `build-ui.hpi` 0.1.0. `CI` and `security` pass on `main`;
   release-please opens the 0.1.0 pull request, and merging it tags the
@@ -1311,6 +1335,21 @@ configured source make:
   forms still draw, cached answers and `jenkinsRuns` still work, queued
   builds are still checked, and a form is told "An administrator paused
   requests to other servers."
+- A request that starts a build is a form's request, so it may not list
+  refs while calls are paused or a limit is reached. It answered 400
+  "Invalid value" for a tag nobody had checked, and no person could start
+  a build of an `x-git-ref` job for as long as a pause lasted, while a
+  timer still could (measured by hand on 2.541.1, 2026-12-10). Decision,
+  2026-12-10: on the job's own `build` and `buildWithParameters` the
+  request skips a ref check it may not make, because `RefGuard` checks
+  every queued value without those limits. The request counts as one of
+  those two only when its last ancestor is the job. Every other request
+  keeps refusing: an `input` step has no queue item, and an endpoint of
+  another plugin is not known to queue (Tested:
+  `GitRefsProviderTest.aBuildStartedWhileCallsArePausedIsCheckedInTheQueueAndNotRefused`,
+  `anInputStepRefusesATagItCannotCheckWhileCallsArePaused`; each fails
+  when its half of the rule is removed). Cost: a wrong ref is then
+  refused in the queue and not on the page.
 - git-client lists refs through JGit with its global timeout, 10 minutes
   by default (Fact: `JGitAPIImpl.getRemoteReferences` in git-client 6.6.1
   passes `CliGitAPIImpl.TIMEOUT`). A thread blocked in a socket read does
