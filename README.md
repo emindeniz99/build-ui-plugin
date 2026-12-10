@@ -580,7 +580,7 @@ unclassified:
 | `id` | What forms pass to `ui.query`. A provider with the same ID answers instead, and the settings page flags the clash. Of two sources with one ID, the first answers |
 | `url` | The URL, with `{placeholders}` the form fills. Scheme, host and port are fixed text. Write other braces as `%7B` and `%7D` |
 | `method` | `GET` (default) or `POST`. `POST` sends `body` as `application/json` |
-| `body` | For `POST` only: JSON with `{placeholders}` inside string values. Write an opening brace that is not a placeholder as `{` |
+| `body` | For `POST` only: JSON with `{placeholders}` inside string values. Write an opening brace that is not a placeholder as `\u007B` |
 | `credentialsId` | Optional. A *Secret text*, *Username with password* or *Certificate* credential; the list below says how each is sent |
 | `header` | Optional. Sends a *Secret text* credential's bare value under this header instead, for example `X-Api-Key` |
 | `items` | Optional JSON Pointer to the list in the answer |
