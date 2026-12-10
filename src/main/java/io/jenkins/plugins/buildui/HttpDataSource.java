@@ -214,6 +214,15 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
         if (cached != null) {
             return cached;
         }
+        return HttpJson.CALLS.get(key, "asking " + who, SharedCalls.waitMillis(), () -> {
+            // Someone else's call may have finished between the look above and this call.
+            JsonNode meanwhile = CACHE.get(key, cacheSeconds * 1000L);
+            return meanwhile != null ? meanwhile : ask(key, filled, wanted, who);
+        });
+    }
+
+    /** Runs on a pool thread, as SYSTEM. */
+    private JsonNode ask(String key, Filled filled, Map<String, String> wanted, String who) {
         Auth auth = auth(who);
         HttpJson.Answer answer = HttpJson.send(getMethod().name(), filled.uri(), filled.body(), auth.headers(), auth.tls(), who);
         if (answer.status() == 401 || answer.status() == 403) {

@@ -61,9 +61,16 @@ public class ArgoCdAppProvider extends DataProvider {
         if (cached != null) {
             return cached;
         }
-        JsonNode summary = summarize(fetch(server, app));
-        CACHE.put(key, summary);
-        return summary;
+        return HttpJson.CALLS.get("argoCdApp\n" + key, "asking ArgoCD server '" + serverName + "'", SharedCalls.waitMillis(), () -> {
+            // Someone else's call may have finished between the look above and this call.
+            JsonNode meanwhile = CACHE.get(key, CACHE_MILLIS);
+            if (meanwhile != null) {
+                return meanwhile;
+            }
+            JsonNode summary = summarize(fetch(server, app));
+            CACHE.put(key, summary);
+            return summary;
+        });
     }
 
     private static JsonNode fetch(ArgoCdServer server, String app) {

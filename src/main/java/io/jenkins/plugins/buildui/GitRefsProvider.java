@@ -71,6 +71,9 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
 
     private record Cached(long at, Map<String, String> refs) {}
 
+    /** One listing per job and remote at a time, however many viewers and queued builds ask. */
+    private static final SharedCalls<Map<String, String>> LISTINGS = new SharedCalls<>();
+
     /** One branch or tag. */
     record Ref(String kind, String name, String sha, String repository) {}
 
@@ -198,13 +201,32 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
     private static Map<String, String> remoteRefs(Job<?, ?> job, UserRemoteConfig remote) {
         String url = remote.getUrl();
         String key = job.getFullName() + "\n" + url + "\n" + remote.getCredentialsId();
+        Map<String, String> cached = cached(key);
+        if (cached != null) {
+            return cached;
+        }
+        // git-client bounds a listing at 10 minutes: far too long for a request thread to wait.
+        return LISTINGS.get(key, "listing refs of " + withoutUserInfo(url), SharedCalls.waitMillis(), () -> {
+            // Someone else's listing may have finished between the look above and this call.
+            Map<String, String> meanwhile = cached(key);
+            return meanwhile != null ? meanwhile : list(key, job, remote);
+        });
+    }
+
+    private static Map<String, String> cached(String key) {
         synchronized (CACHE) {
             Cached cached = CACHE.get(key);
             if (cached != null && System.currentTimeMillis() - cached.at() < CACHE_MILLIS) {
                 return cached.refs();
             }
             CACHE.remove(key);
+            return null;
         }
+    }
+
+    /** Runs on a pool thread, as SYSTEM. */
+    private static Map<String, String> list(String key, Job<?, ?> job, UserRemoteConfig remote) {
+        String url = remote.getUrl();
         try {
             GitClient client = Git.with(TaskListener.NULL, new EnvVars()).using("jgit").getClient();
             StandardCredentials credentials = credentials(job, remote);

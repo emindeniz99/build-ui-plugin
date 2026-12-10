@@ -15,11 +15,16 @@ import java.net.InetSocketAddress;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import jenkins.model.Jenkins;
 import org.htmlunit.Page;
@@ -55,6 +60,7 @@ class DataSourcesTest {
     private final List<String> bodies = new CopyOnWriteArrayList<>();
     private final List<String> authorizations = new CopyOnWriteArrayList<>();
     private final List<String> apiKeys = new CopyOnWriteArrayList<>();
+    private final CountDownLatch slowAnswer = new CountDownLatch(1);
     private String base;
     private JenkinsRule j;
 
@@ -72,6 +78,13 @@ class DataSourcesTest {
             authorizations.add(String.valueOf(exchange.getRequestHeaders().getFirst("Authorization")));
             apiKeys.add(String.valueOf(exchange.getRequestHeaders().getFirst("X-Api-Key")));
             String path = exchange.getRequestURI().getRawPath();
+            if (path.startsWith("/slow")) {
+                try {
+                    slowAnswer.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             if (path.startsWith("/moved")) {
                 exchange.getResponseHeaders().add("Location", base + "/api/v1/namespaces/secret/pods");
                 exchange.sendResponseHeaders(302, -1);
@@ -115,11 +128,14 @@ class DataSourcesTest {
         badBody.setBody("{\"limit\": {limit}}");
         BuildUiConfiguration.get().setDataSources(List.of(pods, keyed, clash,
                 new HttpDataSource("moved", base + "/moved/{x}"), new HttpDataSource("locked", base + "/locked"),
-                deployments, lockedPost, badBody));
+                deployments, lockedPost, badBody, new HttpDataSource("slow", base + "/slow/{x}")));
+        // The port differs per test, so one test's remembered failure is never another's; this is for clarity.
+        HttpJson.CALLS.forgetFailures();
     }
 
     @AfterEach
     void tearDown() {
+        slowAnswer.countDown();
         upstream.stop(0);
     }
 
@@ -151,6 +167,46 @@ class DataSourcesTest {
         assertEquals(1, requests.size());
         query("pods", "{\"namespace\":\"shop\",\"app\":\"api\"}");
         assertEquals(2, requests.size(), "other arguments are another answer");
+    }
+
+    @Test
+    void viewersWhoAskAtTheSameMomentShareOneUpstreamCall() throws Exception {
+        // Asked one after another, the cache answers. At 09:00 thirty people open the same form at
+        // once, nothing is cached yet, and before this each of them made the upstream call.
+        ExecutorService viewers = Executors.newFixedThreadPool(8);
+        try {
+            List<Future<Integer>> answers = new ArrayList<>();
+            for (int i = 0; i < 8; i++) {
+                answers.add(viewers.submit(() -> query("slow", "{\"x\":\"a\"}").getWebResponse().getStatusCode()));
+            }
+            // All eight have asked before the upstream answers the first.
+            while (requests.isEmpty()) {
+                Thread.sleep(20);
+            }
+            Thread.sleep(1_000);
+            slowAnswer.countDown();
+            for (Future<Integer> answer : answers) {
+                assertEquals(200, answer.get(30, TimeUnit.SECONDS));
+            }
+            assertEquals(List.of("/slow/a"), requests);
+        } finally {
+            viewers.shutdownNow();
+        }
+    }
+
+    @Test
+    void anUpstreamThatFailsIsAskedOncePerPeriodNotOncePerViewer() throws Exception {
+        // A failure was never cached, so every reload of every viewer called a server that was already in trouble.
+        for (int i = 0; i < 3; i++) {
+            Page page = query("locked", "{}");
+            assertEquals(400, page.getWebResponse().getStatusCode());
+            assertEquals("{\"error\":\"data source 'locked' refused the credential (HTTP 401)\"}", body(page));
+        }
+        assertEquals(List.of("/locked"), requests);
+
+        HttpJson.CALLS.forgetFailures();
+        query("locked", "{}");
+        assertEquals(2, requests.size(), "after the period the upstream is asked again");
     }
 
     @Test

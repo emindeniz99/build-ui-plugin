@@ -335,7 +335,11 @@ call it. It works the same in a [sandboxed form](#sandboxed-forms-optional).
 Every query goes through Jenkins, which checks the viewer's permissions each
 time. A provider's cache (10 seconds for `argoCdApp`, `cacheSeconds` for a
 configured source) means many open pages cost the upstream one call per
-period.
+period, also when they all ask at the same moment. A call that fails is
+remembered for 10 seconds, so a server that is down is not asked once per
+viewer. A query waits at most 20 seconds for Git or another server and then
+fails with "try again shortly"; Jenkins answers at most 50 queries at a time
+and answers the next one with HTTP 503.
 
 ### Runtimes
 

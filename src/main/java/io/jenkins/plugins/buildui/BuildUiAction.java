@@ -9,6 +9,7 @@ import io.jenkins.plugins.buildui.json.Json;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 import jenkins.model.Jenkins;
 import org.kohsuke.accmod.Restricted;
@@ -31,6 +32,15 @@ public class BuildUiAction implements RootAction {
     public static final String URL_NAME = "build-ui";
     private static final Pattern CONTENT_KEY = Pattern.compile("[0-9a-f]{64}\\.(mjs|css|html\\.txt)");
     private static final Pattern MODULE_KEY = Pattern.compile("[0-9a-f]{64}\\.mjs");
+
+    /**
+     * Data requests being answered. A provider can wait up to 20 s for a
+     * server outside Jenkins, and Jenkins answers every page from one pool of
+     * request threads (200 by default), so forms may hold only a share of it;
+     * past that a query gets 503 at once. Not final so tests can lower it.
+     */
+    static int maxQueries = 50;
+    private static final AtomicInteger ANSWERING = new AtomicInteger();
 
     @Override
     public String getIconFileName() {
@@ -109,6 +119,10 @@ public class BuildUiAction implements RootAction {
         if (provider == null) {
             status = HttpServletResponse.SC_NOT_FOUND;
             result = error("unknown data provider '" + id + "'");
+        } else if (ANSWERING.incrementAndGet() > maxQueries) {
+            ANSWERING.decrementAndGet();
+            status = HttpServletResponse.SC_SERVICE_UNAVAILABLE;
+            result = error("Jenkins is answering " + maxQueries + " data requests of forms already; try again shortly");
         } else {
             try {
                 String args = req.getParameter("args");
@@ -116,6 +130,8 @@ public class BuildUiAction implements RootAction {
             } catch (IllegalArgumentException e) {
                 status = HttpServletResponse.SC_BAD_REQUEST;
                 result = error(e.getMessage());
+            } finally {
+                ANSWERING.decrementAndGet();
             }
         }
         rsp.setStatus(status);

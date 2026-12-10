@@ -198,6 +198,8 @@ validates them and nobody approves them. Choices and the facts behind them:
   refs is a network call with a 10-minute transport timeout, so one slow Git
   server stopped every job from scheduling. Request paths (form,
   `buildWithParameters`) check refs on the request thread and answer 400.
+  The listing itself runs on a pool thread, and the request thread waits at
+  most 20 s for it (section 17, Calls to other servers).
   For every queued build, `RefGuard` (a `QueueTaskDispatcher`) keeps the
   item blocked while a pool thread lists the refs, then lets it run or
   cancels it. A cancelled build never starts and takes no build number; the
@@ -1136,8 +1138,40 @@ A real Kubernetes API server was not tried.
   of only dots too, where neither would harm.
 - Two forms on one page that watch the same query each poll; the cache
   keeps the upstream at one call per period.
+- A failure stays the answer for 10 s after the server recovers, also with
+  `cacheSeconds: 0`.
+- The 20 s wait and the limit of 50 queries protect request threads, not
+  the other server: a form can still ask for many different arguments.
 - Patterns are Java regular expressions the admin writes. Values are
   capped at 200 characters before matching.
+
+### Calls to other servers (built 2026-12-10)
+
+Jenkins answers every page, webhook and API call from one pool of request
+threads, 200 by default (Fact: Winstone's `QueuedThreadPool` in 2.541.1).
+Until this date each viewer made its own call and held a thread until the
+other server answered. Measured on the old code (role review, 2026-12-10):
+50 viewers of one form made 50 upstream calls; 5 queries against a source
+answering 503 made 5 calls; a Git server that accepts and never answers
+held each thread for git-client's timeout, 10 minutes by default. A failed
+call was never cached, so every reload started another.
+
+`SharedCalls` now carries every call `gitRefs`, `argoCdApp` and a
+configured source make:
+
+- One call per key runs at a time, on a pool thread as SYSTEM. Everyone
+  who asks meanwhile gets its answer. The key names everything the answer
+  depends on, and callers check permissions before they ask.
+- A request thread waits at most 20 s, counted from the start of the call,
+  so a call that hangs for minutes costs a later viewer no wait at all.
+  `RefGuard` runs on a pool thread and waits for the call's own bound, as
+  before.
+- A failure is remembered for 10 s: a server that is down gets one call
+  per period, not one per viewer (Tested: `SharedCallsTest`,
+  `DataSourcesTest`).
+- `/build-ui/query` answers at most 50 queries at a time and answers the
+  next one 503 at once (Tested: `QueryLimitTest`). Forms can then hold a
+  quarter of the default pool, never all of it.
 
 ### Not built (decided 2026-12-03)
 
@@ -1332,7 +1366,8 @@ So each provider does these itself:
    `gitRefs` 1000 refs per list) and leave out what forms do not need.
 5. **Time.** A slow upstream holds a request thread, and `ui.watch` asks
    again every 10 seconds by default. Bound each call to another system, as
-   `HttpJson` does with 15 seconds.
+   `HttpJson` does with 15 seconds. build-ui answers at most 50 queries at a
+   time over all providers and answers the next one 503 (section 17).
 6. **Caching.** Cache answers from other systems, with a size bound. Check
    permissions before the cache lookup, so a cached answer never skips a
    check, and key the cache on everything the answer depends on.

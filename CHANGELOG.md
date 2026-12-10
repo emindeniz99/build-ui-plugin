@@ -75,6 +75,10 @@ history.
   ArgoCD health with it.
 - No provider accepts a URL from the browser, and credentials stay on the
   controller.
+- A slow or failing Git server or API cannot take Jenkins's request threads.
+  Viewers who ask at the same moment share one call, a query waits at most
+  20 seconds, a failure is remembered for 10 seconds, and Jenkins answers at
+  most 50 queries at a time (the next one gets HTTP 503).
 - Other plugins can add providers and a `formFrom` reader, and serve
   libraries that forms on the page import:
   [`docs/extending.md`](./docs/extending.md). Every public class outside
