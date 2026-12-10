@@ -61,7 +61,7 @@ public class ArgoCdAppProvider extends DataProvider {
         if (cached != null) {
             return cached;
         }
-        return HttpJson.CALLS.get("argoCdApp\n" + key, "asking ArgoCD server '" + serverName + "'", SharedCalls.waitMillis(), () -> {
+        return HttpJson.CALLS.get("argoCdApp\n" + key, "asking ArgoCD server '" + serverName + "'", () -> {
             // Someone else's call may have finished between the look above and this call.
             JsonNode meanwhile = CACHE.get(key, CACHE_MILLIS);
             if (meanwhile != null) {

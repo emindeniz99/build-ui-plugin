@@ -34,12 +34,12 @@ public class BuildUiAction implements RootAction {
     private static final Pattern MODULE_KEY = Pattern.compile("[0-9a-f]{64}\\.mjs");
 
     /**
-     * Data requests being answered. A provider can wait up to 20 s for a
-     * server outside Jenkins, and Jenkins answers every page from one pool of
-     * request threads (200 by default), so forms may hold only a share of it;
-     * past that a query gets 503 at once. Not final so tests can lower it.
+     * Queries being answered, over all providers: half of Jetty's 200 request
+     * threads. The calls this plugin makes to other servers have their own,
+     * lower limits in {@link SharedCalls}; this one is for a provider of
+     * another plugin that waits without one. Not final so tests can lower it.
      */
-    static int maxQueries = 50;
+    static int maxQueries = 100;
     private static final AtomicInteger ANSWERING = new AtomicInteger();
 
     @Override
@@ -122,11 +122,15 @@ public class BuildUiAction implements RootAction {
         } else if (ANSWERING.incrementAndGet() > maxQueries) {
             ANSWERING.decrementAndGet();
             status = HttpServletResponse.SC_SERVICE_UNAVAILABLE;
-            result = error("Jenkins is answering " + maxQueries + " data requests of forms already; try again shortly");
+            result = error(SharedCalls.BUSY);
         } else {
             try {
                 String args = req.getParameter("args");
                 result = provider.query(args == null ? JsonNodeFactory.instance.objectNode() : Json.parse(args, "args"));
+            } catch (SharedCalls.Busy e) {
+                // Not the form's mistake: 503, and ui.watch asks again later.
+                status = HttpServletResponse.SC_SERVICE_UNAVAILABLE;
+                result = error(e.getMessage());
             } catch (IllegalArgumentException e) {
                 status = HttpServletResponse.SC_BAD_REQUEST;
                 result = error(e.getMessage());

@@ -39,7 +39,7 @@ final class HttpJson {
     record Answer(int status, byte[] body) {}
 
     /** One call per source and arguments at a time, for every provider that asks a server through this class. */
-    static final SharedCalls<JsonNode> CALLS = new SharedCalls<>();
+    static final SharedCalls<JsonNode> CALLS = new SharedCalls<>(Integer.MAX_VALUE);
 
     private HttpJson() {}
 

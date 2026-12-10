@@ -78,8 +78,17 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
 
     private record Cached(long at, Map<String, String> refs) {}
 
+    /**
+     * Listings that forms may start in a minute. A listing that hangs keeps its
+     * pool thread until git-client's timeout (10 minutes by default, and
+     * nothing can interrupt it), so this bounds those threads at ten times
+     * the number. A queue check is not counted: it must not lose its build
+     * to someone else's forms.
+     */
+    static final int MAX_LISTINGS = 16;
+
     /** One listing per job and remote at a time, however many viewers and queued builds ask. */
-    private static final SharedCalls<Map<String, String>> LISTINGS = new SharedCalls<>();
+    private static final SharedCalls<Map<String, String>> LISTINGS = new SharedCalls<>(MAX_LISTINGS);
 
     /** One branch or tag. */
     record Ref(String kind, String name, String sha, String repository) {}
@@ -213,7 +222,7 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
             return cached;
         }
         // git-client bounds a listing at 10 minutes: far too long for a request thread to wait.
-        return LISTINGS.get(key, "listing refs of " + withoutUserInfo(url), SharedCalls.waitMillis(), () -> {
+        return LISTINGS.get(key, "listing refs of " + withoutUserInfo(url), () -> {
             // Someone else's listing may have finished between the look above and this call.
             Map<String, String> meanwhile = cached(key);
             return meanwhile != null ? meanwhile : list(key, job, remote);

@@ -1145,8 +1145,9 @@ A real Kubernetes API server was not tried.
   keeps the upstream at one call per period.
 - A failure stays the answer for 10 s after the server recovers, also with
   `cacheSeconds: 0`.
-- The 20 s wait and the limit of 50 queries protect request threads, not
-  the other server: a form can still ask for many different arguments.
+- The 20 s wait and the limit of 50 waiting requests protect request
+  threads, not the other server: a form can still ask for many different
+  arguments.
 - Patterns are Java regular expressions the admin writes. Values are
   capped at 200 characters before matching.
 
@@ -1167,16 +1168,49 @@ configured source make:
 - One call per key runs at a time, on a pool thread as SYSTEM. Everyone
   who asks meanwhile gets its answer. The key names everything the answer
   depends on, and callers check permissions before they ask.
-- A request thread waits at most 20 s, counted from the start of the call,
-  so a call that hangs for minutes costs a later viewer no wait at all.
-  `RefGuard` runs on a pool thread and waits for the call's own bound, as
-  before.
+- A form's request waits at most 20 s over all the calls it needs
+  (`gitRefs` lists a job's remotes one after another), and for one call
+  counted from the call's start, so a call that hangs costs a later viewer
+  no wait at all.
 - A failure is remembered for 10 s: a server that is down gets one call
   per period, not one per viewer (Tested: `SharedCallsTest`,
   `DataSourcesTest`).
-- `/build-ui/query` answers at most 50 queries at a time and answers the
-  next one 503 at once (Tested: `QueryLimitTest`). Forms can then hold a
-  quarter of the default pool, never all of it.
+- At most 50 requests of forms wait for other servers at a time, a quarter
+  of the default pool. One signed-in user or one server takes at most half
+  of those places: 180 cards on a source that hangs must not turn another
+  team's ref picker away. The next request gets 503 at once with a
+  sentence for the build user, and `ui.watch` asks again later (Tested:
+  `SharedCallsTest`, `QueryLimitTest`). Requests answered from a cache or
+  by `jenkinsRuns` take no place.
+- The limit is the system property
+  `io.jenkins.plugins.buildui.SharedCalls.maxWaiting`. Set to 0, in the
+  script console too, it pauses calls to other servers during an incident:
+  forms still draw, cached answers and `jenkinsRuns` still work, queued
+  builds are still checked, and a form is told "An administrator paused
+  requests to other servers."
+- git-client lists refs through JGit with its global timeout, 10 minutes
+  by default (Fact: `JGitAPIImpl.getRemoteReferences` in git-client 6.6.1
+  passes `CliGitAPIImpl.TIMEOUT`). A thread blocked in a socket read does
+  not end on an interrupt (JDK behaviour for platform threads; not tested
+  here), so a listing that hangs keeps its pool thread.
+  Three rules bound the harm. A call older than 60 s is given up: the
+  next asker starts another, and the old call's late failure is not
+  remembered, so a server that is back answers. Forms start at most 16
+  listings a minute, a quarter of them per signed-in user, which bounds
+  the hung threads at 160. And a queue check is never turned away by a
+  limit, because `RefGuard` cancels the build when its check fails; it
+  waits at most 60 s, then cancels with the reason (before: 10 minutes).
+- The first request that gives up on a call logs one WARNING, "... has
+  not answered for 20 s".
+- `/build-ui/query` itself answers at most 100 queries at a time, half of
+  the pool, for a provider of another plugin that waits without a limit
+  of its own (Tested: `QueryLimitTest`).
+
+Rejected: one limit on all queries (the first version, for one evening).
+It counted cached answers and `jenkinsRuns`, so forms that waited on one
+server turned away forms that needed no server. Rejected: interrupting a
+call that hangs, for the reason above. Rejected: a shorter Git timeout;
+git-client has one global setting, shared with every checkout.
 
 `gitRefs` asks the remote for branches and tags only, drops a cached
 listing when its 30 s end, and holds at most 200 000 refs over all jobs:
@@ -1377,8 +1411,9 @@ So each provider does these itself:
    `gitRefs` 1000 refs per list) and leave out what forms do not need.
 5. **Time.** A slow upstream holds a request thread, and `ui.watch` asks
    again every 10 seconds by default. Bound each call to another system, as
-   `HttpJson` does with 15 seconds. build-ui answers at most 50 queries at a
-   time over all providers and answers the next one 503 (section 17).
+   `HttpJson` does with 15 seconds. build-ui answers at most 100 queries at
+   a time over all providers and answers the next one 503 (section 17); the
+   limits on its own calls are not open to other plugins.
 6. **Caching.** Cache answers from other systems, with a size bound. Check
    permissions before the cache lookup, so a cached answer never skips a
    check, and key the cache on everything the answer depends on.

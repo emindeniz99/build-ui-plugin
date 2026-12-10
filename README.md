@@ -338,8 +338,10 @@ configured source) means many open pages cost the upstream one call per
 period, also when they all ask at the same moment. A call that fails is
 remembered for 10 seconds, so a server that is down is not asked once per
 viewer. A query waits at most 20 seconds for Git or another server and then
-fails with "try again shortly"; Jenkins answers at most 50 queries at a time
-and answers the next one with HTTP 503.
+fails with "try again shortly". At most 50 requests wait for other servers
+at a time, and one user or one server takes at most half of those places.
+A request over a limit gets HTTP 503 at once ("Jenkins is busy loading data
+for other forms"), and `ui.watch` asks again later.
 
 ### Runtimes
 

@@ -77,8 +77,13 @@ history.
   controller.
 - A slow or failing Git server or API cannot take Jenkins's request threads.
   Viewers who ask at the same moment share one call, a query waits at most
-  20 seconds, a failure is remembered for 10 seconds, and Jenkins answers at
-  most 50 queries at a time (the next one gets HTTP 503).
+  20 seconds, and a failure is remembered for 10 seconds. At most 50
+  requests wait for other servers at a time, one user or one server takes
+  at most half of those places, and the next request gets HTTP 503. A Git
+  listing that hangs is given up after 60 seconds, so a server that is back
+  answers the next request. Setting
+  `io.jenkins.plugins.buildui.SharedCalls.maxWaiting` to 0 pauses calls to
+  other servers.
 - `gitRefs` fetches and holds branches and tags only, never a host's pull
   request refs, and its cache holds at most 200 000 refs.
 - Other plugins can add providers and a `formFrom` reader, and serve

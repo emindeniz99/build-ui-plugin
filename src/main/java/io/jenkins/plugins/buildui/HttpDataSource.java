@@ -215,7 +215,7 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
         if (cached != null) {
             return cached;
         }
-        return HttpJson.CALLS.get(key, "asking " + who, SharedCalls.waitMillis(), () -> {
+        return HttpJson.CALLS.get(key, "asking " + who, () -> {
             // Someone else's call may have finished between the look above and this call.
             JsonNode meanwhile = CACHE.get(key, cacheSeconds * 1000L);
             return meanwhile != null ? meanwhile : ask(key, filled, wanted, who);

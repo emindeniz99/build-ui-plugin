@@ -145,9 +145,11 @@ own checks would show every job to every user. So:
    not need.
 5. **Bound the time.** `query` runs on a request thread, and `ui.watch` asks
    again every 10 seconds by default. Put a timeout on every call to
-   another system. build-ui answers at most 50 queries at a time over all
+   another system. build-ui answers at most 100 queries at a time over all
    providers and answers the next one with HTTP 503, so a provider that
-   waits long takes places from every other form.
+   waits long takes places from every other form. The built-in providers
+   share calls and limit waiting requests further; that code is not part of
+   the extension API, so your provider needs its own bound.
 6. **Cache with care.** Cache answers from other systems, with a size
    bound. Check permissions before you look in the cache, and key the cache
    on everything the answer depends on. build-ui's own `HttpJson` and
