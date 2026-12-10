@@ -153,6 +153,11 @@ history.
   whether you meant the nearest known id.
 - Types for form modules (`js/types/build-ui.d.ts`) for editors, and
   `pnpm --dir js typecheck <files>`.
+- The checker, the preview and the type check run in the repository that
+  holds your Jenkinsfile. From the first release on, a Release carries
+  `build-ui-tools.tar.gz` with its SHA-256: unpack it, run `npm ci`, and run
+  the three tools with Node 22.13 or newer and no pnpm; see "In your own
+  repository" in the README.
 - Examples: a reference form, parallel environment deploys, a release form
   and a `formFrom` folder, all run by the browser test suite. While a query
   is on its way or after it failed, they say "Loading…" or "Could not load",
