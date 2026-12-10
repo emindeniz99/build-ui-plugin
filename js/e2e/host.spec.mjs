@@ -39,3 +39,47 @@ test('a form in core\'s in-page Build dialog mounts, although core loads host.js
   expect(looks).toHaveLength(1);
   expect(problems, problems.join('\n')).toEqual([]);
 });
+
+for (const sandbox of [false, true]) {
+  const where = sandbox ? 'in a sandboxed frame' : 'in the page';
+  // The module of a form: from the content store on the page, through a one-time token in the frame.
+  const moduleURL = sandbox ? '**/build-ui-sandbox/module/*.mjs' : '**/build-ui/*.mjs';
+
+  test(`a form that is still loading says so in place of the JSON field, and gives the field back when loading fails, ${where}`, async ({ page, request }) => {
+    // Raw JSON where a deploy form should be reads as a broken page, and a sandboxed form showed nothing
+    // at all until its frame had started. A person on a slow line must see that the form is on its way.
+    const name = `loading-${sandbox ? 'boxed' : 'direct'}`;
+    await pipelineJob(request, name, `
+      pipeline { agent none
+        parameters { uiParameter(name: 'CFG', sandbox: ${sandbox}, runtime: 'none',
+          module: 'export default function mount({ root }) { root.innerHTML = "<label>Ready <input></label>" }') }
+        stages { stage('s') { steps { echo 'ok' } } } }`);
+    await build(request, name);
+    const root = page.locator('.build-ui-root');
+    const line = root.getByText('Loading the form…');
+    const textarea = page.locator('textarea.build-ui-value');
+
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await page.route(moduleURL, async (route) => { await gate; await route.continue(); });
+    const requested = page.waitForRequest(moduleURL);
+    await page.goto(`job/${name}/build?delay=0sec`, { waitUntil: 'domcontentloaded' });
+    await requested;
+    await expect(line).toBeVisible();
+    await expect(root).toHaveAttribute('aria-busy', 'true');
+    await expect(textarea).toBeHidden();
+    release();
+    await expect(page.locator('.build-ui-root[data-mounted="true"]')).toBeVisible();
+    await expect(line).toHaveCount(0);
+    await expect(root).not.toHaveAttribute('aria-busy');
+
+    // The module does not arrive: the JSON field is the way to start the build, so it must come back.
+    await page.unroute(moduleURL);
+    await page.route(moduleURL, (route) => route.abort());
+    await page.goto(`job/${name}/build?delay=0sec`);
+    await expect(page.getByRole('alert')).toContainText('This form could not load');
+    await expect(textarea).toBeVisible();
+    await expect(line).toHaveCount(0);
+    await expect(root).not.toHaveAttribute('aria-busy');
+  });
+}

@@ -140,6 +140,12 @@ async function mountOne(el) {
   const { signal } = controller;
   const shadow = el.attachShadow({ mode: 'open' });
   shadow.adoptedStyleSheets = [baseSheet];
+  // Until the form is up, one line in place of the JSON field; showError brings the field back.
+  const loading = document.createElement('div');
+  loading.textContent = `Loading the ${textarea.readOnly ? 'panel' : 'form'}…`;
+  shadow.append(loading);
+  el.setAttribute('aria-busy', 'true');
+  showTextarea(textarea, false);
   // Outside the shadow root a key event's target is this host, not the field, so
   // page shortcuts that skip typing in fields (Jenkins's "/" focuses search) would
   // fire while someone types "feature/x". Character keys typed in a field ("/",
@@ -159,6 +165,7 @@ async function mountOne(el) {
   try {
     if (el.dataset.sandbox === 'true') {
       await mountSandboxed(el, textarea, signal);
+      loading.remove();
       el.dataset.mounted = 'true';
       return;
     }
@@ -187,7 +194,6 @@ async function mountOne(el) {
     if (typeof mount !== 'function') {
       throw new Error(job ? 'the module has no default export function mount()' : `runtime ${runtimeId} needs a module`);
     }
-    showTextarea(textarea, false);
     const result = await mount({ root, ui: makeUi(el, textarea, signal), runtime, signal });
     if (signal.aborted) {
       if (typeof result === 'function') result();
@@ -197,6 +203,8 @@ async function mountOne(el) {
     el.dataset.mounted = 'true';
   } catch (error) {
     if (!signal.aborted) showError(el, textarea, error);
+  } finally {
+    el.removeAttribute('aria-busy');
   }
 }
 
@@ -248,8 +256,8 @@ async function mountSandboxed(el, textarea, signal) {
         theme: theme(el),
       }, '*', [port2]);
     }, { once: true });
-    showTextarea(textarea, false);
-    el.shadowRoot.replaceChildren(frame);
+    // After the loading line, which stays until the form in the frame has mounted.
+    el.shadowRoot.append(frame);
   });
 }
 

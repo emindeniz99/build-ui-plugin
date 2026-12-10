@@ -78,6 +78,13 @@ Lifecycle rules:
 5. A runtime ID carries only the major version. A patch update inside
    `preact11-htm3` keeps the ID; a new major gets a new ID, and old
    Jenkinsfiles keep working on the old one.
+6. While the runtime and the module load, the host shows "Loading the
+   form…" in place of the JSON textarea and sets `aria-busy` on the form's
+   element. A sandboxed form keeps the line until the form in its frame has
+   mounted; before, its frame was 0 px tall and the page showed nothing.
+   When loading fails the textarea comes back with the error (rule 4). The
+   textarea is hidden by script, so a page whose `host.js` never runs keeps
+   it (Tested, `e2e/host.spec.mjs`, on the page and in the frame).
 
 Authoring rule (Tested): `js/scripts/check.mjs` reports `import` statements in
 job code as errors. That is a dependency policy, not a security control; code
@@ -468,7 +475,7 @@ LTS line. Every raise goes in `CHANGELOG.md`.
 Size budgets (gzip): host 6 KB, sandbox boot script 2.5 KB, `preact11-htm3`
 8 KB, `schema-form` 9 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 68 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 4.6, 2.1, 6.7, 7.4, 23.4, 19.5 and 66.7 KB
+taken in the commit that raises it. Today: 4.7, 2.1, 6.7, 7.4, 23.4, 19.5 and 66.7 KB
 (Vue 3.5.46 and Alpine 3.17.6). The host
 budget went from 3 to 4 KB with the sandbox, whose frame setup and message
 handling added 1 KB to `host.js`, and to 4.5 KB with `jenkins-look.css`,

@@ -309,6 +309,8 @@ export default async function mount({ root, ui, runtime, signal }) {
 | `runtime` | The libraries of the chosen runtime; job code gets libraries only from here |
 | `signal` | An `AbortSignal` that fires when the form goes away |
 
+While the runtime and your module load, the page shows "Loading the form…"
+where the form will be.
 If `mount` throws, the page shows the error and a JSON textarea, so a build can
 still start. If your module renders custom elements, wait for them with
 `customElements.whenDefined` before you render.

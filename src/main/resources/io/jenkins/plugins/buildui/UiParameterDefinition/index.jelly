@@ -1,8 +1,8 @@
 <?jelly escape-by-default='true'?>
 <!--
   Rendered on "Build with Parameters" and on input step forms. The textarea is
-  what the form submits; host.js hides it once the job's module has mounted and
-  shows it again, with the error, if mounting fails. Form code that still waits
+  what the form submits; host.js hides it while the form loads, with a line that
+  says so, and shows it again, with the error, if loading fails. Form code that still waits
   for approval, or whose runtime needs eval that an administrator has not
   allowed, is never sent: the page shows the textarea and a notice. So is a
   form that cannot be read (formFrom), with the reason.

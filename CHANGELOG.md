@@ -28,6 +28,10 @@ history.
   before its first build. `examples/jenkins-as-code/` holds a seed script and
   one `jenkins.yaml` with credentials, build-ui's settings and a job (tested).
 - Two forms on one page share one download of their runtime.
+- While a form loads, the page says "Loading the form…" where the form
+  will be, in a sandboxed frame too. Before, it showed the raw JSON field,
+  or nothing for a sandboxed form. The JSON field comes back when a form
+  cannot load.
 - Forms also mount in the in-page Build dialog of Jenkins's "New job page"
   experiment, where Jenkins loads a page's scripts as classic scripts.
 - Single-file forms and panels: `html` may hold the whole form or panel.
