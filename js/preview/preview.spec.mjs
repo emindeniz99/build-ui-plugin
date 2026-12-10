@@ -276,6 +276,9 @@ test('the example forms fit a phone: nothing reaches past the form at 375 px or 
             .map((el) => `${el.localName}.${el.getAttribute('class') ?? ''}[${el.getAttribute('name') ?? ''}]`);
         });
         expect(past, `${name} at ${width} px`).toEqual([]);
+        // The page around the form: a file path in the heading has no space to break at.
+        const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expect(sideways, `the preview page scrolls sideways for ${name} at ${width} px`).toBe(0);
       }
     });
   }
