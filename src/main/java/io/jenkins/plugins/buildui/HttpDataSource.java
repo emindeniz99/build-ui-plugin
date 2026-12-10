@@ -20,7 +20,7 @@ import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.ExtensionList;
 import hudson.Util;
-import hudson.model.AbstractDescribableImpl;
+import hudson.model.Describable;
 import hudson.model.Descriptor;
 import hudson.security.ACL;
 import hudson.util.FormValidation;
@@ -65,7 +65,7 @@ import org.kohsuke.stapler.verb.POST;
  * string, and the credential stays on the controller. See design section 17.
  */
 @Restricted(NoExternalUse.class)
-public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
+public class HttpDataSource implements Describable<HttpDataSource> {
 
     static final Pattern ID = Pattern.compile("[A-Za-z][A-Za-z0-9_-]{0,63}");
     static final Pattern PLACEHOLDER = Pattern.compile("\\{([A-Za-z][A-Za-z0-9_]{0,63})\\}");

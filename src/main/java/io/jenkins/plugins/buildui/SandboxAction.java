@@ -7,7 +7,7 @@ import hudson.model.UnprotectedRootAction;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URL;
+import java.net.URI;
 import java.util.HashMap;
 import java.util.Map;
 import jenkins.model.Jenkins;
@@ -111,7 +111,7 @@ public class SandboxAction implements UnprotectedRootAction {
         if (plugin == null) {
             return null;
         }
-        try (InputStream in = new URL(plugin.baseResourceURL, name).openStream()) {
+        try (InputStream in = URI.create(plugin.baseResourceURL.toString()).resolve(name).toURL().openStream()) {
             return in.readAllBytes();
         }
     }

@@ -5,7 +5,7 @@ import com.cloudbees.plugins.credentials.common.StandardListBoxModel;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.Util;
-import hudson.model.AbstractDescribableImpl;
+import hudson.model.Describable;
 import hudson.model.Descriptor;
 import hudson.security.ACL;
 import hudson.util.FormValidation;
@@ -22,7 +22,7 @@ import org.kohsuke.stapler.verb.POST;
 
 /** One ArgoCD server an admin lets forms read application status from. */
 @Restricted(NoExternalUse.class)
-public class ArgoCdServer extends AbstractDescribableImpl<ArgoCdServer> {
+public class ArgoCdServer implements Describable<ArgoCdServer> {
 
     private final String name;
     private final String url;

@@ -84,7 +84,7 @@ public final class Schema {
         if (!s.isObject()) {
             throw bad(at, "a schema must be an object or a boolean");
         }
-        for (Iterator<Map.Entry<String, JsonNode>> it = s.fields(); it.hasNext(); ) {
+        for (Iterator<Map.Entry<String, JsonNode>> it = s.properties().iterator(); it.hasNext(); ) {
             Map.Entry<String, JsonNode> e = it.next();
             String k = e.getKey();
             JsonNode v = e.getValue();
@@ -127,7 +127,7 @@ public final class Schema {
                 }
                 case "properties" -> {
                     if (!v.isObject()) throw bad(at, "properties must be an object");
-                    v.fields().forEachRemaining(p -> check(p.getValue(), at + "/properties/" + p.getKey(), patterns));
+                    v.properties().forEach(p -> check(p.getValue(), at + "/properties/" + p.getKey(), patterns));
                 }
                 case "additionalProperties", "items" -> check(v, at + "/" + k, patterns);
                 case "pattern" -> {
@@ -276,7 +276,7 @@ public final class Schema {
         }
         JsonNode props = s.path("properties");
         JsonNode extra = s.get("additionalProperties");
-        for (Iterator<Map.Entry<String, JsonNode>> it = v.fields(); it.hasNext(); ) {
+        for (Iterator<Map.Entry<String, JsonNode>> it = v.properties().iterator(); it.hasNext(); ) {
             Map.Entry<String, JsonNode> e = it.next();
             String child = at + "/" + e.getKey().replace("~", "~0").replace("/", "~1");
             if (props.has(e.getKey())) {
@@ -329,7 +329,7 @@ public final class Schema {
         }
         if (v.isObject()) {
             ObjectNode copy = JsonNodeFactory.instance.objectNode();
-            v.fields().forEachRemaining(e -> copy.set(e.getKey(), canonical(e.getValue())));
+            v.properties().forEach(e -> copy.set(e.getKey(), canonical(e.getValue())));
             return copy;
         }
         return v;
