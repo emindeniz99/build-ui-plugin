@@ -171,6 +171,12 @@
       <artifactId>cloudbees-folder</artifactId>
       <scope>test</scope>
     </dependency>
+    <dependency>
+      <!-- Permissions per user for the secured browser suite (js/e2e-secured); hpi:run installs it. -->
+      <groupId>org.jenkins-ci.plugins</groupId>
+      <artifactId>matrix-auth</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <repositories>

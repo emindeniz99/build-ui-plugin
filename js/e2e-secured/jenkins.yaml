@@ -1,0 +1,49 @@
+# The Jenkins the secured browser suite (js/e2e-secured) runs against:
+# security on, four users, and one data source only a folder's readers may
+# query. CONTRIBUTING.md has the command that starts it.
+#
+# The passwords are test-only strings for a throwaway Jenkins on 127.0.0.1.
+# Never use this file, or a password from it, for a real controller.
+jenkins:
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          password: admin-test-only
+        - id: dev
+          password: dev-test-only
+        - id: viewer
+          password: viewer-test-only
+        - id: outsider
+          password: outsider-test-only
+  authorizationStrategy:
+    # Project-based, so the suite can close the folder team-a to everyone but dev.
+    projectMatrix:
+      entries:
+        - user:
+            name: admin
+            permissions:
+              - Overall/Administer
+        - user:
+            name: dev
+            permissions:
+              - Overall/Read
+              - Job/Read
+              - Job/Build
+        - user:
+            name: viewer
+            permissions:
+              - Overall/Read
+              - Job/Read
+        - user:
+            name: outsider
+            permissions:
+              - Overall/Read
+unclassified:
+  buildUi:
+    dataSources:
+      # visible-to.spec.mjs starts the server behind this URL and creates team-a.
+      - id: pods
+        url: "http://127.0.0.1:18086/pods/{namespace}"
+        visibleTo: team-a

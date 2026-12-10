@@ -166,6 +166,33 @@ validates them and nobody approves them. Choices and the facts behind them:
   security audit of 2026-12-09; Tested, `FormApprovalTest`). Approvals
   given before this change no longer match and are asked for again.
 
+**In a browser with logins (Tested, `js/e2e-secured`).** The main browser
+suite runs where Jenkins security is off: every permission check passes
+there and script-security approves everything, so it cannot see approval, a
+403 or *Visible to* fail. A second suite of 8 tests runs against a Jenkins
+that `js/e2e-secured/jenkins.yaml` sets up through Configuration as Code:
+local users and project-based matrix authorization (`matrix-auth`, test
+scope). Its browsers sign in on the login page as an administrator, a
+developer (Job/Read and Job/Build), a viewer (Job/Read) and someone with
+Overall/Read only. It covers:
+
+- code that waits for approval: the page shows the notice, no response
+  carries the code, and its content key answers 404;
+- an administrator's page view, which approves nothing even with both
+  script-security switches on; approval on the approval page; a changed
+  module, which waits again;
+- `gitRefs` for a viewer without Job/Build (403 with the permission as
+  JSON), and a browser nobody signed in to (403 for code, queries and the
+  frame document);
+- *Visible to* a folder that inherits no permission: its reader gets the
+  answer, and a viewer and an outsider get what a missing source gives,
+  while the other server sees one request;
+- a sandboxed form, whose frame's requests carry no session cookie;
+- a refused value (400, the reason, no build).
+
+Passed on 2026-12-10 in Chromium 158 on Jenkins 2.541.1; not run in Firefox
+or WebKit, nor on 2.580.3.
+
 ## 4. CSP and module serving (Tested)
 
 - Strict CSP is the design target: no `unsafe-eval`, and the plugin never
@@ -418,9 +445,6 @@ JenkinsRule tests, 8 browser tests).
   which need eval. Revisit when browsers can block WebRTC in a frame.
 - Live theme changes in a sandboxed frame: the host copies the theme once,
   when the frame loads.
-- A browser test of approval: `hpi:run` runs without security, where
-  script-security approves everything, so `FormApprovalTest` covers approval
-  through JenkinsRule pages instead.
 - A release: the workflow and `CHANGELOG.md` exist, and a local rehearsal of
   its steps built `build-ui.hpi` 0.1.0. `CI` and `security` pass on `main`;
   release-please opens the 0.1.0 pull request, and merging it tags the
