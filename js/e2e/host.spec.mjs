@@ -1,7 +1,7 @@
 // What the host page does around a form: how host.js gets loaded, what the page shows
 // while a form loads, and what happens to the value when the controller refuses it.
 import { test, expect } from '@playwright/test';
-import { pipelineJob, build, watch, waitForBuild } from './jenkins.mjs';
+import { pipelineJob, build, watch, waitForBuild, consoleText } from './jenkins.mjs';
 
 test('a form in core\'s in-page Build dialog mounts, although core loads host.js there as a classic script', async ({ page, request }) => {
   // The "New job page" experiment puts the build form in a lazy dialog (lib/layout/dialog.jelly).
@@ -212,4 +212,22 @@ test('a panel that fails shows its data as indented text, not in a small field n
   await expect(data).toHaveJSProperty('tagName', 'PRE');
   expect(await data.textContent()).toBe(JSON.stringify({ env: 'staging', services: ['api', 'web'] }, null, 2));
   await expect(page.locator('textarea.build-ui-value')).toBeHidden();
+});
+
+test('a parameter with only a schema draws a form: no runtime line and no JavaScript', async ({ page, request }) => {
+  // The simplest Jenkinsfile. With the default runtime this parameter showed "runtime preact11-htm3
+  // needs a module" over a JSON field, the first thing an administrator saw of the plugin.
+  await pipelineJob(request, 'schema-only', `
+    pipeline { agent none
+      parameters { uiParameter(name: 'CFG', schema: '''{
+        "type": "object", "properties": { "env": { "enum": ["dev", "prod"], "title": "Environment" } } }''') }
+      stages { stage('s') { steps { echo "CFG=\${params.CFG}" } } } }`);
+  await build(request, 'schema-only');
+  const problems = await watch(page);
+  await page.goto('job/schema-only/build?delay=0sec');
+  await page.getByLabel('Environment').selectOption('prod');
+  await page.getByRole('button', { name: 'Build', exact: true }).click();
+  await waitForBuild(request, 'schema-only', 2);
+  expect(await consoleText(request, 'schema-only', 2)).toContain('CFG={"env":"prod"}');
+  expect(problems, problems.join('\n')).toEqual([]);
 });

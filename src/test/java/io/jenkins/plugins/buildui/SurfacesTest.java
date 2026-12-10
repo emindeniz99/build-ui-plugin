@@ -88,8 +88,8 @@ class SurfacesTest {
             // there would load any same-origin script, and a form with no code skips approval.
             BuildUiConfiguration.get().setRequireApproval(true);
             FreeStyleProject p = j.createFreeStyleProject("free");
+            // No schema: with one and no code, schema-form would draw the form whatever the runtime says.
             UiParameterDefinition d = new UiParameterDefinition("CFG");
-            d.setSchema("{\"type\":\"object\"}");
             p.addProperty(new ParametersDefinitionProperty(d));
             String xml = p.getConfigFile().asString();
             assertTrue(xml.contains("<runtime>preact11-htm3</runtime>"), xml);

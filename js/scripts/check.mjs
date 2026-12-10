@@ -669,8 +669,10 @@ async function checkFolder(root, rel, runtime, report) {
   const { 'form.mjs': mjs, 'form.html': html, 'schema.json': schemaText, 'default.json': defaultText } = folder.files;
 
   let htmlModule = null;
+  let markup = null;
   if (html !== null) {
     const parts = splitHtml(html, 'form.html');
+    markup = parts.html;
     for (const message of parts.errors) report('error', `${rel}/${message}`);
     if (parts.module !== null && mjs !== null) {
       report('error', `${rel}/form.html has a <script type="module"> and the form has form.mjs too; keep one of them`);
@@ -678,11 +680,13 @@ async function checkFolder(root, rel, runtime, report) {
     if (parts.module !== null) htmlModule = { text: parts.module, line: lineOf(html, parts.moduleStart) };
   }
   const moduleFile = mjs !== null ? { file: 'form.mjs', text: mjs, line: 1 } : htmlModule && { file: 'form.html', ...htmlModule };
+  const implied = !moduleFile && markup === null && schemaText !== null && runtime !== 'schema-form';
+  if (implied) runtime = 'schema-form';
   if (moduleFile) {
     await checkModule(moduleFile.text, at(moduleFile.file), (level, line, column, message) =>
       report(level, `${rel}/${moduleFile.file}:${moduleFile.line + line - 1}:${column}: ${message}`));
   } else if (runtime !== 'schema-form') {
-    report('error', `${rel} has no form.mjs and no <script type="module"> in form.html; a form needs a module unless runtime is 'schema-form'`);
+    report('error', `${rel} has no form.mjs and no <script type="module"> in form.html; ${NO_MODULE}`);
   }
   if (moduleFile && runtime !== 'schema-form' && !moduleFile.text.includes('setValue')) at(moduleFile.file)('warning', NEVER_SETS);
   let schema;
@@ -702,10 +706,14 @@ async function checkFolder(root, rel, runtime, report) {
     checkDefault(schema, defaultValue, 'default.json', defaultText === null ? (level, message) => report(level, `${rel}: ${message}`) : at('default.json'));
   }
   if (runtime === 'schema-form' && schema?.type !== 'object') {
-    report('error', `runtime 'schema-form' needs ${rel}/schema.json with "type": "object"`);
+    report('error', `${implied ? IMPLIED : ''}runtime 'schema-form' needs ${rel}/schema.json with "type": "object"`);
   }
 }
 
+// One rule, also in UiParameterDefinition.getPageRuntime and the preview: a form with a schema and neither a module
+// nor html is drawn by schema-form, whatever runtime says.
+const NO_MODULE = "a form needs a module, unless it has a schema and no html: 'schema-form' then draws it";
+const IMPLIED = "a form with a schema and no module or html is drawn by 'schema-form': ";
 const NO_CALLS = 'no uiParameter or uiPanel call found';
 // Added to JSON.parse's "Bad escaped character" for a '...' or "..." string: '\\d' reaches JSON as \d.
 const GROOVY_BACKSLASH = ". Groovy reads \\\\ in a '...' string as one backslash, and JSON needs two for one:"
@@ -765,7 +773,7 @@ export async function checkSource(src, { root } = {}) {
     const nameKey = call.name === 'uiParameter' ? 'name' : 'title';
     if (!(nameKey in call.args)) report('error', `${nameKey} is required`);
     const runtimeToken = field('runtime');
-    const runtime = runtimeToken ? runtimeToken.value : 'preact11-htm3';
+    let runtime = runtimeToken ? runtimeToken.value : 'preact11-htm3';
     if (runtimeToken && !contract.runtimes.includes(runtime)) {
       report('error', `unknown runtime '${runtime}'; available: ${contract.runtimes.join(', ')}`, runtimeToken.start);
     } else if (contract.evalRuntimes.includes(runtime)) {
@@ -801,9 +809,12 @@ export async function checkSource(src, { root } = {}) {
     }
     const htmlToken = field('html');
     let htmlModule = null;
+    // Markup left after the split; html that could not be read counts as markup.
+    let markup = 'html' in call.args;
     if (htmlToken) {
       // A single-file form or panel: the controller splits the module and styles out of html.
       const parts = splitHtml(htmlToken.value, 'html');
+      markup = parts.html !== null;
       for (const message of parts.errors) report('error', message, htmlToken.start);
       if (parts.module !== null) {
         htmlModule = { text: parts.module, base: lineOf(src, htmlToken.contentStart) + lineOf(htmlToken.value, parts.moduleStart) - 1 };
@@ -826,6 +837,12 @@ export async function checkSource(src, { root } = {}) {
     }
 
     const moduleToken = field('module');
+    const implied = call.name === 'uiParameter' && !formFrom && 'schema' in call.args && !('module' in call.args) && !htmlModule && !markup
+      && runtime !== 'schema-form';
+    if (implied) {
+      if (runtimeToken) report('warning', `runtime '${runtime}' has no effect: ${IMPLIED.slice(0, -2)}`, runtimeToken.start);
+      runtime = 'schema-form';
+    }
     if (moduleToken) {
       const base = lineOf(src, moduleToken.contentStart);
       await checkModule(moduleToken.value, (level, message) => report(level, message, moduleToken.start),
@@ -834,7 +851,7 @@ export async function checkSource(src, { root } = {}) {
       await checkModule(htmlModule.text, (level, message) => report(level, message, htmlToken.start),
         (level, line, column, message) => problems.push({ level, line: htmlModule.base + line - 1, column, message: `${label}: ${message}` }));
     } else if (!('module' in call.args) && !formFrom && runtime !== 'schema-form' && call.name === 'uiParameter') {
-      report('error', `module is required unless runtime is 'schema-form'`);
+      report('error', `module is required: ${NO_MODULE}`);
     }
     // A panel only reads ui.value, and schema-form writes the value itself.
     const code = moduleToken ? moduleToken.value : htmlModule?.text;
@@ -842,7 +859,7 @@ export async function checkSource(src, { root } = {}) {
       report('warning', NEVER_SETS, (moduleToken ?? htmlToken).start);
     }
     if (runtime === 'schema-form' && call.name === 'uiParameter' && schema !== undefined && schema?.type !== 'object') {
-      report('error', `runtime 'schema-form' needs a schema whose type is "object"`, schemaToken?.start);
+      report('error', `${implied ? IMPLIED : ''}runtime 'schema-form' needs a schema whose type is "object"`, schemaToken?.start);
     }
     if ('sandbox' in call.args) {
       const sandbox = call.args.sandbox;

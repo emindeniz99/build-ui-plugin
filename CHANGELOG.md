@@ -16,6 +16,9 @@ history.
   `schema-form` (a form drawn from the schema alone, with `x-show-if`) and
   `alpine3-csp` (Alpine 3.17.6, CSP build). Alpine starts only inside the
   form; `Alpine.start()` throws.
+- A parameter with a `schema` and no `module` and no `html` needs no
+  `runtime` line: `schema-form` draws it. The checker and the preview follow
+  the same rule; the checker warns when a `runtime` line has no effect.
 - Works in Pipeline and freestyle jobs, in `input` steps
   (`input parameters: [uiParameter(...)]`), and as panels on the build page
   (`uiPanel` step).

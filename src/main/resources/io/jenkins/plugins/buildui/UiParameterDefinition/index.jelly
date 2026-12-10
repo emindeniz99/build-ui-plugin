@@ -31,7 +31,7 @@
           <div class="build-ui-root"
                data-name="${it.name}"
                data-job="${it.jobFullName}"
-               data-runtime="${it.runtime}"
+               data-runtime="${it.pageRuntime}"
                data-eval="${it.needsEval}"
                data-module="${it.moduleKey}"
                data-css="${it.cssKey}"

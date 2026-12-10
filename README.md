@@ -221,9 +221,9 @@ HTML, CSS or schema:
 | Field | Meaning |
 |---|---|
 | `name` | Parameter name, as in `params.NAME` |
-| `runtime` | `preact11-htm3` (default), `none`, `schema-form` or `alpine3-csp`; `alpine3` and `vue3` only where an admin allows them ([below](#runtimes-that-need-eval-off-by-default)) |
+| `runtime` | `preact11-htm3` (default), `none`, `schema-form` or `alpine3-csp`; `alpine3` and `vue3` only where an admin allows them ([below](#runtimes-that-need-eval-off-by-default)). A form with a `schema` and no `module` and no `html` is drawn by `schema-form`, whatever this says |
 | `formFrom` | A folder of the repository that holds the form's files ([above](#forms-in-the-repository-formfrom)); excludes the five fields below it |
-| `module` | An ES module whose default export is `mount` (not needed for `schema-form` or a single-file `html`) |
+| `module` | An ES module whose default export is `mount` (not needed for a single-file `html`, or when `schema-form` draws the form) |
 | `html` | Markup put into the form's root before `mount` runs; may hold the whole form ([above](#one-html-text-for-the-whole-form)) |
 | `css` | Styles for the form; they apply only inside its shadow root, after the plugin's Jenkins look ([below](#csp-and-styling)) |
 | `schema` | JSON Schema the controller checks every value against (subset below) |
@@ -359,7 +359,10 @@ for other forms"), and `ui.watch` asks again later.
   `useMemo`, `useCallback`, `useRef`, `useReducer`, `useContext`, `useId`.
   6.7 KB gzipped.
 - `none`: `runtime` is `{}`; write plain DOM code.
-- `schema-form`: needs no module. It draws the form from `schema`: `enum` as a
+- `schema-form`: needs no module, and no `runtime` line either: a parameter
+  with a `schema` and no `module` and no `html` gets it, so
+  `uiParameter(name: 'CFG', schema: '{"type":"object", ...}')` is a whole
+  form. It draws the form from `schema`: `enum` as a
   select, `boolean` as a checkbox, numbers as number inputs, strings as text
   inputs (`"x-widget": "textarea"` for several lines), arrays of `enum` as
   checkbox groups, objects as fieldsets. A property with

@@ -305,6 +305,47 @@ class UiParameterTest {
         j.waitUntilNoActivity();
     }
 
+    /**
+     * The first form an administrator writes is a schema. It must draw without a runtime line and without any
+     * JavaScript, and a runtime that has nothing to run must not turn it into "needs a module" or "needs eval".
+     */
+    @Test
+    void aSchemaWithNoModuleAndNoHtmlIsDrawnBySchemaForm() throws Exception {
+        String schema = "{\"type\":\"object\",\"properties\":{\"env\":{\"enum\":[\"dev\",\"prod\"]}}}";
+        UiParameterDefinition plain = new UiParameterDefinition("PLAIN");
+        plain.setSchema(schema);
+        UiParameterDefinition styled = new UiParameterDefinition("STYLED");
+        styled.setRuntime(Runtimes.ALPINE);
+        styled.setSchema(schema);
+        styled.setHtml("<style>select { width: 100% }</style>");
+        UiParameterDefinition code = new UiParameterDefinition("CODE");
+        code.setRuntime(Runtimes.NONE);
+        code.setSchema(schema);
+        code.setModule(MODULE);
+        UiParameterDefinition markup = new UiParameterDefinition("MARKUP");
+        markup.setSchema(schema);
+        markup.setHtml("<p>Pick one</p>");
+        WorkflowJob forms = j.createProject(WorkflowJob.class, "forms");
+        forms.addProperty(new ParametersDefinitionProperty(plain, styled, code, markup));
+
+        String page = browser().goTo("job/forms/build?delay=0sec").getWebResponse().getContentAsString();
+        assertEquals("schema-form", runtimeOf(page, "PLAIN"));
+        // alpine3 needs eval, which is off; the form runs none of it, so it is not blocked.
+        assertEquals("schema-form", runtimeOf(page, "STYLED"));
+        assertFalse(page.contains("needs eval"), page);
+        // Code to run keeps the runtime it was written for.
+        assertEquals("none", runtimeOf(page, "CODE"));
+        assertEquals("preact11-htm3", runtimeOf(page, "MARKUP"));
+        // What is stored is what was written: the rule is applied when the page is drawn.
+        assertEquals("preact11-htm3", plain.getRuntime());
+    }
+
+    private static String runtimeOf(String page, String name) {
+        Matcher m = Pattern.compile("data-name=\"" + name + "\"[^>]*?data-runtime=\"([^\"]+)\"").matcher(page);
+        assertTrue(m.find(), "no form for " + name + " in " + page);
+        return m.group(1);
+    }
+
     /** A job whose parameter CONFIG allows no property, so a refusal names what was sent. */
     private void strictJob() throws Exception {
         WorkflowJob strict = j.createProject(WorkflowJob.class, "strict");

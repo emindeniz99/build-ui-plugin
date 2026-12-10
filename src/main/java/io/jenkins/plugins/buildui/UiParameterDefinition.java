@@ -588,20 +588,31 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         return c == null ? null : c.schemaText();
     }
 
+    /**
+     * The runtime the page loads. A form with a schema and neither a module nor html has nothing another runtime
+     * could run, so schema-form draws it, whatever {@code runtime} says: the simplest Jenkinsfile needs no
+     * runtime line. The checker and the preview follow the same rule.
+     */
+    @NonNull
+    public String getPageRuntime() {
+        FormCode c = viewCodeOrNull();
+        return c != null && c.schema() != null && c.module() == null && c.html() == null ? Runtimes.SCHEMA_FORM : runtime;
+    }
+
     /** Whether the runtime compiles templates with eval; host.js then checks that CSP allows eval. */
     public boolean isNeedsEval() {
-        return Runtimes.needsEval(runtime);
+        return Runtimes.needsEval(getPageRuntime());
     }
 
     /** False when the runtime needs eval and an admin has not allowed such runtimes. */
     public boolean isRuntimeAllowed() {
-        return Runtimes.allowed(runtime);
+        return Runtimes.allowed(getPageRuntime());
     }
 
     /** False only when an admin requires approval and this form's code has none yet. */
     public boolean isApproved() {
         FormCode c = viewCodeOrNull();
-        return c != null && FormApproval.allowed(runtime, c.module(), c.html(), c.css(), isSandboxed(), requestJob(), getName());
+        return c != null && FormApproval.allowed(getPageRuntime(), c.module(), c.html(), c.css(), isSandboxed(), requestJob(), getName());
     }
 
     /**
