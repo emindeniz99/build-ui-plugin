@@ -690,6 +690,14 @@ in `script-src` instead of `'self'`, and the same markup as `srcdoc`.
   test passes in all three engines, so their computed styles list custom
   properties.
 - Every frame costs a request to the protected endpoint and one per script.
+- A field that takes focus inside the frame can end under Jenkins's sticky
+  Build bar. `scroll-margin-block` in `jenkins-look.css` keeps a focused
+  field clear of the bar for a form in the page and has no effect across the
+  frame: tabbing through 40 fields at 1280x720 in Chromium (Playwright
+  1.65.2, 2026-12-10) left 12 of them covered in the frame, with the rule
+  and without it, and none in the page with it. A fix needs the frame to
+  tell the page where focus is, which is a change to `boot.js` and
+  `host.js`.
 
 ## 14. Forms from the repository and single-file forms (Tested)
 
