@@ -292,8 +292,19 @@ send no value take the same path. Only the timer was run for this page.
 Several reasons are joined with `; `.
 
 Read the right-hand column before you change a schema. The schema and the
-default are two texts in your Jenkinsfile, and nothing compares them when a
-build writes the parameter into the job. Before you push, open the file with
-`pnpm --dir js preview`: the page shows the controller's verdict on the
-default. For a job you configure in Jenkins, the configuration page shows the
-mismatch next to the default field.
+default are two texts in your Jenkinsfile, and Jenkins does not compare them
+when a build writes the parameter into the job. The checker does, before you
+push. For the job above with `"branch": ""` as its default:
+
+```sh
+pnpm --dir js check path/to/Jenkinsfile
+```
+
+```text
+path/to/Jenkinsfile:16:20: warning: uiParameter 'BUILD_CONFIG': defaultJson fails the schema: /branch: must have at least 1 characters. Jenkins will refuse every build started without a value for this parameter (a timer, a webhook, the build step, buildWithParameters without it), and the reason appears only in the system log. Make the default pass the schema; if people start this job only from its form, ignore this warning
+1 file(s) checked, no errors
+```
+
+It is a warning, so the exit code stays 0. For a job you configure in
+Jenkins, the configuration page shows the mismatch next to the default
+field.
