@@ -67,6 +67,9 @@ history.
   or *Certificate* credential, argument patterns, and a projection that
   keeps only the listed fields. Kubernetes, Prometheus or an internal API
   connect without a plugin release.
+- Two data sources with one ID, or two ArgoCD servers with one name, are
+  refused on the settings page. Configuration as Code logs a WARNING for
+  them, and the first answers.
 - `ui.query('dataSources')` lists what a form can query, so a form shows
   live data where it is configured and stays quiet elsewhere.
 - `ui.watch(id, args, onAnswer)` polls a provider (every 10 s by default, 5 s

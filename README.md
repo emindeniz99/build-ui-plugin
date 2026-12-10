@@ -575,7 +575,7 @@ unclassified:
 
 | Setting | Meaning |
 |---|---|
-| `id` | What forms pass to `ui.query`. A provider with the same ID answers instead, and the settings page flags the clash. Of two sources with one ID, the first answers |
+| `id` | What forms pass to `ui.query`. A provider with the same ID answers instead, and the settings page flags the clash. Each source needs its own ID, and each ArgoCD server its own name: the settings page refuses to save two with one, and Configuration as Code logs a WARNING and lets the first answer |
 | `url` | The URL, with `{placeholders}` the form fills. Scheme, host and port are fixed text. Write other braces as `%7B` and `%7D` |
 | `method` | `GET` (default) or `POST`. `POST` sends `body` as `application/json` |
 | `body` | For `POST` only: JSON with `{placeholders}` inside string values. Write an opening brace that is not a placeholder as `{` |

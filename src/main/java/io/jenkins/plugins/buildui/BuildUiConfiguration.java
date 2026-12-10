@@ -2,7 +2,12 @@ package io.jenkins.plugins.buildui;
 
 import hudson.Extension;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Function;
+import java.util.logging.Logger;
 import jenkins.model.GlobalConfiguration;
 import net.sf.json.JSONObject;
 import org.jenkinsci.Symbol;
@@ -17,6 +22,10 @@ import org.kohsuke.stapler.StaplerRequest2;
 @Restricted(NoExternalUse.class)
 public class BuildUiConfiguration extends GlobalConfiguration {
 
+    private static final Logger LOGGER = Logger.getLogger(BuildUiConfiguration.class.getName());
+    private static final String SOURCE_ID = "data source has the ID";
+    private static final String SERVER_NAME = "ArgoCD server has the name";
+
     private List<ArgoCdServer> argoCdServers = new ArrayList<>();
     private List<HttpDataSource> dataSources = new ArrayList<>();
     private boolean requireApproval;
@@ -25,6 +34,8 @@ public class BuildUiConfiguration extends GlobalConfiguration {
 
     public BuildUiConfiguration() {
         load();
+        warn(twice(SOURCE_ID, getDataSources(), HttpDataSource::getId));
+        warn(twice(SERVER_NAME, argoCdServers, ArgoCdServer::getName));
     }
 
     public static BuildUiConfiguration get() {
@@ -38,6 +49,15 @@ public class BuildUiConfiguration extends GlobalConfiguration {
     /** Stapler calls setters only for keys the form sends, and a form with no servers sends none. */
     @Override
     public boolean configure(StaplerRequest2 req, JSONObject json) throws FormException {
+        // Refused before anything is set: the later of two would never answer, and nothing would say so.
+        String sources = twice(SOURCE_ID, req.bindJSONToList(HttpDataSource.class, json.get("dataSources")), HttpDataSource::getId);
+        if (sources != null) {
+            throw new FormException(sources, "dataSources");
+        }
+        String servers = twice(SERVER_NAME, req.bindJSONToList(ArgoCdServer.class, json.get("argoCdServers")), ArgoCdServer::getName);
+        if (servers != null) {
+            throw new FormException(servers, "argoCdServers");
+        }
         argoCdServers = new ArrayList<>();
         dataSources = new ArrayList<>();
         req.bindJSON(this, json);
@@ -48,6 +68,7 @@ public class BuildUiConfiguration extends GlobalConfiguration {
     @DataBoundSetter
     public void setArgoCdServers(List<ArgoCdServer> argoCdServers) {
         this.argoCdServers = argoCdServers == null ? new ArrayList<>() : new ArrayList<>(argoCdServers);
+        warn(twice(SERVER_NAME, this.argoCdServers, ArgoCdServer::getName));
         save();
     }
 
@@ -60,6 +81,7 @@ public class BuildUiConfiguration extends GlobalConfiguration {
     @DataBoundSetter
     public void setDataSources(List<HttpDataSource> dataSources) {
         this.dataSources = dataSources == null ? new ArrayList<>() : new ArrayList<>(dataSources);
+        warn(twice(SOURCE_ID, this.dataSources, HttpDataSource::getId));
         save();
     }
 
@@ -102,6 +124,38 @@ public class BuildUiConfiguration extends GlobalConfiguration {
     public void setSandboxAll(boolean sandboxAll) {
         this.sandboxAll = sandboxAll;
         save();
+    }
+
+    /**
+     * Null, or what to tell an administrator about a name that more than one
+     * entry has. Configuration as Code and a file on disk can hold such
+     * entries; the settings page refuses to save them.
+     */
+    static <T> String twice(String what, List<T> entries, Function<T, String> name) {
+        Set<String> seen = new HashSet<>();
+        Set<String> twice = new TreeSet<>();
+        for (T entry : entries) {
+            if (!seen.add(name.apply(entry))) {
+                twice.add("'" + name.apply(entry) + "'");
+            }
+        }
+        return twice.isEmpty() ? null
+                : "More than one " + what + " " + String.join(", ", twice) + ". Only the first of them answers, so give each its own.";
+    }
+
+    /** The same for the saved sources that have this ID, for the check under the field. */
+    static String twiceSource(String id) {
+        return twice(SOURCE_ID, get().getDataSources().stream().filter(s -> s.getId().equals(id)).toList(), HttpDataSource::getId);
+    }
+
+    static String twiceServer(String name) {
+        return twice(SERVER_NAME, get().getArgoCdServers().stream().filter(s -> s.getName().equals(name)).toList(), ArgoCdServer::getName);
+    }
+
+    private static void warn(String problem) {
+        if (problem != null) {
+            LOGGER.warning(() -> SharedCalls.oneLine(problem));
+        }
     }
 
     /** The first source with this ID; later ones with the same ID never answer. */

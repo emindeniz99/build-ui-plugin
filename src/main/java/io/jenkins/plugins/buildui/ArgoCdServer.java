@@ -72,6 +72,14 @@ public class ArgoCdServer extends AbstractDescribableImpl<ArgoCdServer> {
             return "ArgoCD server";
         }
 
+        /** The saved settings: Configuration as Code can hold two servers with one name. The page refuses to save them. */
+        @POST
+        public FormValidation doCheckName(@QueryParameter String value) {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+            String twice = BuildUiConfiguration.twiceServer(Util.fixEmptyAndTrim(value) == null ? "default" : value.trim());
+            return twice == null ? FormValidation.ok() : FormValidation.error(twice);
+        }
+
         @POST
         public FormValidation doCheckUrl(@QueryParameter String value) {
             Jenkins.get().checkPermission(Jenkins.ADMINISTER);

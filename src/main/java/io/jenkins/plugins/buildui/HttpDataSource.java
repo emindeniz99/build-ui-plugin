@@ -659,7 +659,9 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
                     return FormValidation.error("'" + id + "' is a data provider's ID. The provider answers, never this source");
                 }
             }
-            return FormValidation.ok();
+            // The saved settings: Configuration as Code can hold two sources with one ID. The page refuses to save them.
+            String twice = BuildUiConfiguration.twiceSource(id);
+            return twice == null ? FormValidation.ok() : FormValidation.error(twice);
         }
 
         @POST

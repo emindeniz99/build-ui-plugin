@@ -3,6 +3,7 @@ package io.jenkins.plugins.buildui;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.cloudbees.plugins.credentials.CredentialsScope;
@@ -29,6 +30,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
 import jenkins.model.Jenkins;
+import org.htmlunit.FailingHttpStatusCodeException;
 import org.htmlunit.Page;
 import org.htmlunit.html.DomElement;
 import org.htmlunit.html.DomNode;
@@ -333,6 +335,30 @@ class DataSourcesTest {
         assertEquals(FormValidation.Kind.ERROR, descriptor.doCheckId("jenkinsRuns").kind);
         assertEquals(FormValidation.Kind.OK, descriptor.doCheckId("pods").kind);
         assertEquals(FormValidation.Kind.ERROR, descriptor.doCheckUrl("https://{host}/x").kind);
+    }
+
+    @Test
+    void twoSourcesWithOneIdAreRefusedOnThePageAndSaidInTheLog() throws Exception {
+        // Of two sources with one ID the first answers and the second never does. The administrator
+        // who added the second saw every query still go to the old URL, and nothing said why.
+        String problem = "More than one data source has the ID 'pods'. Only the first of them answers, so give each its own.";
+        try (LogRecorder log = new LogRecorder().record(BuildUiConfiguration.class, Level.WARNING).capture(100)) {
+            // As Configuration as Code sets them; an apply cannot be refused per entry.
+            BuildUiConfiguration.get().setDataSources(List.of(new HttpDataSource("pods", base + "/first"),
+                    new HttpDataSource("nodes", base + "/nodes"), new HttpDataSource(" pods ", base + "/second")));
+            assertEquals(List.of(problem), log.getMessages());
+            // What a restart reads from disk.
+            new BuildUiConfiguration();
+            assertEquals(List.of(problem, problem), log.getMessages());
+        }
+        HttpDataSource.DescriptorImpl descriptor = j.jenkins.getDescriptorByType(HttpDataSource.DescriptorImpl.class);
+        assertEquals(FormValidation.Kind.ERROR, descriptor.doCheckId("pods").kind, "the page must show which ID it is");
+        assertEquals(FormValidation.Kind.OK, descriptor.doCheckId("nodes").kind);
+
+        HtmlPage page = j.createWebClient().goTo("manage/configure");
+        FailingHttpStatusCodeException refused = assertThrows(FailingHttpStatusCodeException.class, () -> j.submit(page.getFormByName("config")));
+        assertEquals(400, refused.getStatusCode());
+        assertTrue(refused.getResponse().getContentAsString().contains("More than one data source has the ID"), refused.getResponse().getContentAsString());
     }
 
     @Test

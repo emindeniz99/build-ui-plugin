@@ -2,6 +2,7 @@ package io.jenkins.plugins.buildui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.cloudbees.plugins.credentials.CredentialsScope;
@@ -17,6 +18,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
+import org.htmlunit.FailingHttpStatusCodeException;
 import org.htmlunit.Page;
 import org.htmlunit.html.DomElement;
 import org.htmlunit.html.DomNode;
@@ -195,6 +197,28 @@ class ArgoCdAppProviderTest {
         j.submit(form);
         assertEquals(List.of(), BuildUiConfiguration.get().getArgoCdServers());
         assertEquals(List.of(), new BuildUiConfiguration().getArgoCdServers(), "the deletion must reach disk");
+    }
+
+    @Test
+    void twoServersWithOneNameAreRefusedOnThePageAndSaidInTheLog() throws Exception {
+        // The second server with a name never answers: forms that should read the new ArgoCD kept
+        // reading the old one, and its token kept being sent there, without a word anywhere.
+        String problem = "More than one ArgoCD server has the name 'default'. Only the first of them answers, so give each its own.";
+        try (LogRecorder log = new LogRecorder().record(BuildUiConfiguration.class, Level.WARNING).capture(100)) {
+            // As Configuration as Code sets them. A server without a name is called default.
+            BuildUiConfiguration.get().setArgoCdServers(List.of(BuildUiConfiguration.get().getArgoCdServers().get(0),
+                    new ArgoCdServer("", "https://argocd.example.com", null)));
+            new BuildUiConfiguration();
+            assertEquals(List.of(problem, problem), log.getMessages());
+        }
+        ArgoCdServer.DescriptorImpl descriptor = j.jenkins.getDescriptorByType(ArgoCdServer.DescriptorImpl.class);
+        assertEquals(hudson.util.FormValidation.Kind.ERROR, descriptor.doCheckName(" default").kind, "the page must show which name it is");
+        assertEquals(hudson.util.FormValidation.Kind.OK, descriptor.doCheckName("staging").kind);
+
+        HtmlPage page = j.createWebClient().goTo("manage/configure");
+        FailingHttpStatusCodeException refused = assertThrows(FailingHttpStatusCodeException.class, () -> j.submit(page.getFormByName("config")));
+        assertEquals(400, refused.getStatusCode());
+        assertTrue(refused.getResponse().getContentAsString().contains("More than one ArgoCD server has the name"), refused.getResponse().getContentAsString());
     }
 
     @Test
