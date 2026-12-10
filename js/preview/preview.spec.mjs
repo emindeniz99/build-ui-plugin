@@ -190,6 +190,69 @@ test('an error thrown while a form loads is named with the line of the Jenkinsfi
   }
 });
 
+// One page looks at several previews in turn. open() adds its listeners on every call, so the
+// tests of the examples below start the preview themselves.
+async function show(page, options, check) {
+  const preview = await startPreview({ port: 0, log: { log() {}, error() {} }, ...options });
+  try {
+    await page.goto(preview.url);
+    await check();
+  } finally {
+    await preview.close();
+  }
+}
+const example = (name, data = path.join(examples, 'preview-data.json')) => ({ target: path.join(examples, `${name}.Jenkinsfile`), data });
+
+// A query is slow on a busy controller and fails when the session ended. A card that then says
+// "Nothing deployed yet", an empty list or a blank select states a fact nobody knows, and authors
+// copy these files.
+test('an example that waits for a query, or whose query failed, says so and never that there is nothing', async ({ page }) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'build-ui-preview-e2e-'));
+  const failed = path.join(dir, 'failed.json');
+  writeFileSync(failed, JSON.stringify({
+    jenkinsRuns: { $error: 'no history today' }, gitRefs: { $error: 'no repository today' },
+    dataSources: { providers: [], argoCdServers: [] },
+  }));
+  const slow = path.join(dir, 'slow.json');
+  writeFileSync(slow, JSON.stringify({ gitRefs: {
+    $delay: 1500, branches: [{ name: 'main', sha: 'a'.repeat(40), repository: 'https://git.example.com/app.git' }], tags: [], total: { branches: 1, tags: 0 },
+  } }));
+  const form = page.locator('.build-ui-root');
+  const branch = form.locator('select[name="branch"]');
+  try {
+    await show(page, example('deploy-console', failed), async () => {
+      await expect(form.getByRole('alert')).toHaveText('Could not load the deploy history: no history today');
+      await expect(form.locator('.stop .state')).toHaveText(['Could not load', 'Could not load', 'Could not load']);
+      await expect(form.locator('[data-service="web"] .caption')).toHaveText('Could not load');
+      // "main has not passed staging yet" would be one more guess.
+      await form.locator('label[data-env="prod"]').click();
+      await expect(form.locator('label[data-env="prod"] input')).toBeChecked();
+      await expect(form.locator('.note')).toHaveCount(0);
+    });
+    await show(page, example('parallel-envs', failed), async () => {
+      await expect(form.getByRole('alert')).toHaveText('Could not load the build history: no history today');
+      await expect(form.locator('[data-env="env-6"] .state')).toHaveText('Could not load');
+    });
+    await show(page, example('release', failed), async () => {
+      await expect(form.getByRole('alert')).toHaveText('Could not load the branches and tags: no repository today');
+      // The select keeps the value the form came with, so the build still gets the default branch.
+      await expect(branch.locator('option:checked')).toHaveText('Could not load');
+      await expect(branch).toHaveValue('main');
+      await expect(branch).toBeDisabled();
+    });
+    await show(page, example('reference', failed), async () => {
+      await expect(form.getByRole('alert')).toHaveText('Could not load the recent builds: no history today');
+    });
+    await show(page, example('release', slow), async () => {
+      await expect(branch.locator('option:checked')).toHaveText('Loading…');
+      await expect(branch.locator('option')).toHaveText(['main']);
+      await expect(branch).toHaveValue('main');
+    });
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
 test('formFrom folder: form.html renders split under CSP, and an edit reloads the page', async ({ page }) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'build-ui-preview-e2e-'));
   cpSync(path.join(examples, 'form-from/forms/deploy'), dir, { recursive: true });

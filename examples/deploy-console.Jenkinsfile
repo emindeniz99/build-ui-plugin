@@ -153,7 +153,7 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
     const [argo, setArgo] = useState(false)
     const [cluster, setCluster] = useState({})
     useEffect(() => {
-      ui.query('jenkinsRuns', { job: ui.job, limit: 50, parameter: ui.name }).then(setRuns, (e) => { setRuns([]); setError(e.message) })
+      ui.query('jenkinsRuns', { job: ui.job, limit: 50, parameter: ui.name }).then(setRuns, (e) => setError(e.message))
       // Without an ArgoCD server the cards simply show no live status.
       ui.query('dataSources').then((d) => setArgo(d.argoCdServers.includes('default')), () => {})
     }, [])
@@ -179,7 +179,8 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
     const env = ENVS.find((e) => e.id === c.env)
     const strategy = STRATEGIES.find((s) => s.id === c.strategy)
     const staged = deploys.find((run) => run.result === 'SUCCESS' && run.config.env === 'staging' && run.config.ref === c.ref)
-    const loading = runs === null
+    // Unknown is not none: without the history no card says that nothing was deployed.
+    const unknown = runs ? null : error ? 'Could not load' : 'Loading…'
 
     return html`<div class="console">
       ${error && html`<p class="alert" role="alert">Could not load the deploy history: ${error}</p>`}
@@ -202,7 +203,7 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
               <span class="name">${s.id}</span>
               <span class="what">${s.what}</span>
               <span class="now">
-                <span class="caption">${loading ? 'Loading…' : live ? `On ${env.name}` : `Not on ${env.name} yet`}</span>
+                <span class="caption">${unknown || (live ? `On ${env.name}` : `Not on ${env.name} yet`)}</span>
                 ${live && html`<span class="ver">${on && live.config.ref !== c.ref
                   ? html`${live.config.ref} <span class="to">→ ${c.ref || '…'}</span>`
                   : `${live.config.ref} #${live.number}`}</span>`}
@@ -223,14 +224,14 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
             <input type="radio" name="env" value=${e.id} checked=${c.env === e.id} onChange=${() => set({ env: e.id })} />
             <span class="face"><${Tick} />
               <span class="env">${e.name}</span>
-              <span class="state">${loading ? 'Loading…' : last
+              <span class="state">${unknown || (last
                 ? html`<span class=${'dot ' + dot} aria-hidden="true"></span>${last.config.ref}`
-                : 'Nothing deployed yet'}</span>
+                : 'Nothing deployed yet')}</span>
               ${last && html`<span class="when">#${last.number} ${word} ${ago(last.timestamp)}</span>`}
             </span>
           </label>`
         })}</div>
-        ${c.env === 'prod' && !loading && html`<p class=${staged ? 'note ok' : 'note'}>
+        ${c.env === 'prod' && !unknown && html`<p class=${staged ? 'note ok' : 'note'}>
           <span class=${staged ? 'dot ok' : 'dot warn'} aria-hidden="true"></span>
           <span>${staged
             ? html`<b>${c.ref}</b> passed staging in #${staged.number}.`

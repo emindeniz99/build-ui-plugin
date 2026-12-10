@@ -372,7 +372,7 @@ JenkinsRule tests, 8 browser tests).
    `buildWithParameters` and the Pipeline `build` step; invalid values
    rejected on each path. Passed: `UiParameterTest` and the browser suite.
 5. The reference form in about 60 Jenkinsfile lines. Passed:
-   `examples/reference.Jenkinsfile` has 53 lines.
+   `examples/reference.Jenkinsfile` has 58 lines.
 
 ## 10. Not built yet
 

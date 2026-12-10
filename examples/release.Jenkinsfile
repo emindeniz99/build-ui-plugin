@@ -88,7 +88,7 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
     const [error, setError] = useState(null)
     useEffect(() => {
       ui.query('gitRefs', { job: ui.job, tags: 'v*', sort: 'version-desc', limit: 50 })
-        .then(setRefs, (e) => { setRefs({ branches: [], tags: [] }); setError(e.message) })
+        .then(setRefs, (e) => setError(e.message))
     }, [])
     const set = (patch) => {
       const next = { ...c, ...patch }
@@ -96,22 +96,24 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
       setC(next)
       ui.setValue(next)
     }
-    const options = (list) => refs ? list.map((r) => html`<option key=${r.name}>${r.name}</option>`) : html`<option>Loading…</option>`
+    // Unknown is not none: without the lists each select says so and keeps the value it has.
+    const options = (list, value) => refs ? list.map((r) => html`<option key=${r.name}>${r.name}</option>`)
+      : html`<option value=${value}>${error ? 'Could not load' : 'Loading…'}</option>`
     const target = c.override || next(c.baseTag, c.bump)
     const badOverride = c.override && !VERSION.test(c.override)
 
     return html`<div class="console">
-      ${error && html`<p class="alert" role="alert">${error}</p>`}
+      ${error && html`<p class="alert" role="alert">Could not load the branches and tags: ${error}</p>`}
 
       <fieldset class="step">
         <legend><span class="num">01</span> Start from</legend>
         <div class="pair">
           <label class="field">Branch to build
             <select name="branch" value=${c.branch} disabled=${!refs} onChange=${(e) => set({ branch: e.currentTarget.value })}>
-              ${options(refs?.branches)}</select></label>
+              ${options(refs?.branches, c.branch)}</select></label>
           <label class="field">Count from tag
             <select name="baseTag" value=${c.baseTag} disabled=${!refs} onChange=${(e) => set({ baseTag: e.currentTarget.value })}>
-              ${options(refs?.tags)}</select></label>
+              ${options(refs?.tags, c.baseTag)}</select></label>
         </div>
       </fieldset>
 

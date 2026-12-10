@@ -45,7 +45,7 @@ the checker, the preview and the types, and 3 browser tests of the preview;
 all passed on 2.541.1, the browser tests in Chromium. Maven reports 203 Java
 tests: our 193 plus 10 that the plugin parent generates, one of them
 skipped. The reference form is [`examples/reference.Jenkinsfile`](./examples/reference.Jenkinsfile)
-(56 lines). Design, measurements and open questions:
+(58 lines). Design, measurements and open questions:
 [`docs/design.md`](./docs/design.md).
 
 Browser support: the browser tests pass in CI in Chromium, Firefox and WebKit
@@ -62,7 +62,7 @@ with requests made without CORS, such as images.
 
 | File | What it shows |
 |---|---|
-| [`examples/reference.Jenkinsfile`](./examples/reference.Jenkinsfile) | The ease test: conditional field, multi-select, server data and a reusable section in 56 lines |
+| [`examples/reference.Jenkinsfile`](./examples/reference.Jenkinsfile) | The ease test: conditional field, multi-select, server data and a reusable section in 58 lines |
 | [`examples/parallel-envs.Jenkinsfile`](./examples/parallel-envs.Jenkinsfile) | Build one branch for several test environments: each environment's card shows its last build (from `jenkinsRuns` history) and what the new build replaces, a filter with select and clear shown, service toggles, a deploy switch and a one-sentence review |
 | [`examples/deploy-console.Jenkinsfile`](./examples/deploy-console.Jenkinsfile) | The showcase: a three-step deploy console in Jenkins's design language, light and dark. What runs where comes from the job's own deploys (`jenkinsRuns`); production checks that the ref passed staging, and a review spells out the plan. With an ArgoCD server named `default`, each service card shows the live health and sync of `<service>-<environment>` through `ui.watch` |
 | [`examples/release.Jenkinsfile`](./examples/release.Jenkinsfile) | Cut a release: branch and base tag from `gitRefs` (newest version first), patch, minor and major cards that each show the version they make, a special-version override, and `x-git-ref` so the controller rejects refs that do not exist |

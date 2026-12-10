@@ -18,7 +18,8 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
   function App() {
     const [c, setC] = useState(ui.value)
     const [runs, setRuns] = useState([])
-    useEffect(() => { ui.query('jenkinsRuns', { job: ui.job, limit: 3 }).then(setRuns, () => {}) }, [])
+    const [error, setError] = useState(null)
+    useEffect(() => { ui.query('jenkinsRuns', { job: ui.job, limit: 3 }).then(setRuns, (e) => setError(e.message)) }, [])
     const set = (patch) => {
       const next = { ...c, ...patch }
       if (!next.deploy) delete next.env
@@ -41,6 +42,7 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
           ${['dev', 'staging', 'prod'].map((e) => html`<option>${e}</option>`)}</select></label>`}
       <//>
       <${Section} title="Recent builds">
+        ${error && html`<p role="alert">Could not load the recent builds: ${error}</p>`}
         <ul class="runs">${runs.map((r) => html`<li class=${r.result === 'SUCCESS' ? 'ok' : r.result ? 'bad' : ''}>#${r.number} ${r.result || 'running'}</li>`)}</ul>
       <//>`
   }

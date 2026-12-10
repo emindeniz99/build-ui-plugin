@@ -115,7 +115,7 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
     const [runs, setRuns] = useState(null)
     const [error, setError] = useState(null)
     useEffect(() => {
-      ui.query('jenkinsRuns', { job: ui.job, limit: 50, parameter: ui.name }).then(setRuns, (e) => { setRuns([]); setError(e.message) })
+      ui.query('jenkinsRuns', { job: ui.job, limit: 50, parameter: ui.name }).then(setRuns, (e) => setError(e.message))
     }, [])
     const builds = useMemo(() => (runs || []).filter((run) => run.config), [runs])
     const lastByEnv = useMemo(() => {
@@ -126,7 +126,8 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
     const branches = [...new Set(builds.map((run) => run.config.branch))].slice(0, 4)
     const set = (patch) => { const next = { ...c, ...patch }; setC(next); ui.setValue(next) }
     const shown = ENVS.filter((e) => e.includes(search.trim()))
-    const loading = runs === null
+    // Unknown is not none: without the history no card says that nothing was built.
+    const unknown = runs ? null : error ? 'Could not load' : 'Loading…'
     const where = c.envs.length > 4 ? `${c.envs.length} environments` : and.format(c.envs)
     const from = html`<b>${and.format(c.services)}</b> from <b class="mono">${c.branch || '…'}</b>`
 
@@ -167,9 +168,9 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
             <input type="checkbox" name=${env} checked=${on} onChange=${() => set({ envs: toggle(ENVS, c.envs, env) })} />
             <span class="face"><${Tick} />
               <span class="name">${env}</span>
-              <span class="state">${loading ? 'Loading…' : last
+              <span class="state">${unknown || (last
                 ? html`<span class=${'dot ' + dot} aria-hidden="true"></span><span class="ref" title=${last.config.branch}>${last.config.branch}</span>`
-                : html`<span class="none">Nothing built yet</span>`}</span>
+                : html`<span class="none">Nothing built yet</span>`)}</span>
               ${on && last && last.config.branch !== c.branch && html`<span class="change">→ ${c.branch || '…'}</span>`}
               ${last && html`<span class="when">#${last.number} ${word} ${ago(last.timestamp)}</span>`}
             </span>
