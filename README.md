@@ -821,9 +821,18 @@ Groovy escapes such as `\d` that Jenkins cannot compile, unknown
 runtimes, a `sandbox` that is not `true` or `false`, and `sandbox: true`
 on a form with no code to sandbox. A `pattern` that JavaScript cannot compile gets a warning, since
 the controller compiles it as Java. It warns about runtimes that need eval. It reads string literals only; a field built from
-variables or a `"${…}"` GString gets a warning. It does not check `defaultJson`
-against the schema; the controller does that when a build uses the default. A
+variables or a `"${…}"` GString gets a warning. A
 file with no `uiParameter` or `uiPanel` call fails the check.
+
+The checker also checks each parameter's default against its schema:
+`defaultJson`, `{}` when there is none, or the `default.json` of a `formFrom`
+folder on disk. A default that fails gets a warning, not an error. The
+controller accepts such a job and then refuses every build started without a
+value for the parameter (a timer, a webhook, the `build` step,
+`buildWithParameters` without it), and the reason appears only in the system
+log. If people start the job only from its form, ignore the warning. The
+check runs `pattern` as a JavaScript regular expression, so a default that
+only a `pattern` refuses "may fail", and it does not check `x-git-ref`.
 
 ### Preview a form locally
 

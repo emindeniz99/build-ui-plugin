@@ -12,6 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { build } from 'esbuild';
+import { validate } from '../preview/schema.mjs';
 
 export const contract = JSON.parse(readFileSync(
   new URL('../../src/main/resources/io/jenkins/plugins/buildui/contract.json', import.meta.url), 'utf8'));
@@ -271,6 +272,28 @@ export function parseJson(field, text, report) {
   };
   count(value);
   return value;
+}
+
+/**
+ * Warns when a parameter's default fails its schema. The controller accepts
+ * such a job, and QueueGuard and RefGuard then refuse every build that would
+ * use the default and only log why. `value` is undefined when the parameter
+ * sets no default (the controller uses {}), and `name` is the field or file
+ * the default comes from. x-git-ref needs the controller and is not checked.
+ */
+function checkDefault(schema, value, name, report) {
+  // checkSchema already reports a pattern that JavaScript cannot compile.
+  const messages = validate(schema, value === undefined ? {} : value)
+    .filter((m) => !m.includes('does not compile as a JavaScript regular expression'));
+  if (messages.length === 0) return;
+  // The controller runs pattern as a Java regular expression, so a miss found here may not be one there.
+  const pattern = (m) => m.includes(': must match ');
+  const sure = !messages.every(pattern);
+  report('warning', `${value === undefined ? `the default {} (no ${name})` : name} ${sure ? 'fails' : 'may fail'} the schema: `
+    + messages.map((m) => (pattern(m) ? `${m} (may differ on the controller, which runs pattern as a Java regular expression)` : m)).join('; ')
+    + `. Jenkins ${sure ? 'will' : 'may'} refuse every build started without a value for this parameter (a timer, a webhook,`
+    + ' the build step, buildWithParameters without it), and the reason appears only in the system log.'
+    + ' Make the default pass the schema; if people start this job only from its form, ignore this warning');
 }
 
 async function checkModule(text, report, reportAt) {
@@ -568,11 +591,16 @@ async function checkFolder(root, rel, runtime, report) {
     report('error', `${rel} has no form.mjs and no <script type="module"> in form.html; a form needs a module unless runtime is 'schema-form'`);
   }
   let schema;
+  let schemaOk = schemaText !== null;
   if (schemaText !== null) {
-    schema = parseJson('schema.json', schemaText, at('schema.json'));
-    if (schema !== undefined) checkSchema(schema, '', at('schema.json'));
+    const schemaAt = (level, message) => { if (level === 'error') schemaOk = false; at('schema.json')(level, message); };
+    schema = parseJson('schema.json', schemaText, schemaAt);
+    if (schema !== undefined) checkSchema(schema, '', schemaAt);
   }
-  if (defaultText !== null) parseJson('default.json', defaultText, at('default.json'));
+  const defaultValue = defaultText === null ? undefined : parseJson('default.json', defaultText, at('default.json'));
+  if (schemaOk && (defaultText === null || defaultValue !== undefined)) {
+    checkDefault(schema, defaultValue, 'default.json', defaultText === null ? (level, message) => report(level, `${rel}: ${message}`) : at('default.json'));
+  }
   if (runtime === 'schema-form' && schema?.type !== 'object') {
     report('error', `runtime 'schema-form' needs ${rel}/schema.json with "type": "object"`);
   }
@@ -629,14 +657,19 @@ export async function checkSource(src, { root } = {}) {
 
     const schemaToken = field('schema');
     let schema;
+    let schemaOk = Boolean(schemaToken);
     if (schemaToken) {
-      const at = (level, message) => report(level, message, schemaToken.start);
+      const at = (level, message) => { if (level === 'error') schemaOk = false; report(level, message, schemaToken.start); };
       schema = parseJson('schema', schemaToken.value, at);
       if (schema !== undefined) checkSchema(schema, '', at);
     }
     for (const key of ['defaultJson', 'data']) {
       const token = field(key);
-      if (token) parseJson(key, token.value, (level, message) => report(level, message, token.start));
+      const value = token ? parseJson(key, token.value, (level, message) => report(level, message, token.start)) : undefined;
+      // A default the checker could not read (a variable, bad JSON) is not checked; a missing one is {}.
+      if (key === 'defaultJson' && schemaOk && call.name === 'uiParameter' && !('formFrom' in call.args) && (token ? value !== undefined : !(key in call.args))) {
+        checkDefault(schema, value, key, (level, message) => report(level, message, token?.start));
+      }
     }
     const htmlToken = field('html');
     let htmlModule = null;

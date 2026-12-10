@@ -90,7 +90,9 @@ history.
 - Accessible: no axe violations in the reference and parallel-envs examples,
   a `schema-form` form and the error fallback; forms work with the keyboard, typing "/" included; colors follow
   the Jenkins theme and meet 4.5:1 contrast.
-- A Jenkinsfile checker: `pnpm --dir js check <file>`.
+- A Jenkinsfile checker: `pnpm --dir js check <file>`. It warns when a
+  parameter's default fails its schema, because Jenkins then refuses every
+  build started without a value for that parameter.
 - A local preview: `pnpm --dir js preview <Jenkinsfile or
   formFrom folder>` renders the forms with the plugin's own `host.js` and
   runtimes under Jenkins's enforced CSP, answers `ui.query` from a JSON file,

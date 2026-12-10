@@ -420,3 +420,55 @@ test('the CLI takes formFrom paths from the Git top level of the Jenkinsfile', (
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stdout, /ci\/Jenkinsfile:1:\d+: error: uiParameter 'DEPLOY': forms\/deploy\/form\.html has a <script> without type="module"/);
 });
+
+// ---- a default against its schema -----------------------------------------
+// The controller accepts a job whose default fails the schema. Build #1 runs,
+// and then every build that would use the default (a timer, a webhook, the
+// build step) is refused with the reason only in the system log.
+
+const REFUSED = / Jenkins will refuse every build started without a value for this parameter \(a timer, a webhook, the build step, buildWithParameters without it\), and the reason appears only in the system log\./;
+
+test('a default that fails its schema is a warning that names the messages and the builds Jenkins refuses', async () => {
+  const p = (await checkSource(read('./fixtures/default-fails-schema.Jenkinsfile'))).map((x) => [x.level, x.line, x.message]);
+  // A warning, not an error: a job that people start only from its form may have no valid default on purpose (TICKET).
+  assert.deepEqual(p.map(([level, line, message]) => [level, line, message.split('. Jenkins ')[0]]), [
+    ['warning', 11, "uiParameter 'DEPLOY': defaultJson fails the schema: /branch: must have at least 1 characters; /services: must have at least 1 items"],
+    ['warning', 13, "uiParameter 'TICKET': the default {} (no defaultJson) fails the schema: /: is missing required property 'ticket'"],
+    // Java and JavaScript regular expressions differ, so a pattern miss alone is worded as "may".
+    ['warning', 20, "uiParameter 'VERSION': defaultJson may fail the schema: /tag: must match ^v[0-9]+$ (may differ on the controller, which runs pattern as a Java regular expression)"],
+  ]);
+  assert.match(p[0][2], REFUSED);
+  assert.match(p[0][2], /Make the default pass the schema; if people start this job only from its form, ignore this warning$/);
+  assert.match(p[2][2], / Jenkins may refuse every build started without a value/);
+});
+
+test('a default the checker cannot judge gets no verdict: a variable, bad JSON, a schema with errors', async () => {
+  // A wrong "fails the schema" would send the author after a default that is fine.
+  const p = await checkSource(`
+    uiParameter(name: 'A', schema: '{"type":"object","required":["a"]}', defaultJson: defaults, module: 'export default ({ ui }) => ui.setValue({})')
+    uiParameter(name: 'B', schema: '{"type":"object","required":["a"]}', defaultJson: '{"a":', module: 'export default ({ ui }) => ui.setValue({})')
+    uiParameter(name: 'C', schema: '{"type":"object","required":"a"}', module: 'export default ({ ui }) => ui.setValue({})')
+    uiParameter(name: 'D', schema: schemaText, defaultJson: '{}', module: 'export default ({ ui }) => ui.setValue({})')`);
+  assert.deepEqual(p.filter((x) => /the schema:/.test(x.message)), []);
+});
+
+test('a formFrom folder gets the same default check, with the file names', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'build-ui-check-default-'));
+  for (const name of ['both', 'none', 'fine']) mkdirSync(path.join(root, 'forms', name), { recursive: true });
+  const schema = '{"type":"object","required":["env"],"properties":{"env":{"enum":["dev","prod"]}}}';
+  for (const name of ['both', 'none', 'fine']) {
+    writeFileSync(path.join(root, 'forms', name, 'schema.json'), schema);
+    writeFileSync(path.join(root, 'forms', name, 'form.mjs'), 'export default ({ ui }) => ui.setValue({ env: "dev" })');
+  }
+  writeFileSync(path.join(root, 'forms/both/default.json'), '{"env":"qa"}');
+  writeFileSync(path.join(root, 'forms/fine/default.json'), '{"env":"dev"}');
+  const p = await checkSource(`
+    uiParameter(name: 'A', formFrom: 'forms/both')
+    uiParameter(name: 'B', formFrom: 'forms/none')
+    uiParameter(name: 'C', formFrom: 'forms/fine')`, { root });
+  assert.deepEqual(p.map((x) => [x.level, x.message.split('. Jenkins ')[0]]), [
+    ['warning', `uiParameter 'A': forms/both/default.json: default.json fails the schema: /env: must be one of ["dev","prod"]`],
+    ['warning', `uiParameter 'B': forms/none: the default {} (no default.json) fails the schema: /: is missing required property 'env'`],
+  ]);
+  assert.match(p[0].message, REFUSED);
+});
