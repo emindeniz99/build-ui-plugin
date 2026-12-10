@@ -1276,6 +1276,21 @@ configured source make:
   forms still draw, cached answers and `jenkinsRuns` still work, queued
   builds are still checked, and a form is told "An administrator paused
   requests to other servers."
+- A request that starts a build is a form's request, so it may not list
+  refs while calls are paused or a limit is reached. It answered 400
+  "Invalid value" for a tag nobody had checked, and no person could start
+  a build of an `x-git-ref` job for as long as a pause lasted, while a
+  timer still could (measured by hand on 2.541.1, 2026-12-10). Decision,
+  2026-12-10: on the job's own `build` and `buildWithParameters` the
+  request skips a ref check it may not make, because `RefGuard` checks
+  every queued value without those limits. The request counts as one of
+  those two only when its last ancestor is the job. Every other request
+  keeps refusing: an `input` step has no queue item, and an endpoint of
+  another plugin is not known to queue (Tested:
+  `GitRefsProviderTest.aBuildStartedWhileCallsArePausedIsCheckedInTheQueueAndNotRefused`,
+  `anInputStepRefusesATagItCannotCheckWhileCallsArePaused`; each fails
+  when its half of the rule is removed). Cost: a wrong ref is then
+  refused in the queue and not on the page.
 - git-client lists refs through JGit with its global timeout, 10 minutes
   by default (Fact: `JGitAPIImpl.getRemoteReferences` in git-client 6.6.1
   passes `CliGitAPIImpl.TIMEOUT`). A thread blocked in a socket read does

@@ -28,6 +28,7 @@ import net.sf.json.JSONObject;
 import org.jenkinsci.Symbol;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
+import org.kohsuke.stapler.Ancestor;
 import org.kohsuke.stapler.AncestorInPath;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
@@ -406,6 +407,11 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
                     }
                 } catch (NoRepositoryYetException e) {
                     // Nothing to check against before the first checkout.
+                } catch (SharedCalls.Busy e) {
+                    // Over a limit or paused, so nothing was asked and the value is not known to be wrong.
+                    if (!requestQueuesABuild(job)) {
+                        errors.add((at.isEmpty() ? "/" : at) + ": " + e.getMessage());
+                    }
                 } catch (IllegalArgumentException e) {
                     errors.add((at.isEmpty() ? "/" : at) + ": " + e.getMessage());
                 }
@@ -433,6 +439,23 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
     static Job<?, ?> requestJob() {
         StaplerRequest2 req = Stapler.getCurrentRequest2();
         return req == null ? null : req.findAncestorObject(Job.class);
+    }
+
+    /**
+     * Whether the request is to the job itself, which is where core serves
+     * {@code build} and {@code buildWithParameters}. What those accept becomes
+     * a queue item, and {@link RefGuard} checks every queued value against the
+     * repository before the build starts, without the limits of a form's
+     * request. An input step, or an endpoint of another plugin, is not known to
+     * queue anything: its request is the only check, so it stays one.
+     */
+    private static boolean requestQueuesABuild(Job<?, ?> job) {
+        StaplerRequest2 req = Stapler.getCurrentRequest2();
+        if (req == null) {
+            return false;
+        }
+        List<Ancestor> ancestors = req.getAncestors();
+        return !ancestors.isEmpty() && ancestors.get(ancestors.size() - 1).getObject() == job;
     }
 
     @Override
