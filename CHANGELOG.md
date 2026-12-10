@@ -25,6 +25,10 @@ history.
 - A build's Parameters page shows the value as indented JSON, with a button
   that copies the stored value. The queue shows the first 200 characters of
   a value.
+- A job's page lists the last five builds that a value check refused or
+  cancelled in the queue, with the time, the reason and what started them,
+  for everyone who may read the job. The list is kept in memory until
+  Jenkins restarts.
 - Job DSL and Configuration as Code: a seed script or JCasC's `jobs:`
   section defines a `uiParameter` with the same fields
   (`parameters { uiParameter { name('X'); ... } }`), and the job has its form
@@ -65,6 +69,14 @@ history.
   its Jenkinsfile. Values are validated against the committed
   `schema.json`. Other job types and the `input` step show the reason and the
   JSON field.
+- A GET of `job/<name>/api/json` never reads the repository for a `formFrom`
+  default and keeps listing the parameter while the repository is down. It
+  shows the default as the form or a build last read it, or `{}`.
+- The Rebuild plugin's form shows a `formFrom` form with the old build's
+  value and checks what it submits against the committed `schema.json`.
+- When the 10-second `formFrom` cache expires, a multibranch branch job asks
+  the source only for the branch head and reads the files again when it
+  moved: 2 SCM API calls where a folder with all five files cost 14.
 
 #### Data providers
 

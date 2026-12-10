@@ -268,17 +268,36 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
     }
 
     /**
+     * The job whose repository a request reads this formFrom folder from. On a
+     * page of a build, only a form that starts a new build of that build's job
+     * reads (the Rebuild plugin's): the job must define a parameter of this
+     * name with this folder, and the job is the build's, whatever job this
+     * definition came from. An input step's parameter belongs to no job and
+     * has no branch head to read, so it is refused.
+     */
+    @CheckForNull
+    private Job<?, ?> formJob(StaplerRequest2 req) {
+        Run<?, ?> run = req.findAncestorObject(Run.class);
+        if (run == null) {
+            return req.findAncestorObject(Job.class);
+        }
+        Job<?, ?> job = run.getParent();
+        ParametersDefinitionProperty property = job.getProperty(ParametersDefinitionProperty.class);
+        if (property != null && property.getParameterDefinition(getName()) instanceof UiParameterDefinition own
+                && formFrom.equals(own.formFrom)) {
+            return job;
+        }
+        throw new IllegalArgumentException(FormFrom.UNSUPPORTED_INPUT);
+    }
+
+    /**
      * The code a page shows, read once per request so that one page shows one
-     * version even if the cache expires while it renders. The input step has
-     * no branch head to read, so formFrom is refused there.
+     * version even if the cache expires while it renders.
      */
     private FormCode requestCode() {
         StaplerRequest2 req = Stapler.getCurrentRequest2();
         if (formFrom == null || req == null) {
             return code(req == null ? null : req.findAncestorObject(Job.class));
-        }
-        if (req.findAncestorObject(Run.class) != null) {
-            throw new IllegalArgumentException(FormFrom.UNSUPPORTED_INPUT);
         }
         String key = "build-ui.code." + System.identityHashCode(this);
         Object memo = req.getAttribute(key);
@@ -289,7 +308,7 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
             throw new IllegalArgumentException(error);
         }
         try {
-            FormCode c = code(req.findAncestorObject(Job.class));
+            FormCode c = code(formJob(req));
             req.setAttribute(key, c);
             return c;
         } catch (IllegalArgumentException e) {
@@ -471,8 +490,12 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
 
     private UiParameterValue create(String value, @CheckForNull Job<?, ?> job) {
         StaplerRequest2 req = Stapler.getCurrentRequest2();
-        if (formFrom != null && req != null && req.findAncestorObject(Run.class) != null) {
-            throw new InvalidValueException("Invalid value for parameter '" + getName() + "': " + FormFrom.UNSUPPORTED_INPUT);
+        if (formFrom != null && req != null) {
+            try {
+                job = formJob(req);
+            } catch (IllegalArgumentException e) {
+                throw new InvalidValueException("Invalid value for parameter '" + getName() + "': " + e.getMessage());
+            }
         }
         List<String> errors = errorsFor(value, job);
         if (!errors.isEmpty()) {
@@ -520,11 +543,23 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
      * by {@link FormFrom#TIMEOUT_MILLIS}. In jenkins-core 2.541.1 only the
      * parameter classes, the CLI's {@code build} command and
      * {@code ParameterizedJobMixIn} (before it queues) call this; no queue class does.
+     *
+     * <p>A request that only looks ({@link #onlyLooks()}) gets the default as it
+     * was last read, or {@code {}}: no read and no error. {@link QueueGuard}
+     * refuses to queue that answer, so it never becomes a build's value.
      */
     @Override
     public UiParameterValue getDefaultParameterValue() {
-        String json = getInitialJson();
-        if (formFrom != null && defaultJson == null) {
+        String json;
+        boolean read = true;
+        if (formFrom == null || defaultJson != null) {
+            json = getInitialJson();
+        } else if (onlyLooks()) {
+            Job<?, ?> job = ownerJob();
+            String last = job == null ? null : FormFrom.lastDefault(job, formFrom);
+            json = last == null ? "{}" : last;
+            read = false;
+        } else {
             try {
                 Job<?, ?> job = requestJob();
                 String d = (job != null ? requestCode() : code(ownerJob())).defaultJson();
@@ -538,7 +573,26 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         } catch (IllegalArgumentException e) {
             LOGGER.fine(() -> "Default of " + getName() + " is not JSON: " + e.getMessage());
         }
-        return new UiParameterValue(getName(), json, getDescription());
+        return read ? new UiParameterValue(getName(), json, getDescription()) : UiParameterValue.notRead(getName(), json, getDescription());
+    }
+
+    /**
+     * Whether the current request only looks at the job. The REST API exports
+     * the default with every job it lists, and monitors poll it, so a GET must
+     * not contact the repository or fail: each poll cost SCM calls with nobody
+     * on the form, and a repository that was down dropped the parameter from
+     * the answer. {@code buildWithParameters} is the one GET that starts a
+     * build (with the job's trigger token) and takes the default when the
+     * request has no value. Any other method may start a build (the CLI over
+     * HTTP, a script, another plugin's webhook), which needs the real default.
+     */
+    private static boolean onlyLooks() {
+        StaplerRequest2 req = Stapler.getCurrentRequest2();
+        if (req == null || !("GET".equals(req.getMethod()) || "HEAD".equals(req.getMethod()))) {
+            return false;
+        }
+        String uri = req.getRequestURI();
+        return !uri.endsWith("/buildWithParameters") && !uri.endsWith("/buildWithParameters/");
     }
 
     @Override

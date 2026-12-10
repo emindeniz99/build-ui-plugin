@@ -36,6 +36,8 @@ import org.kohsuke.accmod.restrictions.NoExternalUse;
  * workspace or an agent, through {@link Reader}. One read per job and folder is
  * cached for {@link #CACHE_MILLIS} and shared by the page, the submit check and
  * {@link RefGuard}, so all three see the same version within that window.
+ * After it, a reader that can ({@link Revisions}) says which revision the job
+ * reads now, and the files are read again only when that changed.
  */
 public final class FormFrom {
 
@@ -51,7 +53,8 @@ public final class FormFrom {
 
     private static final Pattern PATH = Pattern.compile("[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*");
 
-    static final String UNSUPPORTED_INPUT = "formFrom works on Build with Parameters only; the input step cannot read a form from the repository";
+    static final String UNSUPPORTED_INPUT = "formFrom works where a new build of the job starts, on Build with Parameters and Rebuild;"
+            + " the input step cannot read a form from the repository, so write its form inline";
 
     /** The files of a formFrom folder at one revision; a file that does not exist is null. */
     public record Files(String revision, @CheckForNull String module, @CheckForNull String html, @CheckForNull String css,
@@ -76,7 +79,29 @@ public final class FormFrom {
         Files read(@NonNull Job<?, ?> job, @NonNull String path) throws IOException, InterruptedException;
     }
 
-    private record Cached(long at, @CheckForNull FormCode code, @CheckForNull String error) {}
+    /**
+     * A reader that can tell, for less than reading the files, what
+     * {@link Reader#read} would read for a job now. Not part of the API
+     * other plugins use: {@link ScmFormReader} implements it, and a reader
+     * from another plugin is read again whenever its entry has expired.
+     */
+    interface Revisions {
+        /**
+         * The revision {@code job} reads now, or null when the reader cannot
+         * tell. The answer is kept with the cached folder and compared with
+         * {@code equals} when the entry has expired, so it names content
+         * that cannot change under it: a commit, never a branch.
+         */
+        @CheckForNull
+        Object revision(@NonNull Job<?, ?> job) throws IOException, InterruptedException;
+
+        /** Reads the folder at {@code revision}, the answer {@link #revision} gave a moment ago, so the files are the ones it stands for. */
+        @NonNull
+        Files read(@NonNull Job<?, ?> job, @NonNull String path, @NonNull Object revision) throws IOException, InterruptedException;
+    }
+
+    /** {@code revision} is set only when the files were read at it: what they gave, an error in them included, then holds while the head stays there. */
+    private record Cached(long at, @CheckForNull Object revision, @CheckForNull FormCode code, @CheckForNull String error) {}
 
     private static final Map<String, Cached> CACHE = new LinkedHashMap<>(64, 0.75f, true) {
         @Override
@@ -151,6 +176,20 @@ public final class FormFrom {
         }
     }
 
+    /**
+     * The {@code default.json} of the last read of {@code path} for {@code job},
+     * however old, or null when there is none or that read failed. Never
+     * reads: for answers that only describe the job, such as the REST API.
+     */
+    @CheckForNull
+    static String lastDefault(Job<?, ?> job, String path) {
+        synchronized (CACHE) {
+            Cached cached = CACHE.get(job.getFullName() + "\n" + path);
+            FormCode code = cached == null ? null : cached.code();
+            return code == null ? null : code.defaultJson();
+        }
+    }
+
     private static FormCode result(Cached entry) {
         if (entry.error() != null) {
             throw new IllegalArgumentException(entry.error());
@@ -160,18 +199,33 @@ public final class FormFrom {
 
     /** Runs on a pool thread, never on a thread that holds the queue lock. */
     private static Cached load(String key, Job<?, ?> job, String path) {
+        Cached old;
+        synchronized (CACHE) {
+            old = CACHE.get(key);
+        }
         Cached entry;
+        Object revision = null;
         Files files = null;
         try (ACLContext ignored = ACL.as2(ACL.SYSTEM2)) {
             ExtensionList<Reader> readers = ExtensionList.lookup(Reader.class);
             if (readers.isEmpty()) {
                 entry = error(job, path, "formFrom needs the Pipeline and SCM API plugins");
             } else {
-                files = readers.get(0).read(job, path);
-                Files read = files;
-                LOGGER.fine(() -> "Read formFrom '" + path + "' of " + job.getFullName() + " at " + read.revision());
-                entry = new Cached(System.currentTimeMillis(), FormCode.of(files.module(), files.html(), files.css(),
-                        files.schema(), files.defaultJson(), true), null);
+                Reader reader = readers.get(0);
+                Revisions revisions = reader instanceof Revisions r ? r : null;
+                revision = revisions == null ? null : revisions.revision(job);
+                if (revision != null && old != null && revision.equals(old.revision())) {
+                    // Files at a revision never change, so one lookup of the head stands in for reading them all again.
+                    Object same = revision;
+                    LOGGER.fine(() -> "formFrom '" + path + "' of " + job.getFullName() + " is still at " + same);
+                    entry = new Cached(System.currentTimeMillis(), revision, old.code(), old.error());
+                } else {
+                    files = revision == null ? reader.read(job, path) : revisions.read(job, path, revision);
+                    Files read = files;
+                    LOGGER.fine(() -> "Read formFrom '" + path + "' of " + job.getFullName() + " at " + read.revision());
+                    entry = new Cached(System.currentTimeMillis(), revision, FormCode.of(files.module(), files.html(), files.css(),
+                            files.schema(), files.defaultJson(), true), null);
+                }
             }
         } catch (IllegalArgumentException e) {
             String message = String.valueOf(e.getMessage());
@@ -179,8 +233,10 @@ public final class FormFrom {
                 // Not the reader's own reason but one from SCM code, which may quote a remote URL with its token.
                 entry = hidden(job, path, e);
             } else {
-                // The reader's reason, or what is wrong with the files' content.
-                entry = error(job, path, message.startsWith("formFrom") ? message : "formFrom '" + path + "': " + message);
+                // The reader's reason, or what is wrong with the files' content. Only the second is kept for the
+                // revision: a reason from the reader may pass while the head stays where it is.
+                entry = new Cached(System.currentTimeMillis(), files == null ? null : revision, null,
+                        error(job, path, message.startsWith("formFrom") ? message : "formFrom '" + path + "': " + message).error());
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -203,7 +259,7 @@ public final class FormFrom {
 
     private static Cached error(Job<?, ?> job, String path, String message) {
         LOGGER.fine(() -> job.getFullName() + " formFrom '" + path + "': " + message);
-        return new Cached(System.currentTimeMillis(), null, message);
+        return new Cached(System.currentTimeMillis(), null, null, message);
     }
 
     /** Why a job of this kind cannot read a formFrom folder. */
@@ -239,12 +295,32 @@ public final class FormFrom {
         public void onDeleted(Item item) {
             forget(item.getFullName());
         }
+
+        /**
+         * A changed configuration may point the job, or every job in a folder,
+         * at another repository, and that one may give other files the same
+         * revision. So an entry must not outlive the configuration it was read with.
+         */
+        @Override
+        public void onUpdated(Item item) {
+            String name = item.getFullName();
+            synchronized (CACHE) {
+                CACHE.keySet().removeIf(key -> key.startsWith(name + "\n") || key.startsWith(name + "/"));
+            }
+        }
     }
 
     /** Forgets every read, as an expired cache does. For tests. */
     static void clearCache() {
         synchronized (CACHE) {
             CACHE.clear();
+        }
+    }
+
+    /** Makes every entry as old as {@link #CACHE_MILLIS} passing does, and keeps it. For tests. */
+    static void expireCache() {
+        synchronized (CACHE) {
+            CACHE.replaceAll((key, cached) -> new Cached(0, cached.revision(), cached.code(), cached.error()));
         }
     }
 
@@ -257,7 +333,7 @@ public final class FormFrom {
     /** Puts an entry without reading, to test the bound. For tests. */
     static void remember(String key) {
         synchronized (CACHE) {
-            CACHE.put(key, new Cached(System.currentTimeMillis(), null, "test"));
+            CACHE.put(key, new Cached(System.currentTimeMillis(), null, null, "test"));
         }
     }
 }
