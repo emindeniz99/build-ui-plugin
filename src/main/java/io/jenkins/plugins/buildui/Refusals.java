@@ -146,6 +146,12 @@ public final class Refusals {
             return Job.class;
         }
 
+        /** So a lookup of any other action of a job, which Jenkins makes all the time, does not come here. */
+        @Override
+        public Class<? extends Action> actionType() {
+            return RefusalsAction.class;
+        }
+
         @Override
         public Collection<? extends Action> createFor(Job job) {
             synchronized (BY_JOB) {
