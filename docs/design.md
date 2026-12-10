@@ -28,13 +28,13 @@ part of this repository. Where the two disagree, this document wins.
 | Core | Framework-agnostic; knows only the `mount` contract (section 2) | A runtime can come and go without a core rewrite. |
 | v1 runtimes | `none`, `preact11-htm3`, `schema-form` and `alpine3-csp` | One stable React-style renderer, plain JS, a no-JS tier, and Alpine's CSP build, which passed strict CSP in section 6. |
 | Later runtimes | `solid2-html` not planned: it lost the comparison in section 7 | Four times larger, and breaks plain custom elements even when they are defined first. |
-| Eval runtimes (Vue, Alpine) | `alpine3` and `vue3` ship behind `allowEvalRuntimes`, a global admin setting, off by default (section 12) | Before 2.591 Jenkins runs CSP in report-only mode by default, so these would work for months and break on the day an admin enforces CSP or upgrades to a version that enforces it by default. The plugin never adds `unsafe-eval` to the policy. |
+| Eval runtimes (Vue, Alpine) | `alpine3` and `vue3` ship behind `allowEvalRuntimes`, a global admin setting, off by default (section 12) | Before 2.591 Jenkins runs CSP in report-only mode by default, so these would work for months and break on the day an admin enforces CSP or upgrades to a version that enforces it by default. The plugin never adds `unsafe-eval` to the policy. Labelled experimental on 2026-12-10 (role review, C10): the README, the settings page, the admin guide and the CHANGELOG say so, and that a Jenkins which enforces CSP by default blocks them. Open: whether to cut both and the setting before 0.1.0 (the panel voted 5 to 2 for a cut; the owner decides). |
 | Component library | None in v1; packs (Web Awesome and others) stay possible later | Both motivating forms need inputs, checkboxes and cards only. |
 | Approval of form code | An admin setting, off by default (owner, 2026-10-23), built on script-security | The owner trusts everyone with push access and wants no friction by default; other Jenkins setups can opt in. |
 | Sandbox for form code | Opt-in: `sandbox: true` on `uiParameter` and `uiPanel`, or the admin setting *Run all form code in a sandbox* (`sandboxAll`, JCasC). Off by default. The code renders in `<iframe sandbox="allow-scripts">` (owner, 2026-10-23: isolated iframe, not DOM mirroring). Section 12. | An opaque-origin frame has no cookies, no Jenkins API and no access to the page, and needs no change to Jenkins's CSP. Mirroring a worker's DOM into the page would need a renderer of our own and is not built. |
 | Surfaces, in order | Build with Parameters form, then the `input` step, then panels on the build page (`uiPanel` step). All three are built. | The `input` step is the same form problem; build-page panels are a different product. |
 | Declarative no-JS tier | Built as the `schema-form` runtime, which exports `mount` itself, so a job needs no module | It needs nothing from the core and proves the contract with a second consumer. |
-| Data providers | `DataProvider` extension point; ships `jenkinsRuns` (Item/Read), `gitRefs` (Item/Build, optional Git plugin) and `argoCdApp` (admin-configured servers) | No provider takes a URL from the browser: `gitRefs` takes a job, plus a glob that picks among that job's remotes (section 16); `argoCdApp` takes a server name and an app name matched against an admin glob. That rules out SSRF through providers, and credentials stay on the controller. Admin-configured HTTP sources, discovery and `ui.watch`: section 17. |
+| Data providers | `DataProvider` extension point; ships `jenkinsRuns` (Item/Read), `gitRefs` (Item/Build, optional Git plugin) and `argoCdApp` (admin-configured servers; labelled experimental on 2026-12-10, role review C10: it may change or be removed in a later release) | No provider takes a URL from the browser: `gitRefs` takes a job, plus a glob that picks among that job's remotes (section 16); `argoCdApp` takes a server name and an app name matched against an admin glob. That rules out SSRF through providers, and credentials stay on the controller. Admin-configured HTTP sources, discovery and `ui.watch`: section 17. |
 | Git Parameter parity | `gitRefs` gains `repository`, `search`, `offset` and a `total` count; `x-git-repository` narrows `x-git-ref`. A JenkinsRule test compares both plugins' lists on one repository (section 16) | The RFC: "do not replace it until parity is demonstrated". |
 | Forms kept in the repository | `formFrom: '<folder>'` reads `form.mjs`, `form.html`, `form.css`, `schema.json` and `default.json` from the head of the job's branch through the SCM API (owner, 2026-10-27); section 14 | Jenkins stores parameter definitions in the job, so an inline form changes only after a build runs the new Jenkinsfile. Reading the branch head shows a push on the next page load. |
 | Single-file form | One `<script type="module">` and any `<style>` in `html` or `form.html` are split out on the controller (owner, 2026-10-27); section 14 | No browser loads HTML modules, and Jenkins's CSP blocks inline scripts. Design choice, not measured here. |
@@ -1468,7 +1468,7 @@ contract; [`extending.md`](./extending.md) is the guide for plugin authors.
 
 ### Public API
 
-| API | What another plugin does | Within a major version (section 11) |
+| API | What another plugin does | Within a major version, from 1.0 on (section 11) |
 |---|---|---|
 | `DataProvider`: `getId()`, `query(JsonNode args)` | Extends it and registers it with `@Extension` | Both methods keep their signatures. `/build-ui/query/<id>?args=<json>` keeps its rules: Overall/Read, 400 with `{"error": "<message>"}` for an `IllegalArgumentException`, 403 with `{"error": "<message>"}` for an `AccessDeniedException`, 404 for an unknown ID, the answer written as JSON with `Cache-Control: no-store` |
 | `FormFrom.Reader`: `read(Job, String)` | Implements it for a store that `ScmFormReader` cannot read | The method keeps its signature, and the caller keeps the rules below |
@@ -1496,6 +1496,19 @@ fails another plugin's build when it uses one. `FormFrom` itself carries
 none, because `Reader` and `Files` nest in it; its other members are
 package-private. `ApiSurfaceTest` fails when a new public type is neither
 in the table nor marked (Tested).
+
+Decided 2026-12-10 (role review, C10): the three Java types carry
+`@Restricted(Beta.class)` until 1.0. A 0.x release may change them, and
+the CHANGELOG says so when one does; the third column holds from 1.0 on.
+Another plugin's build fails at its access-modifier check unless its POM
+sets `<useBeta>true</useBeta>` (Fact: `Beta.error` in
+access-modifier-annotation 1.35 skips types of the inspected module and
+reads the property `useBeta`; the plugin parent POM 6.2250 passes that
+property to the checker. Not run against a second plugin's build).
+build-ui's own code and tests are the inspected module, so they need no
+property. `ApiSurfaceTest` fails when one of the three loses the mark,
+when another public type is not `NoExternalUse`, and when the guide stops
+showing the property (Tested).
 
 Not an extension point (decided 2026-12-03): runtimes. `contract.json` fixes
 the list, and each runtime is part of the contract: the checker knows its

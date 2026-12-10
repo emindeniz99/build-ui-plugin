@@ -24,6 +24,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
 import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.Beta;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
@@ -53,11 +54,18 @@ public final class FormFrom {
 
     static final String UNSUPPORTED_INPUT = "formFrom works on Build with Parameters only; the input step cannot read a form from the repository";
 
-    /** The files of a formFrom folder at one revision; a file that does not exist is null. */
+    /** The files of a formFrom folder at one revision; a file that does not exist is null. Beta until 1.0, as {@link Reader}. */
+    @Restricted(Beta.class)
     public record Files(String revision, @CheckForNull String module, @CheckForNull String html, @CheckForNull String css,
             @CheckForNull String schema, @CheckForNull String defaultJson) {}
 
-    /** Reads a formFrom folder of a job's repository; {@link ScmFormReader} implements it when Pipeline and the SCM API are installed. */
+    /**
+     * Reads a formFrom folder of a job's repository; {@link ScmFormReader}
+     * implements it when Pipeline and the SCM API are installed. Beta until
+     * build-ui 1.0: it may change in a 0.x release, and a plugin that
+     * implements it sets {@code <useBeta>true</useBeta>} in its POM.
+     */
+    @Restricted(Beta.class)
     public interface Reader extends ExtensionPoint {
         /**
          * Reads the folder {@code path} at the head of the branch {@code job}

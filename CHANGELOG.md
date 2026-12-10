@@ -58,7 +58,8 @@ history.
   equivalent settings; the README lists where they differ.
 - Works next to Git Parameter and Active Choices on one form, and after a
   job is renamed or moved into a folder (tested).
-- `argoCdApp`: health, sync state, revision and images of an ArgoCD
+- `argoCdApp` (experimental: it may change or be removed in a later
+  release): health, sync state, revision and images of an ArgoCD
   application, from servers an admin configures under Manage Jenkins » System
   » Build UI or with Configuration as Code (`unclassified.buildUi`).
 - HTTP data sources an admin configures under the same settings or in
@@ -114,6 +115,8 @@ history.
   libraries that forms on the page import:
   [`docs/extending.md`](./docs/extending.md). Every public class outside
   that API is marked internal, so a plugin that uses one fails its own build.
+  The API is beta until 1.0: it may change in a 0.x release, and a plugin
+  that uses it sets `<useBeta>true</useBeta>` in its POM.
 
 #### Safety and quality
 
@@ -179,12 +182,16 @@ history.
   what is selected and where the keyboard focus is in forced colours
   (Windows High Contrast) too.
 
-#### Runtimes that need eval (optional)
+#### Runtimes that need eval (experimental, optional)
 
 - `alpine3` (Alpine 3.17.6) and `vue3` (Vue 3.5.46 with its template
   compiler), off by default. An admin allows them with *Allow runtimes that
   need eval* or `unclassified.buildUi.allowEvalRuntimes`. They work only
-  while Jenkins sends CSP in report-only mode.
+  while Jenkins sends CSP in report-only mode. A Jenkins that enforces its
+  CSP by default blocks them: weekly 2.591 and newer, and the LTS line after
+  it.
+- Both runtimes and the setting are experimental: they may change or be
+  removed in a later release.
 - While the setting is off, their forms and panels show a notice and the
   JSON field, and Jenkins never sends their code. With the setting on and CSP
   enforced, the form says its runtime needs eval and shows the JSON field.

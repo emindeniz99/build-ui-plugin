@@ -13,12 +13,16 @@ import java.util.TreeSet;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.Beta;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
  * Jenkins needs many classes public (extensions, actions, views), and each
  * public class another plugin compiles against is a promise. The promise is
  * the table in docs/design.md section 19; everything else must say it is
  * internal, so another plugin's build fails instead of ours breaking it later.
+ * Until 1.0 the promise is beta: the API types say so, and another plugin's
+ * build must opt in, so its author has read that a 0.x release may change them.
  */
 class ApiSurfaceTest {
 
@@ -42,6 +46,7 @@ class ApiSurfaceTest {
         assertTrue(names.size() > 30, "found only " + names.size() + " classes under " + root);
 
         Set<String> unmarked = new TreeSet<>();
+        Set<String> notBeta = new TreeSet<>();
         Set<String> seenApi = new TreeSet<>();
         for (String name : names) {
             Class<?> type = Class.forName(name, false, DataProvider.class.getClassLoader());
@@ -50,12 +55,32 @@ class ApiSurfaceTest {
             }
             if (API.contains(name)) {
                 seenApi.add(name);
-            } else if (!type.isAnnotationPresent(Restricted.class)) {
+                // FormFrom only holds the two nested types; its own members are package-private.
+                if (type != FormFrom.class && !marked(type, Beta.class)) {
+                    notBeta.add(name);
+                }
+            } else if (!marked(type, NoExternalUse.class)) {
                 unmarked.add(name);
             }
         }
         assertEquals(Set.of(), unmarked, "add @Restricted(NoExternalUse.class), or add the type to design.md section 19 and to this test");
         assertEquals(new TreeSet<>(API), seenApi, "an API type is gone or no longer public; that breaks other plugins");
+        assertEquals(Set.of(), notBeta, "until 1.0 an API type carries @Restricted(Beta.class); without it a plugin compiles against"
+                + " an API that may still change, and nothing told its author");
+    }
+
+    @Test
+    void theGuideSaysWhatBetaAsksOfAnotherPluginsBuild() throws Exception {
+        // Without the property the other plugin's build fails at the access-modifier check, and the
+        // message names the class and not the fix. The guide is where its author looks.
+        String guide = Files.readString(Path.of("docs/extending.md"));
+        assertTrue(guide.contains("<useBeta>true</useBeta>"), "docs/extending.md must show the useBeta property");
+        assertTrue(guide.contains("@Restricted(Beta.class)") && guide.contains("may change"), "docs/extending.md must say what beta means");
+    }
+
+    private static boolean marked(Class<?> type, Class<?> restriction) {
+        Restricted restricted = type.getAnnotation(Restricted.class);
+        return restricted != null && List.of(restricted.value()).contains(restriction);
     }
 
     /** Public, and so is every class it nests in. */

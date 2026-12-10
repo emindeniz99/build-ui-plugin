@@ -28,7 +28,7 @@ plugin's theme (shown when your browser prefers dark).
   server data and a reusable section fits in about 60 Jenkinsfile lines.
 - **Out of scope for v1:** a component library, TSX, and mirroring a
   sandboxed form's DOM into the page. Renderers that need eval (`alpine3`,
-  `vue3`) ship off by default, behind an admin setting.
+  `vue3`) are experimental and ship off by default, behind an admin setting.
 - **Known limit:** with the default settings, anyone who can push a
   Jenkinsfile can run JavaScript in the browser of every user who opens the
   form, admins included. Run it on a Jenkins where you trust everyone with
@@ -221,7 +221,7 @@ HTML, CSS or schema:
 | Field | Meaning |
 |---|---|
 | `name` | Parameter name, as in `params.NAME` |
-| `runtime` | `preact11-htm3` (default), `none`, `schema-form` or `alpine3-csp`; `alpine3` and `vue3` only where an admin allows them ([below](#runtimes-that-need-eval-off-by-default)) |
+| `runtime` | `preact11-htm3` (default), `none`, `schema-form` or `alpine3-csp`; `alpine3` and `vue3`, both experimental, only where an admin allows them ([below](#runtimes-that-need-eval-off-by-default)) |
 | `formFrom` | A folder of the repository that holds the form's files ([above](#forms-in-the-repository-formfrom)); excludes the five fields below it |
 | `module` | An ES module whose default export is `mount` (not needed for `schema-form` or a single-file `html`) |
 | `html` | Markup put into the form's root before `mount` runs; may hold the whole form ([above](#one-html-text-for-the-whole-form)) |
@@ -399,9 +399,15 @@ the page, so give each form its own names, for example after the parameter.
 `alpine3` (Alpine 3.17.6, 19.5 KB gzipped, same `runtime` as `alpine3-csp`)
 and `vue3` (Vue 3.5.46 with its template compiler, 66.7 KB gzipped, `runtime`
 holds Vue's whole API) turn templates into code with eval. Jenkins's Content
-Security Policy forbids eval. Jenkins sends that policy in report-only mode
-unless an admin enforces it, so these runtimes work today and stop working the
-day an admin enforces CSP. That is why they are off by default.
+Security Policy forbids eval. A Jenkins that enforces the policy by default
+blocks these runtimes: weekly 2.591 and newer, and the LTS line after it. An
+older Jenkins sends the policy in report-only mode unless an admin enforces
+it; there they work until the day it is enforced. That is why they are off
+by default.
+
+Both runtimes and the setting that allows them are experimental: they may
+change or be removed in a later release. `alpine3-csp` needs no eval and is
+not experimental.
 
 - An admin allows them with *Allow runtimes that need eval* under Manage
   Jenkins » System » Build UI, or with Configuration as Code:
@@ -510,6 +516,8 @@ controller log. A slow Git server holds only that build, not the queue. A job
 that has not checked out yet has no refs to compare with, so the check waits
 for its first checkout; `defaultJson` is checked when a build uses it.
 
+`argoCdApp` is experimental: the provider, its settings and its answer may
+change or be removed in a later release.
 `ui.query('argoCdApp', { app: 'web', server: 'default' })` returns the status
 of one ArgoCD application: `name`, `project`, `namespace`, `health`, `sync`,
 `revision`, `operation`, `reconciledAt` and `images`. An admin adds the
@@ -658,6 +666,8 @@ if (argoCdServers.includes('default')) {
 Another plugin can add providers of its own, and serve a library that forms
 on the page import. [`docs/extending.md`](./docs/extending.md) shows how,
 and what a provider must check itself, since Jenkins checks only Overall/Read.
+The Java API is beta until 1.0: it may change in a 0.x release, and a plugin
+that uses it opts in with `<useBeta>true</useBeta>`.
 
 #### Coming from Git Parameter
 

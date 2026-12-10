@@ -33,6 +33,11 @@ import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
  * check that a provider from outside gets the same rules as the shipped
  * ones, and that the permission pattern docs/extending.md shows holds.
  * Design section 19.
+ *
+ * <p>The three API types are {@code @Restricted(Beta.class)}. The extensions
+ * below compile without the {@code useBeta} property only because they are
+ * in build-ui's own module, where the access-modifier check does not apply;
+ * another plugin's build needs the property (docs/extending.md).
  */
 @WithJenkins
 class ExtendingTest {

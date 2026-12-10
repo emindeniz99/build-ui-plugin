@@ -139,6 +139,9 @@ which the page runs for it with the person's session [`SandboxAction`,
 
 ### Allow runtimes that need eval (`allowEvalRuntimes`)
 
+Experimental: the two runtimes and this setting may change or be removed
+in a later release.
+
 On: the runtimes `alpine3` and `vue3` are allowed. They compile templates
 with `eval`, which works only while Jenkins does not enforce its Content
 Security Policy [`Runtimes`, `EvalRuntimesTest`]. The Jenkins handbook says
@@ -152,6 +155,9 @@ the policy.
   JSON field, and its code is not sent to browsers.
 
 ### ArgoCD servers (`argoCdServers`)
+
+Experimental: the `argoCdApp` provider, these settings and the answer may
+change or be removed in a later release.
 
 Each entry has a name, a URL, a *Secret text* credential with an ArgoCD API
 token, a glob of the application names forms may read (`*` when empty) and,

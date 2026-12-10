@@ -15,6 +15,12 @@ Every other class in `io.jenkins.plugins.buildui`, public or not, is
 internal and can change in any release. The public ones carry
 `@Restricted(NoExternalUse.class)`, so your build fails when it uses one.
 
+The API is beta until build-ui 1.0. `DataProvider`, `FormFrom.Reader` and
+`FormFrom.Files` carry `@Restricted(Beta.class)`: a 0.x release may change
+them, and the changelog says so when one does. Your build must say that it
+accepts this, with the `useBeta` property below. From 1.0 on, the promises
+in section 19 hold within a major version.
+
 ## Depend on build-ui
 
 build-ui needs Jenkins 2.541.1 or newer and Java 17, so your plugin's
@@ -30,6 +36,20 @@ build-ui needs Jenkins 2.541.1 or newer and Java 17, so your plugin's
 
 The dependency brings `jackson2-api`, whose `JsonNode` a provider takes and
 returns.
+
+Opt in to the beta API in the same POM:
+
+```xml
+<properties>
+  <useBeta>true</useBeta>
+</properties>
+```
+
+Without the property, Jenkins's access-modifier check fails your build at
+the first use of one of the three types, with a message that the class is
+still in beta. The property covers your whole plugin: it also lets through
+every other `@Restricted(Beta.class)` API your code uses, in Jenkins core
+and in other plugins.
 
 build-ui ships its `.hpi` on GitHub Releases and is not in a Maven
 repository yet ([`design.md`](./design.md) section 1). Install it into your
