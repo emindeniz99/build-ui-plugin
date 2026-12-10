@@ -266,7 +266,7 @@ test('an answer for a shipped provider that lacks a field Jenkins always sends g
 
   // The terminal gets the warning when the preview starts, and the page lists it with the checker's findings.
   const dir = tempDir({
-    Jenkinsfile: "uiParameter(name: 'S', module: 'export default function mount() {}')\n",
+    Jenkinsfile: "uiParameter(name: 'S', module: 'export default function mount({ ui }) { ui.setValue(ui.value) }')\n",
     'data.json': JSON.stringify({ gitRefs: { branches: [], tags: [] } }),
   });
   try {
