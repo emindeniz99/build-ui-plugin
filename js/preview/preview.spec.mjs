@@ -137,7 +137,7 @@ export default function mount({ root, ui }) {
   }
 });
 
-test('an error thrown while a form loads is named with the line of the Jenkinsfile, on the page and in the terminal', async ({ page }) => {
+test('an error thrown while a form loads is named with the line of the Jenkinsfile, on the page and in the terminal', async ({ page, browserName }) => {
   // The browser names the line as <hash>.mjs:3:35, in its console only. The author has a Jenkinsfile open,
   // not the module, and had to count lines from the opening quotes to find the statement.
   const dir = mkdtempSync(path.join(tmpdir(), 'build-ui-preview-e2e-'));
@@ -185,7 +185,9 @@ test('an error thrown while a form loads is named with the line of the Jenkinsfi
     await expect(thrown('JOINED')).toHaveText('The form threw this error at line 3 of its module.');
     await expect.poll(() => [...logged].sort()).toEqual([
       'JOINED: this form could not load: boom joined (line 3 of its module)',
-      `Jenkinsfile:${lineOf('noSuchFunction')}: ONE_FILE: this form could not load: root.noSuchFunction is not a function`,
+      // The engine words the TypeError; WebKit 27 adds where it happened (CI run 48667827262).
+      `Jenkinsfile:${lineOf('noSuchFunction')}: ONE_FILE: this form could not load: root.noSuchFunction is not a function${
+        browserName === 'webkit' ? ". (In 'root.noSuchFunction()', 'root.noSuchFunction' is undefined)" : ''}`,
       `Jenkinsfile:${lineOf('boom inline')}: INLINE: this form could not load: boom inline`,
       'forms/bad/form.mjs:3: FOLDER: this form could not load: boom folder',
     ].sort());
