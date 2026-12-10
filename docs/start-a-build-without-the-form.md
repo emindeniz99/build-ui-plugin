@@ -123,7 +123,7 @@ curl --silent --include "${AUTH[@]}" \
 HTTP/1.1 400 Bad Request
 Content-Type: text/plain;charset=utf-8
 
-Invalid value for parameter 'BUILD_CONFIG': /branch: must have at least 1 characters
+Invalid value for parameter 'BUILD_CONFIG': /branch: must have at least 1 character
 ```
 
 Other values and their answers, all with status 400:
@@ -200,7 +200,7 @@ With `value: '{"branch": ""}'` the calling build's log held:
 ```text
 Scheduling project: deploy
 The parameter 'BUILD_CONFIG' did not have the type expected by deploy. Converting to UI form (build-ui).
-io.jenkins.plugins.buildui.InvalidValueException: Invalid value for parameter 'BUILD_CONFIG': /branch: must have at least 1 characters
+io.jenkins.plugins.buildui.InvalidValueException: Invalid value for parameter 'BUILD_CONFIG': /branch: must have at least 1 character
 Finished: FAILURE
 ```
 
@@ -249,7 +249,7 @@ java -jar jenkins-cli.jar -s "$JENKINS_URL" build deploy -p 'BUILD_CONFIG={"bran
 ```
 
 ```text
-ERROR: Invalid value for parameter 'BUILD_CONFIG': /branch: must have at least 1 characters
+ERROR: Invalid value for parameter 'BUILD_CONFIG': /branch: must have at least 1 character
 ```
 
 The plugin has no automated test for the CLI. These answers come from the
@@ -272,7 +272,7 @@ shows nothing. The only trace is one line in the system log
 
 ```text
 WARNING io.jenkins.plugins.buildui.QueueGuard shouldSchedule
-Not scheduling deploy: parameter BUILD_CONFIG: /branch: must have at least 1 characters
+Not scheduling deploy: parameter BUILD_CONFIG: /branch: must have at least 1 character
 ```
 
 So after you change a schema, start one build by hand and check that it
@@ -301,7 +301,7 @@ pnpm --dir js check path/to/Jenkinsfile
 ```
 
 ```text
-path/to/Jenkinsfile:16:20: warning: uiParameter 'BUILD_CONFIG': defaultJson fails the schema: /branch: must have at least 1 characters. Jenkins will refuse every build started without a value for this parameter (a timer, a webhook, the build step, buildWithParameters without it), and the reason appears only in the system log. Make the default pass the schema; if people start this job only from its form, ignore this warning
+path/to/Jenkinsfile:16:20: warning: uiParameter 'BUILD_CONFIG': defaultJson fails the schema: /branch: must have at least 1 character. Jenkins will refuse every build started without a value for this parameter (a timer, a webhook, the build step, buildWithParameters without it), and the reason appears only in the system log. Make the default pass the schema; if people start this job only from its form, ignore this warning
 1 file(s) checked, no errors
 ```
 
