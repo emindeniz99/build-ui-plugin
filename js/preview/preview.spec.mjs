@@ -281,6 +281,41 @@ test('the example forms fit a phone: nothing reaches past the form at 375 px or 
   }
 });
 
+// Forced colours (Windows High Contrast) repaint every colour and drop backgrounds and box shadows.
+// A tick hidden by `color: transparent` then showed on every card, selected or not, and a focus drawn
+// as a border colour or a glow did not show at all.
+test('the example forms show what is selected and where the focus is without colour', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  for (const name of ['deploy-console', 'parallel-envs', 'release']) {
+    await show(page, example(name), async () => {
+      const off = page.locator('input:not(:checked) + .face:has(.tick)').first();
+      const on = page.locator('input:checked + .face:has(.tick)').first();
+      await expect(off.locator('.tick svg')).toHaveCSS('visibility', 'hidden');
+      await expect(on.locator('.tick svg')).toHaveCSS('visibility', 'visible');
+      await expect(on).toHaveCSS('outline-style', 'solid');
+      await expect(off).toHaveCSS('outline-style', 'none');
+      // A pressed chip is a background and nothing else.
+      if (name !== 'release') await expect(page.locator('.chip[aria-pressed="true"]')).toHaveCSS('outline-style', 'solid');
+      // A Tab first, so the browser takes the focus that follows for the keyboard's.
+      await page.keyboard.press('Tab');
+      await off.locator('xpath=preceding-sibling::input').focus();
+      await expect(off).toHaveCSS('outline-style', 'solid');
+      await expect(off).toHaveCSS('outline-offset', '2px');
+    });
+  }
+  // The switch and the segments are backgrounds too: a border gives the switch its shape back.
+  await show(page, { target: path.join(examples, 'form-from/forms/deploy'), param: 'DEPLOY' }, async () => {
+    await expect(page.locator('.seg input:checked + .face')).toHaveCSS('outline-style', 'solid');
+    await expect(page.locator('.switch input')).toHaveCSS('border-top-style', 'solid');
+    await page.keyboard.press('Tab');
+    await page.locator('.switch input').focus();
+    await expect(page.locator('.switch input')).toHaveCSS('outline-style', 'solid');
+  });
+  await show(page, example('parallel-envs'), async () => {
+    await expect(page.locator('.switch input')).toHaveCSS('border-top-style', 'solid');
+  });
+});
+
 test('formFrom folder: form.html renders split under CSP, and an edit reloads the page', async ({ page }) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'build-ui-preview-e2e-'));
   cpSync(path.join(examples, 'form-from/forms/deploy'), dir, { recursive: true });

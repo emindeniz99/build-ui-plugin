@@ -42,11 +42,14 @@ pipeline {
           transition: border-color var(--t), background-color var(--t), box-shadow var(--t); }
         input:hover + .face { border-color: var(--input-border-hover, #9ea6b8); }
         input:checked + .face { border-color: var(--c-accent); background: color-mix(in oklch, var(--c-accent) 6%, var(--c-card)); }
-        input:focus-visible + .face { border-color: var(--c-accent); box-shadow: 0 0 0 .25rem var(--focus-input-glow, #1f6feb26); }
+        @media (forced-colors: active) { input:checked + .face { outline: 3px solid Highlight; } }
+        input:focus-visible + .face { outline: .2rem solid var(--c-text); outline-offset: 2px; }
         .tick { position: absolute; top: .875rem; right: .875rem; display: grid; place-items: center; width: 1.25rem; height: 1.25rem;
           border-radius: 50%; box-shadow: inset 0 0 0 var(--bw) var(--c-line); color: transparent; transition: background-color var(--t), color var(--t); }
-        .tick svg { width: .75rem; height: .75rem; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+        .tick svg { width: .75rem; height: .75rem; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round;
+          visibility: hidden; }
         input:checked + .face .tick { background: var(--c-accent); box-shadow: none; color: var(--button-color--primary, #fff); }
+        input:checked + .face .tick svg { visibility: visible; }
         .kind { font-size: .9375rem; font-weight: 600; }
         .next { font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
         .about, .hint { color: var(--c-muted); font-size: .8125rem; }

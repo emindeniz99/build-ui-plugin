@@ -50,11 +50,14 @@ pipeline {
           transition: border-color var(--t), background-color var(--t), box-shadow var(--t); }
         input:hover + .face { border-color: var(--input-border-hover, #9ea6b8); }
         input:checked + .face { border-color: var(--c-accent); background: color-mix(in oklch, var(--c-accent) 6%, var(--c-card)); }
-        input:focus-visible + .face { border-color: var(--c-accent); box-shadow: 0 0 0 .25rem var(--focus-input-glow, #1f6feb26); }
+        @media (forced-colors: active) { input:checked + .face, .chip[aria-pressed=true] { outline: 3px solid Highlight; } }
+        input:focus-visible + .face, .chip:focus-visible, .switch input:focus-visible { outline: .2rem solid var(--c-text); outline-offset: 2px; box-shadow: none; }
         .tick { position: absolute; top: .875rem; right: .875rem; display: grid; place-items: center; width: 1.25rem; height: 1.25rem; flex: none;
           border-radius: 50%; box-shadow: inset 0 0 0 var(--bw) var(--c-line); color: transparent; transition: background-color var(--t), color var(--t); }
-        .tick svg { width: .75rem; height: .75rem; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+        .tick svg { width: .75rem; height: .75rem; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round;
+          visibility: hidden; }
         input:checked + .face .tick { background: var(--c-accent); box-shadow: none; color: var(--button-color--primary, #fff); }
+        input:checked + .face .tick svg { visibility: visible; }
 
         .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
         .toolbar input { flex: 1 1 14rem; max-width: 22rem; }
@@ -64,7 +67,7 @@ pipeline {
         @container (min-width: 44rem) { .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
         .name { padding-right: 2rem; font-size: .9375rem; font-weight: 600; }
         .state { display: flex; align-items: center; gap: .4rem; min-width: 0; font-size: .8125rem; }
-        .ref { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+        .state .ref { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
         .none { color: var(--c-muted); }
         .change { font: 700 .8125rem var(--font-family-mono, monospace); overflow-wrap: anywhere; }
         .when { color: var(--c-muted); font-size: .8125rem; }
@@ -86,7 +89,10 @@ pipeline {
         .switch input:checked { background: var(--c-accent); }
         .switch input:checked::before { transform: translateX(1rem); }
         .switch input:focus { box-shadow: none; }
-        .switch input:focus-visible { outline: none; box-shadow: 0 0 0 .25rem var(--focus-input-glow, #1f6feb26); }
+        @media (forced-colors: active) {
+          .switch input { border: 1px solid ButtonText; } .switch input::before { background: ButtonText; }
+          .switch input:checked { background: Highlight; } .switch input:checked::before { background: HighlightText; }
+        }
         .switch-text { display: grid; gap: .125rem; }
         .switch-text small { color: var(--c-muted); font-size: .8125rem; font-weight: 400; }
         .alert { margin: 0; color: color-mix(in oklch, var(--c-bad) 65%, var(--c-text)); }

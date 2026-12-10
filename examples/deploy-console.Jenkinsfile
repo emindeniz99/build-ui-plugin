@@ -49,11 +49,14 @@ pipeline {
           transition: border-color var(--t), background-color var(--t), box-shadow var(--t); }
         input:hover + .face { border-color: var(--input-border-hover, #9ea6b8); }
         input:checked + .face { border-color: var(--c-accent); background: color-mix(in oklch, var(--c-accent) 6%, var(--c-card)); }
-        input:focus-visible + .face { border-color: var(--c-accent); box-shadow: 0 0 0 .25rem var(--focus-input-glow, #1f6feb26); }
+        @media (forced-colors: active) { input:checked + .face, .chip[aria-pressed=true] { outline: 3px solid Highlight; } }
+        input:focus-visible + .face, .chip:focus-visible { outline: .2rem solid var(--c-text); outline-offset: 2px; box-shadow: none; }
         .tick { position: absolute; top: .875rem; right: .875rem; display: grid; place-items: center; width: 1.25rem; height: 1.25rem;
           border-radius: 50%; box-shadow: inset 0 0 0 var(--bw) var(--c-line); color: transparent; transition: background-color var(--t), color var(--t); }
-        .tick svg { width: .75rem; height: .75rem; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+        .tick svg { width: .75rem; height: .75rem; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round;
+          visibility: hidden; }
         input:checked + .face .tick { background: var(--c-accent); box-shadow: none; color: var(--button-color--primary, #fff); }
+        input:checked + .face .tick svg { visibility: visible; }
         .name { font-size: .9375rem; font-weight: 600; }
         .what, .when { color: var(--c-muted); font-size: .8125rem; }
         .what { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -82,7 +85,6 @@ pipeline {
         .seg .face { display: block; padding: .5rem 1.25rem; border-radius: var(--r); text-align: center; font-size: .875rem;
           transition: background-color var(--t), box-shadow var(--t); }
         .seg input:checked + .face { background: var(--c-card); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / .12), 0 0 0 1px var(--c-line); }
-        .seg input:focus-visible + .face { box-shadow: 0 0 0 .2rem var(--c-accent); }
         .about { margin: 0; color: var(--c-muted); font-size: .875rem; }
         .canary { display: grid; gap: .75rem; max-width: 30rem; padding: 1rem 1.25rem; border: var(--bw) solid var(--c-line); border-radius: var(--r); }
         .canary-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
