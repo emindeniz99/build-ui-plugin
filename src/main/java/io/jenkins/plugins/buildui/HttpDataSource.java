@@ -524,7 +524,7 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
 
     static Map<String, Pattern> patternLines(String text, Set<String> slots, String who) {
         Map<String, Pattern> out = new LinkedHashMap<>();
-        for (Map.Entry<String, String> line : lines(text, "patterns", who).entrySet()) {
+        for (Map.Entry<String, String> line : lines(text, "patterns", "name = regular expression", who).entrySet()) {
             if (!slots.contains(line.getKey())) {
                 throw new IllegalArgumentException(who + " has a pattern for '" + line.getKey() + "', which neither its URL nor its body uses");
             }
@@ -538,7 +538,7 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
     }
 
     static Map<String, String> fieldLines(String text, String who) {
-        Map<String, String> out = lines(text, "fields", who);
+        Map<String, String> out = lines(text, "fields", "name = /json/pointer", who);
         out.forEach((name, pointer) -> {
             if (!pointer.startsWith("/")) {
                 throw new IllegalArgumentException(who + " has a field '" + name + "' whose pointer does not start with /");
@@ -548,7 +548,7 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
     }
 
     /** {@code name = value} lines; blank lines are skipped and the first {@code =} splits. */
-    private static Map<String, String> lines(String text, String what, String who) {
+    private static Map<String, String> lines(String text, String what, String shape, String who) {
         Map<String, String> out = new LinkedHashMap<>();
         if (text == null) {
             return out;
@@ -562,7 +562,7 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
             int eq = line.indexOf('=');
             String name = eq < 0 ? "" : line.substring(0, eq).trim();
             if (!NAME.matcher(name).matches()) {
-                throw new IllegalArgumentException(who + " has a " + what + " line " + n + " that is not 'name = value'");
+                throw new IllegalArgumentException("line " + n + " of the " + what + " of " + who + " is not '" + shape + "'");
             }
             if (out.put(name, line.substring(eq + 1).trim()) != null) {
                 throw new IllegalArgumentException(who + " names '" + name + "' twice in its " + what);

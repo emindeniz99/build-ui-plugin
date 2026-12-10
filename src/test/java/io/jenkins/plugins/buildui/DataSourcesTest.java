@@ -324,6 +324,19 @@ class DataSourcesTest {
                 text(d.doCheckPatterns("service = [a-z", "https://api.example.com/{service}", null)));
     }
 
+    /**
+     * "Has a fields line 1 that is not 'name = value'" named the line but not what a line looks like, and a pointer
+     * is not any value. The message gives the form the field's help and the README use.
+     */
+    @Test
+    void theSettingsSayWhichLineIsWrongAndWhatALineLooksLike() {
+        HttpDataSource.DescriptorImpl d = j.jenkins.getDescriptorByType(HttpDataSource.DescriptorImpl.class);
+        assertEquals("Line 1 of the fields of this source is not 'name = /json/pointer'",
+                text(d.doCheckFields("name /metadata/name")));
+        assertEquals("Line 2 of the patterns of this source is not 'name = regular expression'",
+                text(d.doCheckPatterns("service = [a-z]+\n[0-9]+", "https://api.example.com/{service}", null)));
+    }
+
     /** FormValidation keeps its message escaped for HTML. */
     private static String text(FormValidation validation) {
         return validation.getMessage().replace("&#039;", "'");
