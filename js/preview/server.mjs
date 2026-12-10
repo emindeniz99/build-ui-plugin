@@ -208,7 +208,7 @@ function parameterMarkup(p, store) {
     <div name="parameter" class="build-ui">
       <input type="hidden" name="name" value="${esc(p.name)}">
       ${body}
-      <textarea name="value" class="jenkins-input build-ui-value" rows="6" spellcheck="false">${esc(initial)}</textarea>
+      <textarea name="value" class="jenkins-input build-ui-value" rows="6" spellcheck="false" aria-label="${esc(p.name)} as JSON">${esc(initial)}</textarea>
       ${p.error ? '' : `<script type="module" src="${PLUGIN_URL}host.js"></script>`}
     </div>
   </div>
