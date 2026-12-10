@@ -51,12 +51,20 @@ Both are off by default, under *Manage Jenkins* » *System* » *Build UI*
 
 ### Require approval of form code
 
-What changes: a form or panel with a module, HTML or CSS shows only a JSON
-text field until an administrator approves its exact text under
-*In-process Script Approval*. Until then the code is not sent to any browser
-[`FormApproval`,
+What changes: the module, HTML and CSS of a form or panel are not sent to
+any browser until an administrator approves their exact text under
+*In-process Script Approval* [`FormApproval`,
 `FormApprovalTest.requiredApprovalHoldsBackTheCodeUntilAnAdminApprovesIt`,
-`FormApprovalTest.panelCodeWaitsTooWhileItsDataStaysReadable`].
+`FormApprovalTest.panelCodeWaitsTooWhileItsDataStaysReadable`]. Until then
+a form shows a JSON text field. A form whose schema is an object shows a
+simpler form instead, which the plugin draws from the schema with its own
+`schema-form` code, and a button that leads to the JSON field
+[`FormApprovalTest.whileCodeWaitsAFormWithASchemaIsDrawnFromItAndNoneOfTheCodeIsSent`].
+
+- Nobody approves a schema, and that simpler form shows its text before an
+  administrator has read anything. The text of a title, a description, an
+  enum value or a property name goes into the page as text, never as markup
+  [`js/e2e-secured/approval.spec.mjs`].
 
 - The approved text is the runtime, the module, the HTML and the CSS. Any
   change needs a new approval

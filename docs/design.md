@@ -33,7 +33,7 @@ part of this repository. Where the two disagree, this document wins.
 | Approval of form code | An admin setting, off by default (owner, 2026-10-23), built on script-security | The owner trusts everyone with push access and wants no friction by default; other Jenkins setups can opt in. |
 | Sandbox for form code | Opt-in: `sandbox: true` on `uiParameter` and `uiPanel`, or the admin setting *Run all form code in a sandbox* (`sandboxAll`, JCasC). Off by default. The code renders in `<iframe sandbox="allow-scripts">` (owner, 2026-10-23: isolated iframe, not DOM mirroring). Section 12. | An opaque-origin frame has no cookies, no Jenkins API and no access to the page, and needs no change to Jenkins's CSP. Mirroring a worker's DOM into the page would need a renderer of our own and is not built. |
 | Surfaces, in order | Build with Parameters form, then the `input` step, then panels on the build page (`uiPanel` step). All three are built. | The `input` step is the same form problem; build-page panels are a different product. |
-| Declarative no-JS tier | Built as the `schema-form` runtime, which exports `mount` itself, so a job needs no module | It needs nothing from the core and proves the contract with a second consumer. |
+| Declarative no-JS tier | Built as the `schema-form` runtime, which exports `mount` itself, so a job needs no module. A form with a schema and neither a module nor html is drawn by it, whatever `runtime` says (Tested: `UiParameterDefinition.getPageRuntime` decides when the page is drawn, `config.xml` keeps the declared runtime, and the checker and the preview apply the same rule) | It needs nothing from the core and proves the contract with a second consumer. Before 2026-12-10 a schema alone showed "runtime preact11-htm3 needs a module", because the default runtime has nothing to run there; no working form depended on that. |
 | Data providers | `DataProvider` extension point; ships `jenkinsRuns` (Item/Read), `gitRefs` (Item/Build, optional Git plugin) and `argoCdApp` (admin-configured servers; labelled experimental on 2026-12-10, role review C10: it may change or be removed in a later release) | No provider takes a URL from the browser: `gitRefs` takes a job, plus a glob that picks among that job's remotes (section 16); `argoCdApp` takes a server name and an app name matched against an admin glob. That rules out SSRF through providers, and credentials stay on the controller. Admin-configured HTTP sources, discovery and `ui.watch`: section 17. |
 | Git Parameter parity | `gitRefs` gains `repository`, `search`, `offset` and a `total` count; `x-git-repository` narrows `x-git-ref`. A JenkinsRule test compares both plugins' lists on one repository (section 16) | The RFC: "do not replace it until parity is demonstrated". |
 | Forms kept in the repository | `formFrom: '<folder>'` reads `form.mjs`, `form.html`, `form.css`, `schema.json` and `default.json` from the head of the job's branch through the SCM API (owner, 2026-10-27); section 14 | Jenkins stores parameter definitions in the job, so an inline form changes only after a build runs the new Jenkinsfile. Reading the branch head shows a push on the next page load. |
@@ -62,6 +62,17 @@ export default async function mount({ root, ui, runtime, signal }) {
   `query(providerId, args, { signal })`, plus read-only `job`, `name` and
   `schema`. The RFC's `validate` and `subscribe` join only if a real form
   needs them.
+- `setValue(undefined)` throws a `TypeError`, shows the message under the
+  form until the form sets its next value, and leaves the value as it was
+  (decided 2026-12-10, before a release fixes the contract). JSON has no
+  `undefined`: on the page the JSON field held the text `undefined`, which
+  the controller refused on submit as not JSON, and a sandboxed form kept
+  its old value without a word, so a form looked alive to its author and
+  the build got something else. Only `undefined` as the whole value
+  throws. A value that loses something inside (a `Set`, `NaN`, an
+  `undefined` property) is submitted as JSON keeps it, and the preview
+  says what was lost (section 15). (Tested, `e2e/host.spec.mjs`, on the
+  page and in the frame.)
 
 Lifecycle rules:
 
@@ -74,10 +85,45 @@ Lifecycle rules:
 4. If `mount` throws or rejects, the host shows the error and the JSON
    textarea, so the user can still start a build. The browser does not check
    that JSON: the controller checks it against the schema when the build is
-   submitted and answers 400 with the errors.
+   submitted and answers 400 with the errors. A panel has nothing to
+   submit, so the host shows its data as indented text in a `<pre>` that
+   carries the panel's title as its name, and leaves the read-only
+   textarea hidden (Tested, `e2e/host.spec.mjs`).
 5. A runtime ID carries only the major version. A patch update inside
    `preact11-htm3` keeps the ID; a new major gets a new ID, and old
    Jenkinsfiles keep working on the old one.
+6. While the runtime and the module load, the host shows "Loading the
+   form…" in place of the JSON textarea and sets `aria-busy` on the form's
+   element. A sandboxed form keeps the line until the form in its frame has
+   mounted; before, its frame was 0 px tall and the page showed nothing.
+   When loading fails the textarea comes back with the error (rule 4). The
+   textarea is hidden by script, so a page whose `host.js` never runs keeps
+   it (Tested, `e2e/host.spec.mjs`, on the page and in the frame).
+7. A refused submit does not cost the user what they entered (Tested,
+   `e2e/host.spec.mjs` on the page and in the frame, `UiParameterTest`).
+   Measured before: Back from the 400 page reloaded the form with its
+   default. The page cannot see a refusal, because the answer to a form
+   POST replaces the page, and the 400 page is core's and runs no script
+   of the plugin. So the work is split:
+   - `host.js` keeps the textarea's JSON in `sessionStorage` at every
+     submit of the form, under `build-ui:<job>:<parameter>`, unless it is
+     longer than 256 KiB of characters, the most the controller accepts.
+     When a form loads, the host removes the entry, and puts it back into
+     the textarea through `JSON.parse` only if the root has
+     `data-refused="true"`. A sandboxed form gets it as its starting
+     value, like a default; the frame has no part in it.
+   - The controller remembers a refusal in the HTTP session: the job's
+     full name, set when `InvalidValueException` answers a browser, removed
+     when a value submitted from a form is accepted. `index.jelly` renders
+     `data-refused` from it.
+   So an accepted value stays in the tab's `sessionStorage` until the form
+   loads again in that tab or the tab closes, and is never put back. The
+   panel's rule was "store on a refused submit only"; storing earlier and
+   restoring only on the controller's word is the nearest the page can do.
+   Not covered: two tabs that submit the same job's form in one session
+   (the flag is one per session); a root without a job, as in core's lazy
+   Build dialog; a parameter that shows only the JSON textarea, where
+   `host.js` does not run.
 
 Authoring rule (Tested): `js/scripts/check.mjs` reports `import` statements in
 job code as errors. That is a dependency policy, not a security control; code
@@ -122,9 +168,22 @@ which is everything that runs in other people's browsers. Schema and defaults
 only affect the build, which the author controls anyway, so the controller
 validates them and nobody approves them. Choices and the facts behind them:
 
-- The check runs when Jenkins renders the form or panel. An unapproved form
-  gets no `build-ui-root` and no `host.js`, so its code never reaches the
-  content store or a browser, and the JSON textarea still submits.
+- The check runs when Jenkins renders the form or panel. An unapproved
+  form's module, HTML and CSS get no content key, so the code never reaches
+  the content store or a browser, and the JSON textarea still submits.
+- While its code waits, a form whose schema is an object is drawn from the
+  schema (panel decision C3b, 2026-12-10). The view writes a `build-ui-root`
+  with the runtime `schema-form`, whatever the form declares, the schema and
+  no code key, outside the sandbox, because only the plugin's code runs
+  (Tested,
+  `FormApprovalTest.whileCodeWaitsAFormWithASchemaIsDrawnFromItAndNoneOfTheCodeIsSent`).
+  Nobody approves a schema, so its text must stay text: `schema-form` puts
+  titles, descriptions, enum values and property names in as Preact children
+  and builds no markup from them (Tested in a signed-in browser with
+  `<img onerror>` in all four, `js/e2e-secured/approval.spec.mjs`). A schema
+  cannot say everything the form's code could, so a button next to that form
+  swaps it for the JSON field. A form with no schema, or one that is not an
+  object, gets no `build-ui-root` and no `host.js`, as before.
 - `configuring()` saves `scriptApproval.xml` on every call, and
   `getPendingScripts()` is restricted API (Fact: the access-modifier checker
   rejected it). The plugin remembers, per form, the hash of the code it last
@@ -169,7 +228,7 @@ validates them and nobody approves them. Choices and the facts behind them:
 **In a browser with logins (Tested, `js/e2e-secured`).** The main browser
 suite runs where Jenkins security is off: every permission check passes
 there and script-security approves everything, so it cannot see approval, a
-403 or *Visible to* fail. A second suite of 8 tests runs against a Jenkins
+403 or *Visible to* fail. A second suite of 10 tests runs against a Jenkins
 that `js/e2e-secured/jenkins.yaml` sets up through Configuration as Code:
 local users and project-based matrix authorization (`matrix-auth`, test
 scope). Its browsers sign in on the login page as an administrator, a
@@ -178,6 +237,9 @@ Overall/Read only. It covers:
 
 - code that waits for approval: the page shows the notice, no response
   carries the code, and its content key answers 404;
+- the simpler form a schema gets while its code waits: no response carries
+  the code, the JSON field is one click away, a build takes the form's
+  value, and markup in the schema stays text;
 - an administrator's page view, which approves nothing even with both
   script-security switches on; approval on the approval page; a changed
   module, which waits again;
@@ -235,6 +297,20 @@ or WebKit, nor on 2.580.3.
   in with `innerHTML`; enforced CSP drops inline event handlers in it without
   an error.
 - The checker reports `on*=` attributes and `<script>` in `html`.
+- The page loads `host.js` as a module, but the file is one function that
+  starts once per page, because Jenkins core also loads it as a classic
+  script. Core's `renderOnDemand` sets lazily rendered markup with
+  `innerHTML` and then loads each `<script src>` of it with `loadScript`,
+  whatever the tag's `type` says and once per tag (Fact:
+  `hudson-behavior.js` in 2.541.1). The in-page Build dialog of the "New job
+  page" experiment renders the build form that way. As a module-only file
+  `host.js` stopped there with `Identifier 'rootURL' has already been
+  declared`, against core's global, and each form in the dialog stayed a
+  JSON field with no message (Measured 2026-12-10 on 2.541.1 with the
+  experiment on for a signed-in user: 0 of 2 forms mounted before, 2 of 2
+  after). `e2e/host.spec.mjs` loads a form with core's own
+  `evalInnerHtmlScripts` on the old job page, because the experiment is a
+  per-user setting and the suite's Jenkins has no users.
 - Enforced mode is tested on a real Jenkins. Report-only mode, the default on
   a production Jenkins before 2.591, is tested on a real Jenkins for the eval
   runtimes (section 12); it is the looser case. Since 2.591 Jenkins enforces
@@ -251,6 +327,19 @@ or WebKit, nor on 2.580.3.
   value: the form and `buildWithParameters` answer 400 with the reason, the
   `build` step fails with it, and `QueueGuard` (a `QueueDecisionHandler`)
   refuses to queue a hand-built invalid `ParametersAction`.
+- The 400 has two shapes (Tested). A request whose `Accept` header names
+  `text/html` is a browser: `InvalidValueException` forwards it to core's
+  `error` view under the job, or under the run for an `input` step, as
+  `hudson.model.Failure` does. The plugin has no page of its own for this,
+  so no second place prints a user's value into HTML: core's view escapes
+  the reason and loads nothing of the form. Every other request gets the
+  reason as `text/plain`, as before. Core's view also sends the reason as
+  an `X-Error` header, so the plugin replaces control characters with spaces
+  and cuts the reason at 2000 characters. Measured on 2.541.1: without the
+  cut, a reason of about 20 KB (600 unknown properties) answered 500,
+  because Jetty allows 8 KB for all response headers. Core's view has no
+  place for a link, so the way back is the breadcrumb to the job or run, or
+  the browser's Back button.
 - `x-git-ref` is checked before the build starts, never under the queue
   lock. `Queue.schedule2` calls every `QueueDecisionHandler` with the lock
   for the whole queue held (Fact: jenkins-core 2.541.1 bytecode), and listing
@@ -526,17 +615,20 @@ serving plugins for it (about a year back), or when a needed API is newer.
 Java follows the baseline. CI always tests the minimum line and the current
 LTS line. Every raise goes in `CHANGELOG.md`.
 
-Size budgets (gzip): host 4.5 KB, sandbox boot script 2.5 KB, `preact11-htm3`
+Size budgets (gzip): host 6 KB, sandbox boot script 2.5 KB, `preact11-htm3`
 8 KB, `schema-form` 9 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 68 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 4.4, 2.1, 6.7, 7.4, 23.4, 19.5 and 66.7 KB
+taken in the commit that raises it. Today: 5.5, 2.4, 6.7, 7.4, 23.4, 19.5 and 66.7 KB
 (Vue 3.5.46 and Alpine 3.17.6). The host
 budget went from 3 to 4 KB with the sandbox, whose frame setup and message
 handling added 1 KB to `host.js`, and to 4.5 KB with `jenkins-look.css`,
 whose loading and wiring took `host.js` to 4217 bytes. `ui.watch` took
 `host.js` to 4593 of its 4608 bytes and the boot script from 1838 to 2206
-bytes, past its 2 KB, so the boot budget went to 2.5 KB. The next change to
-`host.js` needs a decision on its budget.
+bytes, past its 2 KB, so the boot budget went to 2.5 KB. The host budget
+went to 6 KB (6144 bytes) on 2026-12-10, a decision of that day's review:
+the function that lets Jenkins core load `host.js` as a classic script
+(section 4) took it to 4692 bytes, and the room left is for what a person
+sees while a form loads, fails or comes back after a refused value.
 
 ## 12. Alpine and Vue runtimes (Tested)
 
@@ -1531,8 +1623,8 @@ synthetic refs, 175 bytes a ref).
   form needs updates sooner than `watch`'s 5 s floor.
 - One watcher shared by the forms on a page. The cache already keeps the
   upstream at one call per period (Limits), so sharing would save only
-  requests to Jenkins, and `host.js` has 15 of its 4608 gzip bytes left
-  (section 11). Revisit when a page with many forms watching one query
+  requests to Jenkins, and `host.js` had 15 bytes of its budget left that
+  day (section 11). Revisit when a page with many forms watching one query
   loads the controller.
 
 ## 18. Jenkins as code (Job DSL, JCasC) (Tested)

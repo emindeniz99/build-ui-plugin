@@ -2,7 +2,7 @@
 // nobody's browser until an administrator approved that exact code.
 // FormApprovalTest reads the page Jenkins renders; here a signed-in browser
 // shows what it was sent.
-import { groovy } from '../e2e/jenkins.mjs';
+import { groovy, waitForBuild, consoleText } from '../e2e/jenkins.mjs';
 import { test, expect, run, keyOf, formJob, requireApproval, received } from './secured.mjs';
 
 const NOTICE = 'waits for approval by an administrator';
@@ -88,4 +88,54 @@ test('an approval covers the exact code only, so a changed module waits again', 
   const second = `second-${run}`;
   await formJob(admin, 'secured-changed', shows(second));
   await expectHeldBack(dev, 'secured-changed', second);
+});
+
+test('while code waits, a form with a schema is drawn from it by the plugin, with the JSON field one click away', async ({ admin, as }) => {
+  // Someone who starts builds should not have to write JSON because a colleague pushed a change to the form.
+  const text = `simpler-${run}`;
+  await formJob(admin, 'secured-simpler', shows(text),
+    `schema: '{"type":"object","properties":{"env":{"title":"Environment","enum":["dev","prod"]}}}', defaultJson: '{"env":"dev"}',`);
+  const dev = await as('dev');
+  const got = received(dev);
+  await dev.goto('job/secured-simpler/build?delay=0sec');
+  await expect(dev.locator('.build-ui-pending')).toContainText(NOTICE);
+  await expect(dev.locator('.build-ui-pending')).toContainText('a simpler form drawn from its schema is shown');
+  await dev.getByLabel('Environment').selectOption('prod');
+  await dev.waitForLoadState('networkidle');
+  expect(got.urls.filter((url) => FORM_CODE.test(url)), 'the browser must not ask for unapproved form code').toEqual([]);
+  expect((await got.bodies()).filter((body) => body.includes(text)).length, 'no response may carry unapproved code').toBe(0);
+
+  // A schema cannot say everything the form's own code could, so the JSON field stays reachable.
+  await dev.getByRole('button', { name: 'Enter the value as JSON instead' }).click();
+  const field = dev.locator('textarea.build-ui-value');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(/"env": "prod"/);
+  await expect(dev.getByLabel('Environment')).toHaveCount(0);
+  await dev.getByRole('button', { name: 'Build', exact: true }).click();
+  await waitForBuild(admin, 'secured-simpler', 2);
+  expect(await consoleText(admin, 'secured-simpler', 2)).toContain('CFG={"env":"prod"}');
+});
+
+test('markup in a schema stays text in the simpler form: none of it runs or becomes an element', async ({ admin, as }) => {
+  // Nobody approves a schema, and this form is drawn before an administrator has read anything. So what an
+  // author writes in a title, a description, an enum value or a property name must reach the page as text.
+  // Taken as HTML, the image would fail to load and run its handler.
+  const markup = '<img src=x onerror=window.buildUiRan=1>';
+  const schema = JSON.stringify({
+    type: 'object',
+    properties: {
+      [markup]: { type: 'string' },
+      env: { title: `${markup} title`, description: `${markup} description`, enum: ['dev', markup] },
+    },
+  });
+  await formJob(admin, 'secured-markup', shows(`markup-${run}`), `schema: '${schema}',`);
+  const dev = await as('dev');
+  await dev.goto('job/secured-markup/build?delay=0sec');
+  const form = dev.locator('.build-ui-root');
+  await expect(form.getByLabel(markup, { exact: true }), 'the property name labels its field').toBeVisible();
+  await expect(form.locator('.help')).toHaveText(`${markup} description`);
+  await form.getByLabel(`${markup} title`).selectOption(markup);
+  await expect.poll(() => dev.locator('textarea.build-ui-value').inputValue()).toContain(`"env": "${markup}"`);
+  await expect(form.locator('img')).toHaveCount(0);
+  expect(await dev.evaluate(() => window.buildUiRan), 'the handler must not have run').toBeUndefined();
 });

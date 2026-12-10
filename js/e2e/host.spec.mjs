@@ -1,0 +1,234 @@
+// What the host page does around a form: how host.js gets loaded, what the page shows
+// while a form loads, and what happens to the value when the controller refuses it.
+import { test, expect } from '@playwright/test';
+import { pipelineJob, build, watch, waitForBuild, consoleText } from './jenkins.mjs';
+
+test('a form in core\'s in-page Build dialog mounts, although core loads host.js there as a classic script', async ({ page, request }) => {
+  // The "New job page" experiment puts the build form in a lazy dialog (lib/layout/dialog.jelly).
+  // Core's renderOnDemand sets the markup with innerHTML, which runs no script, and then loads each
+  // <script src> of it with loadScript: a classic script, whatever its type attribute says, and once
+  // per tag. A host.js that only works as a module leaves everyone in that dialog with raw JSON.
+  const form = (name) => `uiParameter(name: '${name}', runtime: 'none', module: '''export default function mount({ root, ui }) {
+    root.innerHTML = '<label>${name} <input></label>'
+    root.querySelector('input').addEventListener('input', (e) => ui.setValue({ typed: e.target.value }))
+  }''')`;
+  await pipelineJob(request, 'dialog', `
+    pipeline { agent none
+      parameters { ${form('ONE')}
+        ${form('TWO')} }
+      stages { stage('s') { steps { echo 'ok' } } } }`);
+  await build(request, 'dialog');
+  const problems = await watch(page);
+  const looks = [];
+  page.on('request', (r) => { if (r.url().endsWith('/jenkins-look.css')) looks.push(r.url()); });
+  await page.goto('job/dialog/');
+  await page.evaluate(async () => {
+    const html = await (await fetch('build?delay=0sec')).text();
+    const markup = new DOMParser().parseFromString(html, 'text/html').querySelector('form[name="parameters"]').outerHTML;
+    const holder = document.createElement('div');
+    holder.innerHTML = markup;
+    document.getElementById('main-panel').append(holder);
+    await new Promise((done) => window.evalInnerHtmlScripts(markup, done));
+  });
+
+  await expect(page.locator('.build-ui-root[data-mounted="true"]')).toHaveCount(2);
+  await expect(page.locator('textarea.build-ui-value').first()).toBeHidden();
+  // Exact: the JSON field next to the form is named "TWO as JSON".
+  await page.getByLabel('TWO', { exact: true }).fill('x');
+  await expect(page.locator('textarea.build-ui-value').nth(1)).toHaveValue(/"typed": "x"/);
+  // Two script tags, so core loaded host.js twice. It must start once: each start watches the whole page.
+  expect(looks).toHaveLength(1);
+  expect(problems, problems.join('\n')).toEqual([]);
+});
+
+for (const sandbox of [false, true]) {
+  const where = sandbox ? 'in a sandboxed frame' : 'in the page';
+  // The module of a form: from the content store on the page, through a one-time token in the frame.
+  const moduleURL = sandbox ? '**/build-ui-sandbox/module/*.mjs' : '**/build-ui/*.mjs';
+
+  test(`a form that is still loading says so in place of the JSON field, and gives the field back when loading fails, ${where}`, async ({ page, request }) => {
+    // Raw JSON where a deploy form should be reads as a broken page, and a sandboxed form showed nothing
+    // at all until its frame had started. A person on a slow line must see that the form is on its way.
+    const name = `loading-${sandbox ? 'boxed' : 'direct'}`;
+    await pipelineJob(request, name, `
+      pipeline { agent none
+        parameters { uiParameter(name: 'CFG', sandbox: ${sandbox}, runtime: 'none',
+          module: 'export default function mount({ root }) { root.innerHTML = "<label>Ready <input></label>" }') }
+        stages { stage('s') { steps { echo 'ok' } } } }`);
+    await build(request, name);
+    const root = page.locator('.build-ui-root');
+    const line = root.getByText('Loading the form…');
+    const textarea = page.locator('textarea.build-ui-value');
+
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await page.route(moduleURL, async (route) => { await gate; await route.continue(); });
+    const requested = page.waitForRequest(moduleURL);
+    await page.goto(`job/${name}/build?delay=0sec`, { waitUntil: 'domcontentloaded' });
+    await requested;
+    await expect(line).toBeVisible();
+    await expect(root).toHaveAttribute('aria-busy', 'true');
+    await expect(textarea).toBeHidden();
+    release();
+    await expect(page.locator('.build-ui-root[data-mounted="true"]')).toBeVisible();
+    await expect(line).toHaveCount(0);
+    await expect(root).not.toHaveAttribute('aria-busy');
+
+    // The module does not arrive: the JSON field is the way to start the build, so it must come back.
+    await page.unroute(moduleURL);
+    await page.route(moduleURL, (route) => route.abort());
+    await page.goto(`job/${name}/build?delay=0sec`);
+    await expect(page.getByRole('alert')).toContainText('This form could not load');
+    await expect(textarea).toBeVisible();
+    await expect(line).toHaveCount(0);
+    await expect(root).not.toHaveAttribute('aria-busy');
+  });
+
+  test(`ui.setValue(undefined) throws and says so under the form, and the value stays what it was, ${where}`, async ({ page, request }) => {
+    // JSON has no undefined. The page used to put the text "undefined" in the field, which the controller
+    // refuses as "not JSON" on submit; the frame kept the old value and told nobody. Either way the form
+    // looked alive to its author and the build got something else.
+    const name = `undefined-${sandbox ? 'boxed' : 'direct'}`;
+    await pipelineJob(request, name, `
+      pipeline { agent none
+        parameters { uiParameter(name: 'CFG', sandbox: ${sandbox}, runtime: 'none', module: '''export default function mount({ root, ui }) {
+          root.innerHTML = '<button type="button" name="good">good</button><button type="button" name="bad">bad</button>'
+          root.querySelector('[name=good]').addEventListener('click', () => ui.setValue({ picked: true }))
+          root.querySelector('[name=bad]').addEventListener('click', () => ui.setValue(undefined))
+        }''') }
+        stages { stage('s') { steps { echo 'ok' } } } }`);
+    await build(request, name);
+    const thrown = [];
+    page.on('pageerror', (e) => thrown.push(`${e.name}: ${e.message}`));
+    await page.goto(`job/${name}/build?delay=0sec`);
+    const form = sandbox ? page.frameLocator('.build-ui-root iframe') : page.locator('.build-ui-root');
+    const textarea = page.locator('textarea.build-ui-value');
+    await form.locator('[name=good]').click();
+    await expect(textarea).toHaveValue(/"picked": true/);
+
+    await form.locator('[name=bad]').click();
+    await expect(form.getByRole('alert')).toContainText('ui.setValue(undefined): JSON has no undefined');
+    // Nothing caught it, so the browser's console has it with the line of the module.
+    await expect.poll(() => thrown).toEqual([expect.stringMatching(/^TypeError: ui\.setValue\(undefined\)/)]);
+    expect(JSON.parse(await textarea.inputValue())).toEqual({ picked: true });
+
+    // The next value the form sets is the value again, so the line goes.
+    await form.locator('[name=good]').click();
+    await expect(form.getByRole('alert')).toHaveCount(0);
+  });
+
+  test(`after a refused submit Jenkins shows the reason on a page of its own, and the form comes back with what was entered, ${where}`, async ({ page, request }) => {
+    // Someone who filled a long form and got one field wrong must not start again from the defaults,
+    // whether they press Back or follow the breadcrumb. And the form of the next build must not open
+    // with the values of this one.
+    const name = `refused-${sandbox ? 'boxed' : 'direct'}`;
+    await pipelineJob(request, name, `
+      pipeline { agent none
+        parameters { uiParameter(name: 'CFG', sandbox: ${sandbox}, runtime: 'none', defaultJson: '{"name":"start"}',
+          schema: '{"type":"object","properties":{"name":{"type":"string","maxLength":5}}}',
+          module: '''export default function mount({ root, ui }) {
+            root.innerHTML = '<label>Name <input></label>'
+            const input = root.querySelector('input')
+            input.value = ui.value.name
+            input.addEventListener('input', () => ui.setValue({ name: input.value }))
+          }''') }
+        stages { stage('s') { steps { echo 'ok' } } } }`);
+    await build(request, name);
+    const form = sandbox ? page.frameLocator('.build-ui-root iframe') : page.locator('.build-ui-root');
+    const input = form.getByLabel('Name');
+    const kept = () => page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('build-ui:')));
+    const submit = async () => {
+      const [answer] = await Promise.all([
+        page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes(`/job/${name}/build`)),
+        page.getByRole('button', { name: 'Build', exact: true }).click(),
+      ]);
+      return answer.status();
+    };
+
+    await page.goto(`job/${name}/build?delay=0sec`);
+    await expect(input).toHaveValue('start');
+    await input.fill('far too long');
+    expect(await submit()).toBe(400);
+    // Jenkins's own page: the reason, the job in the breadcrumbs, nothing of the form.
+    await expect(page.getByRole('heading', { name: 'Error' })).toBeVisible();
+    await expect(page.locator('#main-panel')).toContainText("Invalid value for parameter 'CFG': /name: must have at most 5 characters");
+    await expect(page.locator('.build-ui-root')).toHaveCount(0);
+
+    await page.goBack();
+    await expect(input).toHaveValue('far too long');
+    // Kept only until it was put back.
+    expect(await kept()).toEqual([]);
+
+    // Refused again, and back by the links this time: breadcrumb, then Build with Parameters.
+    await input.fill('still too long');
+    expect(await submit()).toBe(400);
+    await page.locator('#breadcrumbBar').getByRole('link', { name, exact: true }).click();
+    await page.getByRole('link', { name: 'Build with Parameters' }).click();
+    await expect(input).toHaveValue('still too long');
+
+    // Corrected and accepted: the next form starts from the default.
+    await input.fill('ok');
+    expect(await submit()).toBeLessThan(400);
+    await waitForBuild(request, name, 2);
+    await page.goto(`job/${name}/build?delay=0sec`);
+    await expect(input).toHaveValue('start');
+    expect(await kept()).toEqual([]);
+  });
+}
+
+test('the page keeps a submitted value per job and parameter, and none over 256 KiB', async ({ page, request }) => {
+  // The value waits in the browser's sessionStorage for a refusal. A parameter of the same name in another
+  // job must not get it, and one huge value must not fill the storage that every form on this Jenkins shares.
+  await pipelineJob(request, 'kept', `
+    pipeline { agent none
+      parameters { uiParameter(name: 'CFG', runtime: 'none', module: 'export default function mount({ root }) { root.textContent = "ready" }') }
+      stages { stage('s') { steps { echo 'ok' } } } }`);
+  await build(request, 'kept');
+  await page.goto('job/kept/build?delay=0sec');
+  await expect(page.locator('.build-ui-root[data-mounted="true"]')).toBeVisible();
+  // Submits without leaving the page, so the test can read what the page kept.
+  const keptFor = (value) => page.evaluate((v) => {
+    sessionStorage.clear();
+    const form = document.querySelector('form[name="parameters"]');
+    form.addEventListener('submit', (e) => e.preventDefault(), { once: true });
+    document.querySelector('textarea.build-ui-value').value = v;
+    form.requestSubmit();
+    return Object.fromEntries(Object.entries(sessionStorage).filter(([k]) => k.startsWith('build-ui:')).map(([k, kept]) => [k, kept.length]));
+  }, value);
+  const small = JSON.stringify({ pad: 'x'.repeat(1000) });
+  expect(await keptFor(small)).toEqual({ 'build-ui:kept:CFG': small.length });
+  expect(await keptFor(JSON.stringify({ pad: 'x'.repeat(262144 - 10) }))).toEqual({ 'build-ui:kept:CFG': 262144 });
+  expect(await keptFor(JSON.stringify({ pad: 'x'.repeat(262144 - 9) }))).toEqual({});
+});
+
+test('a panel that fails shows its data as indented text, not in a small field nobody can edit', async ({ page, request }) => {
+  // The data is all a reader of the build page gets from a broken panel. A read-only field shows a few
+  // lines of it on one long line and reads as a broken input; a panel has nothing to edit.
+  await pipelineJob(request, 'panel-data', `
+    uiPanel title: 'Deploy', data: '{"env":"staging","services":["api","web"]}', module: 'export default function mount() { throw new Error("boom") }'`);
+  const n = await build(request, 'panel-data');
+  await page.goto(`job/panel-data/${n}/`);
+  await expect(page.getByRole('alert')).toContainText('This panel could not load; its data is shown below.');
+  const data = page.getByRole('group', { name: 'Deploy as JSON' });
+  await expect(data).toHaveJSProperty('tagName', 'PRE');
+  expect(await data.textContent()).toBe(JSON.stringify({ env: 'staging', services: ['api', 'web'] }, null, 2));
+  await expect(page.locator('textarea.build-ui-value')).toBeHidden();
+});
+
+test('a parameter with only a schema draws a form: no runtime line and no JavaScript', async ({ page, request }) => {
+  // The simplest Jenkinsfile. With the default runtime this parameter showed "runtime preact11-htm3
+  // needs a module" over a JSON field, the first thing an administrator saw of the plugin.
+  await pipelineJob(request, 'schema-only', `
+    pipeline { agent none
+      parameters { uiParameter(name: 'CFG', schema: '''{
+        "type": "object", "properties": { "env": { "enum": ["dev", "prod"], "title": "Environment" } } }''') }
+      stages { stage('s') { steps { echo "CFG=\${params.CFG}" } } } }`);
+  await build(request, 'schema-only');
+  const problems = await watch(page);
+  await page.goto('job/schema-only/build?delay=0sec');
+  await page.getByLabel('Environment').selectOption('prod');
+  await page.getByRole('button', { name: 'Build', exact: true }).click();
+  await waitForBuild(request, 'schema-only', 2);
+  expect(await consoleText(request, 'schema-only', 2)).toContain('CFG={"env":"prod"}');
+  expect(problems, problems.join('\n')).toEqual([]);
+});

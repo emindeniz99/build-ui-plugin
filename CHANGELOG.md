@@ -16,6 +16,9 @@ history.
   `schema-form` (a form drawn from the schema alone, with `x-show-if`) and
   `alpine3-csp` (Alpine 3.17.6, CSP build). Alpine starts only inside the
   form; `Alpine.start()` throws.
+- A parameter with a `schema` and no `module` and no `html` needs no
+  `runtime` line: `schema-form` draws it. The checker and the preview follow
+  the same rule; the checker warns when a `runtime` line has no effect.
 - Works in Pipeline and freestyle jobs, in `input` steps
   (`input parameters: [uiParameter(...)]`), and as panels on the build page
   (`uiPanel` step).
@@ -32,6 +35,26 @@ history.
   before its first build. `examples/jenkins-as-code/` holds a seed script and
   one `jenkins.yaml` with credentials, build-ui's settings and a job (tested).
 - Two forms on one page share one download of their runtime.
+- While a form loads, the page says "Loading the form…" where the form
+  will be, in a sandboxed frame too. Before, it showed the raw JSON field,
+  or nothing for a sandboxed form. The JSON field comes back when a form
+  cannot load.
+- A panel that cannot load shows its data as indented JSON text under the
+  error. Before, the data sat on one line in a small read-only field.
+- `ui.setValue(undefined)` throws a `TypeError`, and the form shows the
+  message. Before, the form submitted the text `undefined`, which the
+  controller refuses, or kept its old value in a sandboxed frame, both
+  without a word to the author.
+- A browser whose value the controller refuses gets the reason as a page in
+  Jenkins's layout, under the job or the paused build, still with HTTP 400.
+  Before, it got one line of plain text on an empty page. Scripts and
+  other clients that do not ask for `text/html` keep the plain text.
+- After a refused submit, the form opens again with what the user had
+  entered, from the Back button or from the job's page, in a sandboxed frame
+  too. Before, it opened with the default. The page keeps the submitted JSON
+  in the browser's `sessionStorage` until the form next loads.
+- Forms also mount in the in-page Build dialog of Jenkins's "New job page"
+  experiment, where Jenkins loads a page's scripts as classic scripts.
 - Single-file forms and panels: `html` may hold the whole form or panel.
   The controller splits one `<script type="module">` into the module and
   every `<style>` into the CSS, and refuses classic or `src` scripts, two
@@ -222,8 +245,10 @@ history.
 
 - *Require approval of form code*, off by default: an admin approves each
   form's exact code under In-process Script Approval before Jenkins sends it
-  to a browser. Until then the form shows its JSON field, and builds keep
-  working. Configuration as Code: `unclassified.buildUi.requireApproval`.
+  to a browser. Until then builds keep working: a form whose schema is an
+  object is drawn from the schema by `schema-form`, with a button that leads
+  to the JSON field, and any other form shows its JSON field. Configuration
+  as Code: `unclassified.buildUi.requireApproval`.
 - Opening a form approves nothing, also for an admin on a Jenkins where
   script-security approves what admins save.
 

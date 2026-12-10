@@ -139,9 +139,44 @@ test('unknown runtimes, missing modules and non-object schema-form schemas are e
     uiParameter(name: 'D', runtime: 'schema-form', schema: '{"type":"array"}')`));
   assert.deepEqual(p.map((x) => x.message.split(';')[0]), [
     "uiParameter 'A': unknown runtime 'vue4'",
-    "uiParameter 'B': module is required unless runtime is 'schema-form'",
+    "uiParameter 'B': module is required: a form needs a module, unless it has a schema and no html: 'schema-form' then draws it",
     "uiParameter 'D': runtime 'schema-form' needs a schema whose type is \"object\"",
   ]);
+});
+
+test('a schema with no module and no html needs no runtime line: schema-form draws it, as on the controller', async () => {
+  // The first form an administrator writes is a schema. If the checker asked for a module here it would send
+  // them to JavaScript for a form Jenkins draws without any, and the two would disagree on the same file.
+  const p = (src, options) => checkSource(src, options).then((found) => found.map((x) => [x.level, x.message.split(';')[0]]));
+  assert.deepEqual(await p(`
+    uiParameter(name: 'A', schema: '{"type":"object","properties":{"env":{"enum":["dev","prod"]}}}')
+    uiParameter(name: 'B', schema: '{"type":"object"}', css: 'label { font-weight: bold }', html: '<style>select { width: 100% }</style>')`), []);
+  // A runtime line next to it changes nothing, and the author should know.
+  assert.deepEqual(await p(`uiParameter(name: 'C', runtime: 'none', schema: '{"type":"object"}')`),
+    [['warning', "uiParameter 'C': runtime 'none' has no effect: a form with a schema and no module or html is drawn by 'schema-form'"]]);
+  // schema-form's own rule still holds, and says why it applies to a form that names no runtime.
+  assert.deepEqual(await p(`uiParameter(name: 'D', schema: '{"type":"array"}', defaultJson: '[]')`),
+    [['error', "uiParameter 'D': a form with a schema and no module or html is drawn by 'schema-form': runtime 'schema-form' needs a schema whose type is \"object\""]]);
+  // Markup with nothing to run is still a mistake: schema-form draws the whole form itself.
+  assert.deepEqual(await p(`uiParameter(name: 'E', schema: '{"type":"object"}', html: '<p>Pick one</p>')`),
+    [['error', "uiParameter 'E': module is required: a form needs a module, unless it has a schema and no html: 'schema-form' then draws it"]]);
+
+  const root = mkdtempSync(path.join(tmpdir(), 'build-ui-check-schema-only-'));
+  mkdirSync(path.join(root, 'forms/plain'), { recursive: true });
+  mkdirSync(path.join(root, 'forms/list'), { recursive: true });
+  mkdirSync(path.join(root, 'forms/empty'), { recursive: true });
+  writeFileSync(path.join(root, 'forms/plain/schema.json'), '{"type":"object","properties":{"env":{"enum":["dev","prod"]}}}');
+  writeFileSync(path.join(root, 'forms/list/schema.json'), '{"type":"array"}');
+  writeFileSync(path.join(root, 'forms/list/default.json'), '[]');
+  writeFileSync(path.join(root, 'forms/empty/form.css'), 'p { margin: 0 }');
+  assert.deepEqual(await p(`
+    uiParameter(name: 'F', formFrom: 'forms/plain')
+    uiParameter(name: 'G', formFrom: 'forms/list')
+    uiParameter(name: 'H', formFrom: 'forms/empty')`, { root }), [
+    ['error', "uiParameter 'G': a form with a schema and no module or html is drawn by 'schema-form': runtime 'schema-form' needs forms/list/schema.json with \"type\": \"object\""],
+    ['error', "uiParameter 'H': forms/empty has no form.mjs and no <script type=\"module\"> in form.html"],
+  ]);
+  rmSync(root, { recursive: true });
 });
 
 test('values the checker cannot read are warnings, not silent passes', async () => {
@@ -318,7 +353,7 @@ export default function mount({ root, ui }) { root.onchange = () => ui.setValue(
 test('single-file html refuses what would not run: classic and src scripts, two modules, handlers, module twice', async () => {
   const messages = async (src) => errors(await checkSource(src)).map((x) => x.message.replace(/^uiParameter '\w': /, '').split(';')[0]);
   assert.deepEqual(await messages(`uiParameter(name: 'A', html: '<script>go()</script>')`),
-    ["module is required unless runtime is 'schema-form'", 'html has a <script> without type="module"']);
+    ["module is required: a form needs a module, unless it has a schema and no html: 'schema-form' then draws it", 'html has a <script> without type="module"']);
   assert.deepEqual(await messages(`uiParameter(name: 'B', module: 'export default () => {}', html: '<script type="module" src="/x.mjs"></script>')`),
     ['html has a <script src=...>']);
   assert.deepEqual(await messages(`uiParameter(name: 'C', html: '<script type=module>export default () => {}</script><script type=module>x()</script>')`),

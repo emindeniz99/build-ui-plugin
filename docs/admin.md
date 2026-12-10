@@ -95,17 +95,19 @@ The README shows their YAML under "Data providers", and
 
 ### Require approval of form code (`requireApproval`)
 
-On: a form or panel that has a module, HTML or CSS shows only a JSON text
-field until an administrator approves its exact code under *Manage Jenkins* »
-*In-process Script Approval*. A changed form waits again. A form drawn by
-`schema-form` alone has no code of its own and needs no approval
-[`FormApproval`, `FormApprovalTest`].
+On: the module, HTML and CSS of a form or panel reach no browser until an
+administrator approves the exact code under *Manage Jenkins* »
+*In-process Script Approval*. Until then a form shows a JSON text field, or,
+when its schema is an object, a simpler form drawn from the schema. A
+changed form waits again. A form drawn by `schema-form` alone has no code of
+its own and needs no approval [`FormApproval`, `FormApprovalTest`].
 
 - Risk of leaving it off: anyone who can change a Jenkinsfile, or the files
   of a `formFrom` folder, decides what JavaScript runs in the browser of
   every person who opens that job's build page. That includes you.
 - Cost of turning it on: every form change waits for an administrator.
-  While it waits, people can still start a build by typing the JSON.
+  While it waits, people can still start a build: from the simpler form
+  drawn from the schema, or by typing the JSON.
 - With Jenkins security off, code counts as approved without anyone asking.
   That is how Script Security treats Groovy too.
 - Opening a form approves nothing, for an administrator too. The first

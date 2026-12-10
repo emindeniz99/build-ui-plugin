@@ -2,6 +2,12 @@
 // Contract: export default async function mount({ root, ui, runtime, signal }) -> cleanup
 // The textarea next to the root is what the form submits; ui.setValue writes it.
 
+// In a function, and started once per page: Jenkins core loads the scripts of lazily rendered markup (its in-page
+// Build dialog) as classic scripts, once per tag. There a top-level `const rootURL` collides with core's global.
+(() => {
+if (window.buildUiHost) return;
+window.buildUiHost = true;
+
 const head = document.head.dataset;
 const rootURL = head.rooturl || '';
 const resURL = head.resurl || rootURL;
@@ -12,7 +18,8 @@ const baseSheet = new CSSStyleSheet();
 baseSheet.replaceSync(`
   :host { display: block; color: var(--text-color, inherit); font: inherit; }
   /* Jenkins 2.541 --error-color is under 4.5:1 on its background; mixing in the text color keeps the hue and passes, in light and dark themes. */
-  .build-ui-error { color: color-mix(in oklch, var(--error-color, #c00) 65%, var(--text-color, #000)); white-space: pre-wrap; }
+  .build-ui-error { color: color-mix(in oklch, var(--error-color, #c00) 65%, var(--text-color, #000)); }
+  .build-ui-error, .build-ui-data { white-space: pre-wrap; }
   iframe { display: block; width: 100%; height: 0; border: 0; }
 `);
 // Jenkins's look for plain inputs, selects, buttons and fieldsets; a form's own css comes after it.
@@ -51,14 +58,33 @@ function parseJson(text, fallback) {
   try { return JSON.parse(text); } catch { return fallback; }
 }
 
+// For the form's author. Without the throw the field held the text "undefined".
+const NO_UNDEFINED = 'ui.setValue(undefined): JSON has no undefined, so the value stays as it was. Pass null or {} instead.';
+
+function errorBox(text) {
+  const box = document.createElement('div');
+  box.className = 'build-ui-error';
+  box.setAttribute('role', 'alert');
+  box.textContent = text;
+  return box;
+}
+
 function makeUi(el, textarea, signal) {
   let value = parseJson(textarea.value, {});
+  let refused;
   const ui = {
     name: el.dataset.name,
     job: el.dataset.job || '',
     schema: el.dataset.schema ? parseJson(el.dataset.schema, null) : null,
     get value() { return value; },
     setValue(next) {
+      refused?.remove();
+      if (next === undefined) {
+        // Under the form, until its next value.
+        refused = errorBox(`This form has an error, so its value did not change.\n${NO_UNDEFINED}`);
+        el.shadowRoot.append(refused);
+        throw new TypeError(NO_UNDEFINED);
+      }
       value = next;
       textarea.value = JSON.stringify(next, null, 2);
     },
@@ -117,14 +143,21 @@ function showTextarea(textarea, shown) {
 }
 
 function showError(el, textarea, error) {
-  showTextarea(textarea, true);
-  const box = document.createElement('div');
-  box.className = 'build-ui-error';
-  box.setAttribute('role', 'alert');
   // A panel's textarea is read-only.
   const what = textarea.readOnly ? 'This panel could not load; its data is shown below.' : 'This form could not load, so edit the JSON value below instead.';
-  box.textContent = `${what}\n${error && error.message ? error.message : error}`;
-  el.shadowRoot.replaceChildren(box);
+  el.shadowRoot.replaceChildren(errorBox(`${what}\n${error && error.message ? error.message : error}`));
+  if (textarea.readOnly) {
+    // Nothing to edit there, so the data is indented text and not a small field.
+    const data = document.createElement('pre');
+    data.className = 'build-ui-data';
+    data.setAttribute('role', 'group');
+    data.setAttribute('aria-label', `${el.dataset.name} as JSON`);
+    const value = parseJson(textarea.value);
+    data.textContent = value === undefined ? textarea.value : JSON.stringify(value, null, 2);
+    el.shadowRoot.append(data);
+  } else {
+    showTextarea(textarea, true);
+  }
   console.error('[build-ui]', el.dataset.name, error);
 }
 
@@ -134,6 +167,26 @@ async function mountOne(el) {
   const { signal } = controller;
   const shadow = el.attachShadow({ mode: 'open' });
   shadow.adoptedStyleSheets = [baseSheet];
+  // Until the form is up, one line in place of the JSON field; showError brings the field back.
+  const loading = document.createElement('div');
+  loading.textContent = `Loading the ${textarea.readOnly ? 'panel' : 'form'}…`;
+  shadow.append(loading);
+  el.setAttribute('aria-busy', 'true');
+  showTextarea(textarea, false);
+  // What the user entered survives a submit the controller refuses: kept here at every submit, put back when the
+  // controller says it refused this job's form (data-refused), removed whenever the form loads.
+  const key = `build-ui:${el.dataset.job}:${el.dataset.name}`;
+  if (el.dataset.job && textarea.form) {
+    try {
+      const kept = sessionStorage.getItem(key);
+      sessionStorage.removeItem(key);
+      if (kept && el.dataset.refused === 'true') textarea.value = JSON.stringify(JSON.parse(kept), null, 2);
+    } catch { /* no storage, or not JSON: the form starts from its default */ }
+    textarea.form.addEventListener('submit', () => {
+      // 256 KiB of characters, the most the controller takes.
+      try { if (textarea.value.length <= 262144) sessionStorage.setItem(key, textarea.value); } catch { /* no storage */ }
+    }, { signal });
+  }
   // Outside the shadow root a key event's target is this host, not the field, so
   // page shortcuts that skip typing in fields (Jenkins's "/" focuses search) would
   // fire while someone types "feature/x". Character keys typed in a field ("/",
@@ -149,10 +202,20 @@ async function mountOne(el) {
     if (typeof cleanup === 'function') cleanup();
   };
   el.buildUiUnmount = unmount;
+  // Next to the simpler form the page draws while a form's code waits for approval: the way to the JSON field.
+  const asJson = el.parentElement.querySelector('.build-ui-as-json');
+  asJson?.addEventListener('click', () => {
+    unmount();
+    shadow.replaceChildren();
+    showTextarea(textarea, true);
+    textarea.focus();
+    asJson.remove();
+  });
 
   try {
     if (el.dataset.sandbox === 'true') {
       await mountSandboxed(el, textarea, signal);
+      loading.remove();
       el.dataset.mounted = 'true';
       return;
     }
@@ -181,7 +244,6 @@ async function mountOne(el) {
     if (typeof mount !== 'function') {
       throw new Error(job ? 'the module has no default export function mount()' : `runtime ${runtimeId} needs a module`);
     }
-    showTextarea(textarea, false);
     const result = await mount({ root, ui: makeUi(el, textarea, signal), runtime, signal });
     if (signal.aborted) {
       if (typeof result === 'function') result();
@@ -191,6 +253,8 @@ async function mountOne(el) {
     el.dataset.mounted = 'true';
   } catch (error) {
     if (!signal.aborted) showError(el, textarea, error);
+  } finally {
+    el.removeAttribute('aria-busy');
   }
 }
 
@@ -242,8 +306,8 @@ async function mountSandboxed(el, textarea, signal) {
         theme: theme(el),
       }, '*', [port2]);
     }, { once: true });
-    showTextarea(textarea, false);
-    el.shadowRoot.replaceChildren(frame);
+    // After the loading line, which stays until the form in the frame has mounted.
+    el.shadowRoot.append(frame);
   });
 }
 
@@ -282,3 +346,4 @@ window.addEventListener('pagehide', (e) => {
 });
 
 mountAll();
+})();

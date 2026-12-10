@@ -31,6 +31,8 @@ async function start(init, port) {
   let cleanup = null;
   let value = init.value;
   let next = 0;
+  let shadow;
+  let refused;
 
   port.onmessage = ({ data }) => {
     if (data?.type === 'answer' && waiting.has(data.id)) {
@@ -52,6 +54,17 @@ async function start(init, port) {
     schema: init.schema,
     get value() { return value; },
     setValue(nextValue) {
+      refused?.remove();
+      if (nextValue === undefined) {
+        // As host.js does on the page. Without the throw the host kept the old value and said nothing.
+        const message = 'ui.setValue(undefined): JSON has no undefined, so the value stays as it was. Pass null or {} instead.';
+        refused = document.createElement('div');
+        refused.className = 'build-ui-error';
+        refused.setAttribute('role', 'alert');
+        refused.textContent = `This form has an error, so its value did not change.\n${message}`;
+        shadow.append(refused);
+        throw new TypeError(message);
+      }
       value = nextValue;
       port.postMessage({ type: 'setValue', json: JSON.stringify(nextValue) });
     },
@@ -75,7 +88,7 @@ async function start(init, port) {
     ]);
     const host = document.createElement('div');
     document.body.append(host);
-    const shadow = host.attachShadow({ mode: 'open' });
+    shadow = host.attachShadow({ mode: 'open' });
     // init.base is jenkins-look.css, Jenkins's look for plain elements, as on the page.
     const sheets = [baseSheet];
     for (const text of [init.base, init.css]) {

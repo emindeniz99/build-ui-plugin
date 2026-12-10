@@ -389,6 +389,25 @@ test('a formFrom folder renders on its own or through its Jenkinsfile, with --ro
   });
 });
 
+test('a schema with no module and no html is drawn by schema-form here too, whatever runtime says', async () => {
+  // On Jenkins such a parameter gets schema-form. A preview that loaded the declared runtime would show
+  // "needs a module" for a form that works, and the author would add a module nobody needs.
+  const schema = '{"type":"object","properties":{"env":{"enum":["dev","prod"]}}}';
+  const dir = tempDir({
+    Jenkinsfile: `uiParameter(name: 'PLAIN', schema: '${schema}')\nuiParameter(name: 'NAMED', runtime: 'none', schema: '${schema}', css: 'select { width: 100% }')\n`
+      + `uiParameter(name: 'CODE', runtime: 'none', schema: '${schema}', module: 'export default ({ ui }) => ui.setValue({})')\n`,
+  });
+  try {
+    for (const [param, runtime] of [['PLAIN', 'schema-form'], ['NAMED', 'schema-form'], ['CODE', 'none']]) {
+      await withPreview({ target: path.join(dir, 'Jenkinsfile'), param }, async ({ url }) => {
+        assert.equal(attr(await (await fetch(url)).text(), 'data-runtime'), runtime, param);
+      });
+    }
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
 test('a sandboxed form gets the frame document under CSP and a module URL that works once', async () => {
   const dir = tempDir({ Jenkinsfile: "uiParameter(name: 'S', sandbox: true, module: 'export default function mount({ root }) { root.textContent = 1 }')\n" });
   try {

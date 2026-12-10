@@ -165,6 +165,8 @@ export async function loadForms({ target, param, root, runtime: folderRuntime })
       }
       const code = formCode(fields, formFrom !== null);
       Object.assign(p, code);
+      // As UiParameterDefinition.getPageRuntime: a schema with no module and no html is drawn by schema-form.
+      if (p.schemaText !== null && p.module === null && p.html === null) p.runtime = 'schema-form';
       p.formFrom = formFrom;
       // Where line 1 of the module is in the author's file, so an error's module line can be named there.
       // JavaScript also ends a line at a lone \r, U+2028 and U+2029; with one of those the lines differ.

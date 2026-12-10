@@ -1,8 +1,12 @@
 package io.jenkins.plugins.buildui;
 
+import hudson.model.Job;
+import hudson.model.Run;
+import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import jenkins.model.Jenkins;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.HttpResponse;
@@ -11,11 +15,21 @@ import org.kohsuke.stapler.StaplerResponse2;
 
 /**
  * Rejects a parameter value. Stapler answers 400 with the message when it
- * escapes a request (form, REST); Pipeline shows the same message when it
- * escapes the {@code build} step.
+ * escapes a request: as a page in Jenkins's layout to a browser, as plain
+ * text to everything else. Pipeline shows the same message when it escapes
+ * the {@code build} step.
  */
 @Restricted(NoExternalUse.class)
 public class InvalidValueException extends IllegalArgumentException implements HttpResponse {
+
+    /**
+     * Session attribute: the full name of the job whose form this session's browser last had refused. While it is
+     * set, the form's page puts back what the user had entered ({@link UiParameterDefinition#isRefused()}).
+     */
+    static final String REFUSED = "build-ui.refused";
+
+    /** Core's error view repeats the message in an X-Error header, and Jetty allows 8 KB for all response headers. */
+    private static final int MAX_ON_PAGE = 2000;
 
     public InvalidValueException(String message) {
         super(message);
@@ -26,9 +40,25 @@ public class InvalidValueException extends IllegalArgumentException implements H
     }
 
     @Override
-    public void generateResponse(StaplerRequest2 req, StaplerResponse2 rsp, Object node) throws IOException {
-        rsp.setStatus(HttpServletResponse.SC_BAD_REQUEST);
-        rsp.setContentType("text/plain;charset=UTF-8");
-        rsp.getOutputStream().write((getMessage() + "\n").getBytes(StandardCharsets.UTF_8));
+    public void generateResponse(StaplerRequest2 req, StaplerResponse2 rsp, Object node) throws IOException, ServletException {
+        String accept = req.getHeader("Accept");
+        if (accept == null || !accept.contains("text/html")) {
+            // Scripts, buildWithParameters clients, curl: anything that does not ask for a page.
+            rsp.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+            rsp.setContentType("text/plain;charset=UTF-8");
+            rsp.getOutputStream().write((getMessage() + "\n").getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        // A browser gets core's error view, as hudson.model.Failure does: it answers 400 and escapes the message,
+        // which can hold text from the value. Shown under the run (input step) or the job, so the breadcrumbs lead
+        // back to it. The message goes into a header too, so it is one line.
+        String message = getMessage().replaceAll("\\p{Cntrl}", " ");
+        req.setAttribute("message", message.length() > MAX_ON_PAGE ? message.substring(0, MAX_ON_PAGE) + "…" : message);
+        Run<?, ?> run = req.findAncestorObject(Run.class);
+        Job<?, ?> job = req.findAncestorObject(Job.class);
+        if (job != null) {
+            req.getSession().setAttribute(REFUSED, job.getFullName());
+        }
+        rsp.forward(Jenkins.get(), (run != null ? run.getUrl() : job != null ? job.getUrl() : "") + "error", req);
     }
 }

@@ -208,8 +208,9 @@ shows a whole folder.
 With `formFrom`, a push shows up on the next page load once the 10-second
 cache has expired. No build has to run. The browser gets the new code then
 too: content URLs carry the SHA-256 of the code, so no cache serves the old
-version. With approval of form code on, the new version waits for approval
-and the form shows its JSON field until then.
+version. With approval of form code on, the new version waits for approval,
+and until then the page shows a simpler form drawn from the schema, or the
+JSON field.
 
 Forms written inline in the Jenkinsfile work differently. Jenkins keeps a
 job's parameters in the job's configuration, and only a build that runs the
@@ -227,9 +228,9 @@ HTML, CSS or schema:
 | Field | Meaning |
 |---|---|
 | `name` | Parameter name, as in `params.NAME` |
-| `runtime` | `preact11-htm3` (default), `none`, `schema-form` or `alpine3-csp`; `alpine3` and `vue3`, both experimental, only where an admin allows them ([below](#runtimes-that-need-eval-off-by-default)) |
+| `runtime` | `preact11-htm3` (default), `none`, `schema-form` or `alpine3-csp`; `alpine3` and `vue3`, both experimental, only where an admin allows them ([below](#runtimes-that-need-eval-off-by-default)). A form with a `schema` and no `module` and no `html` is drawn by `schema-form`, whatever this says |
 | `formFrom` | A folder of the repository that holds the form's files ([above](#forms-in-the-repository-formfrom)); excludes the five fields below it |
-| `module` | An ES module whose default export is `mount` (not needed for `schema-form` or a single-file `html`) |
+| `module` | An ES module whose default export is `mount` (not needed for a single-file `html`, or when `schema-form` draws the form) |
 | `html` | Markup put into the form's root before `mount` runs; may hold the whole form ([above](#one-html-text-for-the-whole-form)) |
 | `css` | Styles for the form; they apply only inside its shadow root, after the plugin's Jenkins look ([below](#csp-and-styling)) |
 | `schema` | JSON Schema the controller checks every value against (subset below) |
@@ -308,13 +309,20 @@ export default async function mount({ root, ui, runtime, signal }) {
 | Name | What it is |
 |---|---|
 | `root` | The element to draw into, inside a shadow root |
-| `ui.value` / `ui.setValue(next)` | The current JSON value; `setValue` changes what the form submits |
+| `ui.value` / `ui.setValue(next)` | The current JSON value; `setValue` changes what the form submits. `setValue(undefined)` throws a `TypeError` |
 | `ui.query(id, args)` | Calls a server-side data provider as the current user; returns parsed JSON |
 | `ui.watch(id, args, onAnswer, { every })` | Calls `ui.query` now and then every `every` ms; returns a function that stops it ([below](#live-data-uiwatch)) |
 | `ui.job`, `ui.name`, `ui.schema` | Full name of the job, the parameter name, the parsed schema |
 | `runtime` | The libraries of the chosen runtime; job code gets libraries only from here |
 | `signal` | An `AbortSignal` that fires when the form goes away |
 
+While the runtime and your module load, the page shows "Loading the form…"
+where the form will be.
+When the controller refuses a submitted value, the form opens again with
+what the user entered as `ui.value`, in a sandboxed frame too, so draw the
+form from `ui.value`. The page keeps the submitted JSON in the browser's
+`sessionStorage` for this, per job and parameter and up to 256 KiB, and
+removes it the next time the form loads.
 If `mount` throws, the page shows the error and a JSON textarea, so a build can
 still start. If your module renders custom elements, wait for them with
 `customElements.whenDefined` before you render.
@@ -358,7 +366,10 @@ for other forms"), and `ui.watch` asks again later.
   `useMemo`, `useCallback`, `useRef`, `useReducer`, `useContext`, `useId`.
   6.7 KB gzipped.
 - `none`: `runtime` is `{}`; write plain DOM code.
-- `schema-form`: needs no module. It draws the form from `schema`: `enum` as a
+- `schema-form`: needs no module, and no `runtime` line either: a parameter
+  with a `schema` and no `module` and no `html` gets it, so
+  `uiParameter(name: 'CFG', schema: '{"type":"object", ...}')` is a whole
+  form. It draws the form from `schema`: `enum` as a
   select, `boolean` as a checkbox, numbers as number inputs, strings as text
   inputs (`"x-widget": "textarea"` for several lines), arrays of `enum` as
   checkbox groups, objects as fieldsets. A property with
@@ -749,12 +760,16 @@ unclassified:
 
 With approval on:
 
-- A form or panel with a `module`, `html` or `css` shows a notice and the JSON
-  field until an admin approves its exact code under Manage Jenkins »
+- A form or panel with a `module`, `html` or `css` shows a notice, and none
+  of that code, until an admin approves its exact code under Manage Jenkins »
   In-process Script Approval, listed as a "Build UI form" script. Jenkins
   never sends unapproved code to a browser.
-- Builds keep working while code waits: people type the JSON, and the
-  controller validates it against the schema as before.
+- Builds keep working while code waits. A form whose `schema` has
+  `"type": "object"` is drawn from the schema by `schema-form`, the plugin's
+  own code, whatever `runtime` the form declares. It is a simpler form than
+  the one that waits, so a button under it leads to the JSON field. Any
+  other form shows the JSON field. The controller validates the value
+  against the schema as before.
 - Any change to the runtime, module, HTML or CSS needs a new approval. The
   pending list holds one entry per form, so a new push replaces the older
   pending version.
@@ -844,7 +859,10 @@ into the frame when it loads. A theme change after that does not reach the frame
 The controller checks every value, whatever started the build: the form,
 `buildWithParameters`, the `build` step, and a queue-level check for values
 made in code. An invalid value gets HTTP 400 with the reason, or fails the
-`build` step with it. A `formFrom` value queued another way (a `build` step,
+`build` step with it. A browser gets the reason as a Jenkins page under the
+job, or under the paused build for an `input` step; every client that does
+not ask for `text/html` (a script, `curl`) gets one line of plain text. The
+page shows the first 2000 characters of a longer reason. A `formFrom` value queued another way (a `build` step,
 a timer, a script) waits in the queue while the controller reads
 `schema.json`, as for `x-git-ref` below, and is cancelled if it fails.
 
@@ -952,7 +970,11 @@ Edit the Jenkinsfile, a `formFrom` file or the data file and the page reloads.
 JSON cannot hold (`undefined`, a function, `NaN`, a `Set`, a `Map` or a
 `Date`), Jenkins submits the changed value without a word. The preview says
 next to the JSON what `setValue` got and what JSON kept, for example
-`setValue got a Set at /services; JSON keeps {}`.
+`setValue got a Set at /services; JSON keeps {}`. `ui.setValue(undefined)`
+is different, because JSON has nothing to submit for it: on Jenkins and in
+the preview it throws a `TypeError`, the form shows the message under
+itself, and the value stays as it was. Pass `null` or `{}` for an empty
+value.
 
 When a form throws while it loads, Jenkins and the preview show the message
 and the JSON field in its place. On Jenkins only the browser console has the

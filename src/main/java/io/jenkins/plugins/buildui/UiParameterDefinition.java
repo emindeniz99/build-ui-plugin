@@ -19,6 +19,7 @@ import io.jenkins.plugins.buildui.json.Json;
 import io.jenkins.plugins.buildui.json.Schema;
 import hudson.security.ACL;
 import hudson.security.ACLContext;
+import jakarta.servlet.http.HttpSession;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -519,7 +520,24 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         if (value == null) {
             throw new InvalidValueException("No value for parameter '" + getName() + "'");
         }
-        return createValue(value.toString());
+        ParameterValue created = createValue(value.toString());
+        // Accepted, so the page has nothing to put back (isRefused). A later parameter of the form may still be refused.
+        HttpSession session = req.getSession(false);
+        if (session != null) {
+            session.removeAttribute(InvalidValueException.REFUSED);
+        }
+        return created;
+    }
+
+    /**
+     * True from when this session's browser had a value of this job's form refused until a form it submits is
+     * accepted. host.js then puts back what the user had entered, which it keeps in sessionStorage at every submit.
+     */
+    public boolean isRefused() {
+        StaplerRequest2 req = Stapler.getCurrentRequest2();
+        Job<?, ?> job = requestJob();
+        HttpSession session = req == null ? null : req.getSession(false);
+        return job != null && session != null && job.getFullName().equals(session.getAttribute(InvalidValueException.REFUSED));
     }
 
     /**
@@ -657,20 +675,40 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         return c == null ? null : c.schemaText();
     }
 
+    /**
+     * The runtime the page loads. A form with a schema and neither a module nor html has nothing another runtime
+     * could run, so schema-form draws it, whatever {@code runtime} says: the simplest Jenkinsfile needs no
+     * runtime line. The checker and the preview follow the same rule.
+     */
+    @NonNull
+    public String getPageRuntime() {
+        FormCode c = viewCodeOrNull();
+        return c != null && c.schema() != null && c.module() == null && c.html() == null ? Runtimes.SCHEMA_FORM : runtime;
+    }
+
     /** Whether the runtime compiles templates with eval; host.js then checks that CSP allows eval. */
     public boolean isNeedsEval() {
-        return Runtimes.needsEval(runtime);
+        return Runtimes.needsEval(getPageRuntime());
     }
 
     /** False when the runtime needs eval and an admin has not allowed such runtimes. */
     public boolean isRuntimeAllowed() {
-        return Runtimes.allowed(runtime);
+        return Runtimes.allowed(getPageRuntime());
     }
 
     /** False only when an admin requires approval and this form's code has none yet. */
     public boolean isApproved() {
         FormCode c = viewCodeOrNull();
-        return c != null && FormApproval.allowed(runtime, c.module(), c.html(), c.css(), isSandboxed(), requestJob(), getName());
+        return c != null && FormApproval.allowed(getPageRuntime(), c.module(), c.html(), c.css(), isSandboxed(), requestJob(), getName());
+    }
+
+    /**
+     * Whether the page draws this form from its schema while the form's code waits for approval. schema-form is
+     * the plugin's own code and draws object schemas; nothing the author wrote runs in it.
+     */
+    public boolean isDrawnFromSchema() {
+        FormCode c = viewCodeOrNull();
+        return c != null && c.schema() != null && "object".equals(c.schema().node().path("type").asText());
     }
 
     /**

@@ -1,6 +1,7 @@
 package io.jenkins.plugins.buildui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -23,6 +24,7 @@ import jenkins.model.Jenkins;
 import org.htmlunit.HttpMethod;
 import org.htmlunit.Page;
 import org.htmlunit.WebRequest;
+import org.htmlunit.WebResponse;
 import org.htmlunit.util.NameValuePair;
 import org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition;
 import org.jenkinsci.plugins.workflow.job.WorkflowJob;
@@ -87,6 +89,7 @@ class UiParameterTest {
     void restBuildWithParametersRejectsAnInvalidValueWithTheReasonAndQueuesNothing() throws Exception {
         Page page = post("job/p/buildWithParameters?BUILD_CONFIG=" + enc("{\"branch\":\"\"}"), List.of());
         assertEquals(400, page.getWebResponse().getStatusCode());
+        assertEquals("text/plain", page.getWebResponse().getContentType());
         assertTrue(page.getWebResponse().getContentAsString().contains("/branch: must have at least 1 character"),
                 page.getWebResponse().getContentAsString());
         assertEquals(1, lastBuildAfterQueue().getNumber());
@@ -101,7 +104,48 @@ class UiParameterTest {
         String bad = "{\"parameter\":[{\"name\":\"BUILD_CONFIG\",\"value\":" + quote("{}") + "}]}";
         Page page = post("job/p/build?delay=0sec", List.of(new NameValuePair("json", bad)));
         assertEquals(400, page.getWebResponse().getStatusCode());
+        // A script that posts the form's fields reads the reason as text; only a browser gets a page.
+        assertEquals("text/plain", page.getWebResponse().getContentType());
+        assertEquals("Invalid value for parameter 'BUILD_CONFIG': /: is missing required property 'branch'\n",
+                page.getWebResponse().getContentAsString());
         assertEquals(2, lastBuildAfterQueue().getNumber());
+    }
+
+    /**
+     * Someone who pressed Build in a browser must not end on a bare line of text outside Jenkins: the refusal is
+     * a page in Jenkins's layout, still 400, with the job in its breadcrumbs. The reason can hold text the user
+     * typed (here a property name), so it must arrive as text, and the page must not load the form again.
+     */
+    @Test
+    void aBrowserGetsARefusalAsAJenkinsPageThatShowsTheReasonAsText() throws Exception {
+        strictJob();
+        WebResponse answer = submitAsBrowser(browser(), "job/strict/build?delay=0sec", "{\"<img src=x onerror=alert(1)>\\nx\":1}");
+        String html = answer.getContentAsString();
+        assertEquals(400, answer.getStatusCode(), html);
+        assertEquals("text/html", answer.getContentType());
+        // Jelly escapes "<" and "&" in text; the line break in the name is a space, because the reason is also a header.
+        assertTrue(html.contains("<p>Invalid value for parameter 'CONFIG': /&lt;img src=x onerror=alert(1)> x: no value is allowed here"), html);
+        assertFalse(html.contains("<img src=x"), html);
+        assertTrue(html.contains("id=\"breadcrumbBar\"") && html.contains("href=\"" + j.contextPath + "/job/strict/\""), html);
+        assertFalse(html.contains("build-ui"), "the page must load nothing of the form: " + html);
+    }
+
+    /**
+     * A value with many mistakes has a long reason. Core's error view repeats the reason in a response header,
+     * and a header past Jetty's 8 KB would turn the refusal into a 500 that says nothing.
+     */
+    @Test
+    void aLongReasonIsCutOnThePageInsteadOfBreakingIt() throws Exception {
+        strictJob();
+        StringBuilder value = new StringBuilder("{");
+        for (int i = 0; i < 600; i++) {
+            value.append(i == 0 ? "" : ",").append("\"p").append(i).append("\":1");
+        }
+        WebResponse answer = submitAsBrowser(browser(), "job/strict/build?delay=0sec", value + "}");
+        assertEquals(400, answer.getStatusCode());
+        String html = answer.getContentAsString();
+        assertTrue(html.contains("/p0: no value is allowed here; /p1: no value is allowed here"), html);
+        assertFalse(html.contains("/p599:"), html);
     }
 
     @Test
@@ -217,6 +261,113 @@ class UiParameterTest {
         WebRequest req = new WebRequest(URI.create(j.getURL() + path).toURL(), HttpMethod.POST);
         req.setRequestParameters(new java.util.ArrayList<>(params));
         return wc.getPage(wc.addCrumb(req));
+    }
+
+    /**
+     * An input step's form posts to the paused build, and from a page outside the build there is no way back to
+     * the question: the refusal is shown under the build, whose breadcrumbs lead to it.
+     */
+    @Test
+    void anInputStepRefusalInABrowserIsAPageUnderThePausedBuild() throws Exception {
+        WorkflowJob ask = j.createProject(WorkflowJob.class, "ask");
+        ask.setDefinition(new CpsFlowDefinition("input id: 'Go', message: 'go', parameters: [uiParameter(name: 'CONFIG', module: '"
+                + MODULE.replace("'", "\\'") + "', schema: '{\"type\":\"object\",\"additionalProperties\":false}')]", true));
+        WorkflowRun run = ask.scheduleBuild2(0).waitForStart();
+        j.waitForMessage("Input requested", run);
+
+        WebResponse answer = submitAsBrowser(browser(), "job/ask/1/input/Go/submit", "{\"a\":1}");
+        String html = answer.getContentAsString();
+        assertEquals(400, answer.getStatusCode(), html);
+        assertTrue(html.contains("<p>Invalid value for parameter 'CONFIG': /a: no value is allowed here"), html);
+        assertTrue(html.contains("href=\"" + j.contextPath + "/job/ask/1/\""), html);
+        run.doStop();
+        j.waitForCompletion(run);
+    }
+
+    /**
+     * The page keeps what the user entered in the browser and puts it back after a refusal. Only the controller
+     * knows whether a submit was refused, so it tells the form's page, and it must stop telling once a submit is
+     * accepted: otherwise a fresh form would open with the values of the build before.
+     */
+    @Test
+    void theFormPageIsToldOfARefusedSubmitUntilASubmitIsAccepted() throws Exception {
+        strictJob();
+        JenkinsRule.WebClient wc = browser();
+        assertTrue(wc.goTo("job/strict/build?delay=0sec").getWebResponse().getContentAsString().contains("data-refused=\"false\""));
+
+        assertEquals(400, submitAsBrowser(wc, "job/strict/build?delay=0sec", "{\"a\":1}").getStatusCode());
+        assertTrue(wc.goTo("job/strict/build?delay=0sec").getWebResponse().getContentAsString().contains("data-refused=\"true\""));
+        // Another browser, another session: nothing of its own was refused.
+        assertTrue(browser().goTo("job/strict/build?delay=0sec").getWebResponse().getContentAsString().contains("data-refused=\"false\""));
+
+        assertTrue(submitAsBrowser(wc, "job/strict/build?delay=0sec", "{}").getStatusCode() < 400);
+        assertTrue(wc.goTo("job/strict/build?delay=0sec").getWebResponse().getContentAsString().contains("data-refused=\"false\""));
+        j.waitUntilNoActivity();
+    }
+
+    /**
+     * The first form an administrator writes is a schema. It must draw without a runtime line and without any
+     * JavaScript, and a runtime that has nothing to run must not turn it into "needs a module" or "needs eval".
+     */
+    @Test
+    void aSchemaWithNoModuleAndNoHtmlIsDrawnBySchemaForm() throws Exception {
+        String schema = "{\"type\":\"object\",\"properties\":{\"env\":{\"enum\":[\"dev\",\"prod\"]}}}";
+        UiParameterDefinition plain = new UiParameterDefinition("PLAIN");
+        plain.setSchema(schema);
+        UiParameterDefinition styled = new UiParameterDefinition("STYLED");
+        styled.setRuntime(Runtimes.ALPINE);
+        styled.setSchema(schema);
+        styled.setHtml("<style>select { width: 100% }</style>");
+        UiParameterDefinition code = new UiParameterDefinition("CODE");
+        code.setRuntime(Runtimes.NONE);
+        code.setSchema(schema);
+        code.setModule(MODULE);
+        UiParameterDefinition markup = new UiParameterDefinition("MARKUP");
+        markup.setSchema(schema);
+        markup.setHtml("<p>Pick one</p>");
+        WorkflowJob forms = j.createProject(WorkflowJob.class, "forms");
+        forms.addProperty(new ParametersDefinitionProperty(plain, styled, code, markup));
+
+        String page = browser().goTo("job/forms/build?delay=0sec").getWebResponse().getContentAsString();
+        assertEquals("schema-form", runtimeOf(page, "PLAIN"));
+        // alpine3 needs eval, which is off; the form runs none of it, so it is not blocked.
+        assertEquals("schema-form", runtimeOf(page, "STYLED"));
+        assertFalse(page.contains("needs eval"), page);
+        // Code to run keeps the runtime it was written for.
+        assertEquals("none", runtimeOf(page, "CODE"));
+        assertEquals("preact11-htm3", runtimeOf(page, "MARKUP"));
+        // What is stored is what was written: the rule is applied when the page is drawn.
+        assertEquals("preact11-htm3", plain.getRuntime());
+    }
+
+    private static String runtimeOf(String page, String name) {
+        Matcher m = Pattern.compile("data-name=\"" + name + "\"[^>]*?data-runtime=\"([^\"]+)\"").matcher(page);
+        assertTrue(m.find(), "no form for " + name + " in " + page);
+        return m.group(1);
+    }
+
+    /** A job whose parameter CONFIG allows no property, so a refusal names what was sent. */
+    private void strictJob() throws Exception {
+        WorkflowJob strict = j.createProject(WorkflowJob.class, "strict");
+        strict.setDefinition(new CpsFlowDefinition("echo 'x'", true));
+        UiParameterDefinition d = new UiParameterDefinition("CONFIG");
+        d.setModule(MODULE);
+        d.setSchema("{\"type\":\"object\",\"additionalProperties\":false}");
+        strict.addProperty(new ParametersDefinitionProperty(d));
+    }
+
+    /** A browser whose answers the tests read as text: no scripts, and a 400 is an answer. */
+    private JenkinsRule.WebClient browser() {
+        return j.createWebClient().withThrowExceptionOnFailingStatusCode(false).withJavaScriptEnabled(false);
+    }
+
+    /** Posts a form's fields the way a browser does (the build form, or with "proceed" an input step's): it asks for a page. */
+    private WebResponse submitAsBrowser(JenkinsRule.WebClient wc, String path, String value) throws Exception {
+        WebRequest req = new WebRequest(URI.create(j.getURL() + path).toURL(), HttpMethod.POST);
+        req.setAdditionalHeader("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+        req.setRequestParameters(new java.util.ArrayList<>(List.of(new NameValuePair("proceed", "Proceed"), new NameValuePair("json",
+                "{\"parameter\":[{\"name\":\"CONFIG\",\"value\":" + quote(value) + "}]}"))));
+        return wc.getPage(wc.addCrumb(req)).getWebResponse();
     }
 
     private static String enc(String s) {
