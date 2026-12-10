@@ -69,7 +69,8 @@ history.
   connect without a plugin release.
 - The settings page checks a source while an admin fills it in. Plain
   `http:` gets the clear-text warning only when the source sends a
-  credential.
+  credential, and a pattern that does not compile comes with the regular
+  expression's error.
 - `ui.query('dataSources')` lists what a form can query, so a form shows
   live data where it is configured and stays quiet elsewhere.
 - `ui.watch(id, args, onAnswer)` polls a provider (every 10 s by default, 5 s

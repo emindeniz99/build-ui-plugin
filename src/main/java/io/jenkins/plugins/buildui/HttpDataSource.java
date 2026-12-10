@@ -742,6 +742,10 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
                 return FormValidation.ok();
             } catch (IllegalArgumentException e) {
                 String message = e.getMessage();
+                // The admin gets the reason a pattern does not compile. A form's viewer gets the message without it.
+                if (e.getCause() instanceof PatternSyntaxException syntax) {
+                    message += ": " + syntax.getDescription();
+                }
                 return FormValidation.error(Character.toUpperCase(message.charAt(0)) + message.substring(1));
             }
         }

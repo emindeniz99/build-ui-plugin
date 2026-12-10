@@ -313,6 +313,22 @@ class DataSourcesTest {
         assertEquals(FormValidation.Kind.OK, descriptor.doCheckUrl("https://api.example.com/pods", "k8s-token").kind);
     }
 
+    /**
+     * The check is the admin's only feedback before a form fails, and "invalid pattern" alone does not say what to
+     * fix. The regular expression's own error does.
+     */
+    @Test
+    void theSettingsSayWhyAPatternDoesNotCompile() {
+        HttpDataSource.DescriptorImpl d = j.jenkins.getDescriptorByType(HttpDataSource.DescriptorImpl.class);
+        assertEquals("This source has an invalid pattern for 'service': Unclosed character class",
+                text(d.doCheckPatterns("service = [a-z", "https://api.example.com/{service}", null)));
+    }
+
+    /** FormValidation keeps its message escaped for HTML. */
+    private static String text(FormValidation validation) {
+        return validation.getMessage().replace("&#039;", "'");
+    }
+
     @Test
     void discoveryListsWhatAFormCanQuery() throws Exception {
         BuildUiConfiguration.get().setArgoCdServers(List.of(new ArgoCdServer("default", "https://argocd.example.com", null)));
