@@ -130,6 +130,24 @@ class SurfacesTest {
     }
 
     @Test
+    void theParametersPageShowsTheValueIndentedAsText() throws Throwable {
+        sessions.then(j -> {
+            FreeStyleProject p = j.createFreeStyleProject("free");
+            UiParameterDefinition d = definition();
+            p.addProperty(new ParametersDefinitionProperty(d));
+            j.assertBuildStatusSuccess(p.scheduleBuild2(0, new ParametersAction(d.createValue("{\"n\":2,\"tags\":[\"<b>x</b>\"]}"))));
+
+            JenkinsRule.WebClient wc = j.createWebClient();
+            wc.getOptions().setJavaScriptEnabled(false);
+            HtmlPage page = wc.goTo("job/free/1/parameters/");
+            // Someone who opens a build to see what it deployed reads this, so one field per line.
+            assertEquals("{\n  \"n\": 2,\n  \"tags\": [\n    \"<b>x</b>\"\n  ]\n}",
+                    page.querySelector("pre.build-ui-value").getTextContent());
+            assertNull(page.querySelector("pre.build-ui-value b"), "a value was read as markup");
+        });
+    }
+
+    @Test
     void anInvalidDefaultKeepsTheRestApiWorkingAndStillStartsNoBuild() throws Throwable {
         sessions.then(j -> {
             FreeStyleProject p = j.createFreeStyleProject("free");

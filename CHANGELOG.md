@@ -19,6 +19,9 @@ history.
 - Works in Pipeline and freestyle jobs, in `input` steps
   (`input parameters: [uiParameter(...)]`), and as panels on the build page
   (`uiPanel` step).
+- A build's Parameters page shows the value as indented JSON, with a button
+  that copies the stored value. The queue shows the first 200 characters of
+  a value.
 - Job DSL and Configuration as Code: a seed script or JCasC's `jobs:`
   section defines a `uiParameter` with the same fields
   (`parameters { uiParameter { name('X'); ... } }`), and the job has its form

@@ -45,4 +45,12 @@ class JsonTest {
         assertEquals("{\"n\":1E+400}", Json.write(Json.parse("{\"n\":1e400}", "value")));
         assertEquals("[1.0,0.1,10.50]", Json.write(Json.parse("[1.0,0.1,10.50]", "value")));
     }
+
+    @Test
+    void writesAValueForPeopleAsJsonStringifyWithTwoSpacesDoes() {
+        // The build's Parameters page shows this; it must match what an author sees in a browser console.
+        assertEquals("{\n  \"env\": \"prod\",\n  \"services\": [\n    \"api\",\n    \"web\"\n  ],\n  \"extra\": {},\n  \"none\": []\n}",
+                Json.writePretty(Json.parse("{\"env\":\"prod\",\"services\":[\"api\",\"web\"],\"extra\":{},\"none\":[]}", "value")));
+        assertEquals("\"plain\"", Json.writePretty(Json.parse("\"plain\"", "value")));
+    }
 }
