@@ -32,9 +32,10 @@
     ],
     "tags": [
       { "name": "v1.4.0", "sha": "9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c", "repository": "https://git.example.com/app.git" },
-      { "name": "v1.3.2", "sha": "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b", "repository": "https://git.example.com/app.git" }
+      { "name": "v1.3.2", "sha": "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b", "repository": "https://git.example.com/app.git" },
+      { "name": "v1.0.0", "sha": "7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d", "repository": "https://git.example.com/app.git" }
     ],
-    "total": { "branches": 2, "tags": 2 }
+    "total": { "branches": 2, "tags": 3 }
   },
   "dataSources": { "providers": ["jenkinsRuns", "gitRefs", "argoCdApp", "dataSources"], "argoCdServers": ["default"] },
   "argoCdApp": {
