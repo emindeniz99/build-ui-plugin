@@ -112,8 +112,8 @@ stand-ins over HTTP and checks every row but the last, which
 | The viewer lacks Overall/Read | 403; `query` never runs | Rejects with `query <id> failed: HTTP 403` |
 | The provider returns | 200 and the JSON | Resolves with the parsed answer |
 | `IllegalArgumentException` | 400 and `{"error": "<message>"}` | Rejects with your message |
-| A job the viewer may discover but not read | 403: Jenkins's `getItemByFullName` throws | Rejects with `query <id> failed: HTTP 403` |
-| `job.checkPermission(Item.BUILD)` fails | 403 | Rejects with `query <id> failed: HTTP 403` |
+| A job the viewer may discover but not read | 403 and `{"error": "<message>"}`: Jenkins's `getItemByFullName` throws | Rejects with Jenkins's message |
+| `job.checkPermission(Item.BUILD)` fails | 403 and `{"error": "<message>"}` | Rejects with Jenkins's message, which names the missing permission |
 | Any other exception | 500 and Jenkins's error page | Rejects with `query <id> failed: HTTP 500` |
 | No provider has the ID | 404 and `{"error": "unknown data provider '<id>'"}` | Rejects with that message |
 

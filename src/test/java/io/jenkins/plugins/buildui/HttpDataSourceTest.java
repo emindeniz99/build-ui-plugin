@@ -7,11 +7,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /** The rules that keep the browser filling slots, never building a URL. Design section 17. */
@@ -197,6 +201,23 @@ class HttpDataSourceTest {
         // An escaped brace keeps a name in braces as text and needs no argument.
         HttpDataSource source = post("https://api.example.com/graphql", "{\"query\": \"\\u007Bname}\"}");
         assertEquals(Set.of(), HttpDataSource.slots(source.getUrl(), source.getBody()));
+    }
+
+    /**
+     * The help printed a bare brace as the way to write a brace that starts no placeholder, so an admin who followed
+     * it got the placeholder they wanted to avoid. What the help shows must be what the body rules accept.
+     */
+    @Test
+    void theBodyHelpShowsAnEscapeThatKeepsABraceAsText() throws Exception {
+        String help;
+        try (InputStream in = HttpDataSource.class.getResourceAsStream("HttpDataSource/help-body.html")) {
+            help = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        Matcher shown = Pattern.compile("opening brace as\\s+<code>([^<]+)</code>").matcher(help);
+        assertTrue(shown.find(), "the help no longer says how to write an opening brace");
+        String body = "{\"query\": \"" + shown.group(1) + "name}\"}";
+        assertNull(HttpDataSource.bodyProblem(HttpDataSource.Method.POST, body), body);
+        assertEquals(Set.of(), HttpDataSource.slots("https://api.example.com/graphql", body), body);
     }
 
     @Test

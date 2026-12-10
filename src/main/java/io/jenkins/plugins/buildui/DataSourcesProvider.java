@@ -12,9 +12,9 @@ import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
- * {@code ui.query('dataSources')}: the IDs a form can query and the names of
- * the configured ArgoCD servers, so a form shows live data where it is
- * configured and stays quiet elsewhere.
+ * {@code ui.query('dataSources')}: the IDs the viewer can query and the names
+ * of the ArgoCD servers the viewer can ask, so a form shows live data where
+ * it is configured and stays quiet elsewhere.
  */
 @Extension
 @Restricted(NoExternalUse.class)
@@ -30,12 +30,14 @@ public class DataSourcesProvider extends DataProvider {
         Set<String> ids = new LinkedHashSet<>();
         ExtensionList.lookup(DataProvider.class).forEach(p -> ids.add(p.getId()));
         BuildUiConfiguration config = BuildUiConfiguration.get();
-        config.getDataSources().forEach(s -> ids.add(s.getId()));
+        config.getDataSources().stream().filter(s -> VisibleTo.lists(s.getVisibleTo())).forEach(s -> ids.add(s.getId()));
         ObjectNode out = JsonNodeFactory.instance.objectNode();
         ArrayNode providers = out.putArray("providers");
         ids.forEach(providers::add);
         ArrayNode servers = out.putArray("argoCdServers");
-        config.getArgoCdServers().stream().filter(s -> !s.getUrl().isEmpty()).forEach(s -> servers.add(s.getName()));
+        config.getArgoCdServers().stream()
+                .filter(s -> !s.getUrl().isEmpty() && VisibleTo.lists(s.getVisibleTo()))
+                .forEach(s -> servers.add(s.getName()));
         return out;
     }
 }

@@ -514,8 +514,10 @@ for its first checkout; `defaultJson` is checked when a build uses it.
 of one ArgoCD application: `name`, `project`, `namespace`, `health`, `sync`,
 `revision`, `operation`, `reconciledAt` and `images`. An admin adds the
 servers under *Manage Jenkins* » *System* » *Build UI*: a name, the URL, a
-*Secret text* credential holding an ArgoCD API token, and a glob of the
-application names forms may read (`*` by default). The browser only names an
+*Secret text* credential holding an ArgoCD API token, a glob of the
+application names forms may read (`*` by default) and, optionally, *Visible
+to* (`visibleTo`): a folder or job whose readers alone may ask this server,
+as for a [data source](#data-sources-an-admin-configures). The browser only names an
 application, so Jenkins contacts only configured servers, and the token never
 leaves the controller. Answers are cached for 10 seconds, and a server that
 takes longer than 15 seconds to answer fails the query. With the
@@ -578,13 +580,14 @@ unclassified:
 | `id` | What forms pass to `ui.query`. A provider with the same ID answers instead, and the settings page flags the clash. Each source needs its own ID, and each ArgoCD server its own name: the settings page refuses to save two with one, and Configuration as Code logs a WARNING and lets the first answer |
 | `url` | The URL, with `{placeholders}` the form fills. Scheme, host and port are fixed text. Write other braces as `%7B` and `%7D` |
 | `method` | `GET` (default) or `POST`. `POST` sends `body` as `application/json` |
-| `body` | For `POST` only: JSON with `{placeholders}` inside string values. Write an opening brace that is not a placeholder as `{` |
+| `body` | For `POST` only: JSON with `{placeholders}` inside string values. Write an opening brace that is not a placeholder as `\u007B` |
 | `credentialsId` | Optional. A *Secret text*, *Username with password* or *Certificate* credential; the list below says how each is sent |
 | `header` | Optional. Sends a *Secret text* credential's bare value under this header instead, for example `X-Api-Key` |
 | `items` | Optional JSON Pointer to the list in the answer. Leave it empty when the answer itself is a list |
 | `fields` | `name = /json/pointer` lines, read from each element of the list. Without `items` they are read from each element of an answer that is a list, and from any other answer as one object. A `*` segment takes every element of an array; `~1` stands for a `/` inside a key. Without `fields` the whole answer goes back |
 | `patterns` | `name = regular expression` lines. A placeholder without a line accepts `[A-Za-z0-9._-]{1,100}`. A match gets 50 ms |
 | `cacheSeconds` | How long every viewer gets the same answer. Default 10; `0` asks the source on every query |
+| `visibleTo` | Optional. The full name of a folder or job, for example `team-a`. Only people with Job/Read on it can query the source. Empty: everyone with Overall/Read |
 
 How Jenkins sends each kind of credential:
 
@@ -606,7 +609,21 @@ argument fails the query with 400. Jenkins follows no redirect, uses its
 proxy settings, waits at most 15 seconds and reads at most 2 MB. Errors name
 the source, never its URL or credential.
 
-Anyone with Overall/Read can query a source, as with the other providers.
+Anyone with Overall/Read can query a source or ask an ArgoCD server, unless
+its *Visible to* names a folder or job. Then only people who can read that
+item can query:
+
+- For everyone else the source or server answers as if it were not
+  configured, and `ui.query('dataSources')` leaves it out. Someone who may
+  see that the item exists (Job/Discover) gets 403 with the permission to
+  ask for.
+- The field follows a rename or a move of the item. Once the item is
+  deleted, nobody can query until the field names an item that exists. With
+  Configuration as Code, change the name in the YAML too, or the next reload
+  brings the old one back.
+- It limits who reads the data, not which forms ask for it: a form of any
+  job can query on behalf of a viewer who may read the item.
+
 `fields` is how an admin keeps the rest of an answer, such as a pod's
 environment, out of the browser.
 
@@ -626,8 +643,9 @@ Jenkins cannot tell a read from a write.
 
 Type a source's answer at the call: `ui.query<Pod[]>('pods', args)`.
 
-`ui.query('dataSources')` returns `{ providers, argoCdServers }`: the IDs this
-Jenkins answers and the names of its ArgoCD servers. A form can show live data
+`ui.query('dataSources')` returns `{ providers, argoCdServers }`: the IDs the
+viewer can query and the names of the ArgoCD servers the viewer can ask. A
+form can show live data
 where a source exists and stay quiet where none does:
 
 ```js
@@ -759,9 +777,9 @@ Firefox and WebKit the code:
   headers to the frame;
 - cannot navigate the page;
 - cannot fetch from another host, load an image from one, or navigate its
-  frame to one, when Jenkins enforces its CSP. Jenkins sends the policy in
-  report-only mode unless an admin enforces it, and in that mode these
-  requests go through.
+  frame to one, when Jenkins enforces its CSP. Jenkins 2.591 and newer
+  enforce it by default. Older versions send the policy in report-only mode
+  unless an admin enforces it, and in that mode these requests go through.
 
 The `sandbox` attribute also withholds pop-ups and form submission (HTML
 standard; not tested here).
@@ -841,7 +859,8 @@ pnpm --dir js check path/to/Jenkinsfile
 ```
 
 Run it from the root of this repository; `--help` prints the usage and the
-exit codes. Pass Jenkinsfiles, not folders. Paths are relative to the
+exit codes. To run it where your Jenkinsfile lives, see
+[In your own repository](#in-your-own-repository). Pass Jenkinsfiles, not folders. Paths are relative to the
 directory you run the command from. A `formFrom` path is relative to the
 repository root of the Jenkinsfile: the Git top level of the
 Jenkinsfile, or its directory outside Git. When that folder exists on disk,
@@ -1042,6 +1061,106 @@ The command runs TypeScript 6.0.3 with `checkJs`, the browser's DOM types and
 Jenkinsfile or a `form.html` has no file of its own for TypeScript to read,
 so keep it in `form.mjs` to check it.
 
+### In your own repository
+
+Your Jenkinsfile lives in another repository, and its CI should run the
+checker there. From the first release on, each GitHub Release carries
+`build-ui-tools.tar.gz` and its SHA-256 next to `build-ui.hpi`. The archive
+holds `check`, `preview`, `typecheck` and the files they read: the types, the
+plugin's `host.js` and its runtime bundles. It holds no Java sources and no
+tests. Take the archive of the release your Jenkins runs, because the tools
+carry that release's rules and runtimes.
+
+You need Node 22.13 or newer with npm, and no pnpm. In the root of your
+repository:
+
+```bash
+release=https://github.com/emindeniz99/build-ui-plugin/releases/download/v0.1.0
+curl -fsSLO "$release/build-ui-tools.tar.gz"
+curl -fsSLO "$release/build-ui-tools.tar.gz.sha256"
+sha256sum -c build-ui-tools.tar.gz.sha256
+tar -xzf build-ui-tools.tar.gz
+npm ci --prefix build-ui-tools --ignore-scripts
+```
+
+The archive unpacks into `build-ui-tools/`; add that folder and
+`build-ui-tools.tar.gz*` to your `.gitignore`. `npm ci` installs esbuild and
+TypeScript into it, at the versions this repository tests with. The
+archive's `package-lock.json` holds the SHA-512 of each package, and `npm ci`
+refuses a package that does not match. The tools need no install script, so
+`--ignore-scripts` runs none. Then:
+
+```bash
+node build-ui-tools/js/scripts/check.mjs Jenkinsfile
+node build-ui-tools/js/preview/server.mjs Jenkinsfile --data preview-data.json
+node build-ui-tools/js/scripts/typecheck.mjs forms/deploy/form.mjs
+```
+
+The commands take the arguments and print the results described above, and
+they read paths relative to the directory you run them from. Their `--help`
+texts name this repository's commands (`pnpm --dir js check`); read those as
+the commands here. The folder's `package.json` has the three as
+scripts, so `npm --prefix build-ui-tools run check -- Jenkinsfile` runs the
+same check. The types are in `build-ui-tools/js/types/build-ui.d.ts`: point a
+module's `@type` import there, or copy the file next to your forms.
+
+In CI, write the archive's SHA-256 into the job. The checksum file of the
+release catches a broken download. A checksum in your repository also
+catches an archive that someone replaced. A GitHub Actions job:
+
+```yaml
+jobs:
+  build-form:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: |
+          curl -fsSLO https://github.com/emindeniz99/build-ui-plugin/releases/download/v0.1.0/build-ui-tools.tar.gz
+          echo "<SHA-256 of the archive>  build-ui-tools.tar.gz" | sha256sum -c -
+          tar -xzf build-ui-tools.tar.gz
+          npm ci --prefix build-ui-tools --ignore-scripts
+          node build-ui-tools/js/scripts/check.mjs Jenkinsfile
+```
+
+The same as a Jenkins stage, on an agent that has Node, npm and curl:
+
+```groovy
+stage('Check the build form') {
+  steps {
+    sh '''
+      curl -fsSLO https://github.com/emindeniz99/build-ui-plugin/releases/download/v0.1.0/build-ui-tools.tar.gz
+      echo "<SHA-256 of the archive>  build-ui-tools.tar.gz" | sha256sum -c -
+      tar -xzf build-ui-tools.tar.gz
+      npm ci --prefix build-ui-tools --ignore-scripts
+      node build-ui-tools/js/scripts/check.mjs Jenkinsfile
+    '''
+  }
+}
+```
+
+No release exists yet (2026-12-10), so the download answers 404 today.
+Until the first release, clone this repository at the commit your
+`build-ui.hpi` was built from and run the tools from the clone, with Node
+24.24.0 and pnpm 12.26.0 (CONTRIBUTING):
+
+```bash
+git clone https://github.com/emindeniz99/build-ui-plugin.git
+pnpm --dir build-ui-plugin/js install --frozen-lockfile
+pnpm --dir build-ui-plugin/js check Jenkinsfile
+```
+
+With Node 22.13 or newer and no pnpm, write the archive from the clone and
+go on with `tar -xzf` above:
+`node build-ui-plugin/js/scripts/pack-tools.mjs --version 0.1.0 --out .`
+One commit and version give the same bytes each time (measured with Node
+22.13.0, 22.23.5 and 24.24.0 on Linux x64), so you can compare the SHA-256
+it prints with a release's checksum.
+
 ### CSP and styling
 
 The plugin works with Jenkins's enforced policy and never weakens it. Inline
@@ -1084,8 +1203,10 @@ Releases come from a pull request. On every push to `main`, the
 commit types (CONTRIBUTING » Commits) and adds its `CHANGELOG.md` entry.
 Merge it, and release-please tags the merge commit `v<version>`, creates the
 GitHub Release, and starts the `release` workflow at the tag. That workflow
-builds the plugin at that version, runs its tests, and attaches
-`build-ui.hpi` and its SHA-256 to the Release. While the version is below
+builds the plugin at that version, runs its tests, packs the author tools
+([In your own repository](#in-your-own-repository)), and attaches
+`build-ui.hpi`, `build-ui-tools.tar.gz` and the SHA-256 of each to the
+Release. While the version is below
 1.0, a breaking change raises the minor version; 1.0 needs a commit with a
 `Release-As: 1.0.0` footer. A `v*` tag pushed by hand also starts `release`.
 
@@ -1105,7 +1226,8 @@ only for a tag, so it has not run yet. Before the first release:
    turn on *Allow GitHub Actions to create and approve pull requests*.
 2. Check that the latest `CI` and `security` runs on `main` passed.
 3. Merge the `chore(release): release 0.1.0` pull request and check that the
-   Release carries `build-ui.hpi` and its checksum.
+   Release carries `build-ui.hpi`, `build-ui-tools.tar.gz` and a checksum
+   for each.
 
 `security` lints the workflows with zizmor 1.33.1 and scans the repository's
 history for secrets with gitleaks v8.30.1. Neither found anything in run

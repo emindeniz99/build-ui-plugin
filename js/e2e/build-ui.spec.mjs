@@ -222,6 +222,46 @@ test('a panel gets the same ui.job as a form, and a failing panel does not ask f
   await expect(page.getByRole('alert')).toContainText('boom');
 });
 
+test('two panels on a build page are set apart, so a title does not read as the end of the panel above', async ({ page, request }) => {
+  // The first panel ends in an element without a margin of its own, as a list or a table does.
+  await pipelineJob(request, 'panel-gap', `
+    uiPanel title: 'First', data: '{}', css: 'p { margin: 0 }',
+      module: 'export default function mount({ root }) { const p = document.createElement("p"); p.textContent = "first"; root.append(p) }'
+    uiPanel title: 'Second', data: '{}', module: 'export default function mount({ root }) { root.textContent = "second" }'`);
+  const n = await build(request, 'panel-gap');
+  await page.goto(`job/panel-gap/${n}/`);
+  await expect(page.locator('.build-ui-root[data-mounted="true"]')).toHaveCount(2);
+  const gap = await page.evaluate(() => {
+    const [first, second] = document.querySelectorAll('.build-ui-panel');
+    return second.querySelector('h2').getBoundingClientRect().top - first.querySelector('.build-ui-root').getBoundingClientRect().bottom;
+  });
+  // At least a line of space: 1rem is 16px in Jenkins's stylesheet.
+  expect(gap).toBeGreaterThanOrEqual(16);
+});
+
+test('on a build\'s Parameters page the value\'s box keeps clear of the frame around it', async ({ page, request }) => {
+  // Jenkins draws a <pre> as a card of its own. Flush against the top and bottom of the quote
+  // box that holds it and the copy button, the card looked cut off.
+  await pipelineJob(request, 'value-page', `
+    pipeline { agent none
+      parameters { uiParameter(name: 'CFG', runtime: 'schema-form', defaultJson: '{"env":"staging"}',
+        schema: '{"type":"object","properties":{"env":{"type":"string","title":"Environment"}}}') }
+      stages { stage('s') { steps { echo 'ok' } } } }`);
+  await build(request, 'value-page'); // the first build registers the parameter
+  await page.goto('job/value-page/build?delay=0sec');
+  await expect(page.getByLabel('Environment')).toHaveValue('staging');
+  await submitBuildForm(page, request, 'value-page');
+  await page.goto(`job/value-page/${await lastNumber(request, 'value-page')}/parameters/`);
+  const value = page.locator('pre.build-ui-value');
+  await expect(value).toContainText('"env": "staging"');
+  const space = await value.evaluate((pre) => {
+    const frame = pre.parentElement.getBoundingClientRect();
+    const box = pre.getBoundingClientRect();
+    return [box.top - frame.top, frame.bottom - box.bottom];
+  });
+  expect(Math.min(...space)).toBeGreaterThanOrEqual(8);
+});
+
 /** A job with one form whose module (runtime none) is `module`. */
 async function moduleJob(request, name, module) {
   await pipelineJob(request, name, `

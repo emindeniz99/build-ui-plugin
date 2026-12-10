@@ -1,6 +1,8 @@
 // Accessibility, keyboard use and theme colors of the forms, in a real Jenkins.
-// axe checks only the form's own markup (.build-ui-root, shadow root included),
-// not the Jenkins page around it.
+// axe checks all this plugin renders: the parameter's wrapper with its notices
+// and JSON field (.build-ui), the form in its shadow root, and a build's panels
+// (.build-ui-panel). It does not check the Jenkins page around them: core's own
+// findings differ between Jenkins lines, and a plugin cannot fix them.
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
@@ -9,7 +11,7 @@ import { pipelineJob, build, lastNumber, waitForBuild, consoleText } from './jen
 const example = (name) => readFileSync(new URL(`../../examples/${name}`, import.meta.url), 'utf8');
 
 async function axe(page) {
-  const { violations } = await new AxeBuilder({ page }).include('.build-ui-root').analyze();
+  const { violations } = await new AxeBuilder({ page }).include('.build-ui, .build-ui-panel').analyze();
   return violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(' ')).join(', ')})`);
 }
 
@@ -84,6 +86,35 @@ test.describe('accessibility', () => {
     await build(request, 'a11y-broken');
     await page.goto('job/a11y-broken/build?delay=0sec');
     await expect(page.getByRole('alert')).toContainText('boom');
+    // The JSON field is now the only way to start the build, so a screen reader must say what it is.
+    await expect(page.getByRole('textbox', { name: 'CFG as JSON' })).toBeVisible();
+    expect(await axe(page)).toEqual([]);
+  });
+
+  test('a form that cannot be read shows its notice and a named JSON field', async ({ page, request }) => {
+    // No form code is sent in this state: the page is the notice and the JSON field alone.
+    await pipelineJob(request, 'a11y-notice', `
+      pipeline { agent none
+        parameters { uiParameter(name: 'DEPLOY', formFrom: 'forms/deploy') }
+        stages { stage('s') { steps { echo 'ok' } } } }`);
+    await build(request, 'a11y-notice');
+    await page.goto('job/a11y-notice/build?delay=0sec');
+    await expect(page.locator('.build-ui-form-error')).toContainText('This form could not be read');
+    await expect(page.getByRole('textbox', { name: 'DEPLOY as JSON' })).toBeVisible();
+    expect(await axe(page)).toEqual([]);
+  });
+
+  test('panels on a build page have no axe violations, a failed one included', async ({ page, request }) => {
+    await pipelineJob(request, 'a11y-panel', `
+      uiPanel title: 'Deploy summary', data: '{"env":"staging"}',
+        module: 'export default function mount({ root, ui }) { const p = document.createElement("p"); p.textContent = ui.value.env; root.append(p) }'
+      uiPanel title: 'Broken', data: '{"a":1}', module: 'export default function mount() { throw new Error("boom") }'`);
+    const n = await build(request, 'a11y-panel');
+    await page.goto(`job/a11y-panel/${n}/`);
+    await expect(page.locator('.build-ui-container p')).toHaveText('staging');
+    await expect(page.getByRole('alert')).toContainText('boom');
+    // A failed panel shows its data in a read-only field, which needs a name as well.
+    await expect(page.getByRole('textbox', { name: 'Broken as JSON' })).toBeVisible();
     expect(await axe(page)).toEqual([]);
   });
 });
@@ -114,6 +145,58 @@ test('the reference form can be filled and submitted with the keyboard only', as
   await waitForBuild(request, 'keyboard', next);
   expect(await consoleText(request, 'keyboard', next))
     .toContain('BUILD_CONFIG={"branch":"kb/branch","services":["api","worker"],"deploy":true,"env":"staging"}');
+});
+
+test('a field that takes focus in a long form is never under Jenkins\'s sticky Build bar', async ({ page, request }) => {
+  // A keyboard user must see the field they type into (WCAG 2.2, 2.4.11 Focus Not Obscured).
+  // The browser counts a field behind the bar as visible and does not scroll, unless the field asks for room.
+  const fields = 30;
+  const properties = Object.fromEntries(Array.from({ length: fields }, (_, i) => [`f${i + 1}`, { type: 'string', title: `Field ${i + 1}` }]));
+  await pipelineJob(request, 'focus-long', `
+    pipeline { agent none
+      parameters { uiParameter(name: 'CFG', runtime: 'schema-form', schema: '${JSON.stringify({ type: 'object', properties })}') }
+      stages { stage('s') { steps { echo 'ok' } } } }`);
+  await build(request, 'focus-long');
+  await page.goto('job/focus-long/build?delay=0sec');
+  await page.getByLabel('Field 1', { exact: true }).focus();
+  const covered = [];
+  for (let i = 1; i <= fields; i++) {
+    await expect(page.getByLabel(`Field ${i}`, { exact: true })).toBeFocused();
+    // Seen: a hit test at the field's top and bottom edge lands on the form, not on something over it.
+    const seen = await page.locator('.build-ui-root').evaluate((host) => {
+      const r = host.shadowRoot.activeElement.getBoundingClientRect();
+      return [r.top + 2, r.bottom - 2].every((y) => document.elementFromPoint(r.left + r.width / 2, y) === host);
+    });
+    if (!seen) covered.push(`Field ${i}`);
+    await page.keyboard.press('Tab');
+  }
+  expect(covered).toEqual([]);
+});
+
+test('keyboard focus stays visible in forced-colours mode', async ({ page, request }) => {
+  // Windows High Contrast drops box-shadow, which is how jenkins-look.css draws focus. With no
+  // outline either, a keyboard user in that mode cannot tell which field or button has focus.
+  await pipelineJob(request, 'forced-colors', `
+    pipeline { agent none
+      parameters { uiParameter(name: 'CFG', runtime: 'none', module: \'\'\'export default function mount({ root }) {
+        root.innerHTML = '<label>Name <input name="name"></label> <button type="button">Go</button>'
+      }\'\'\') }
+      stages { stage('s') { steps { echo 'ok' } } } }`);
+  await build(request, 'forced-colors');
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.goto('job/forced-colors/build?delay=0sec');
+  const field = page.locator('.build-ui-root input[name="name"]');
+  await expect(field).toBeVisible();
+  test.skip(!(await page.evaluate(() => matchMedia('(forced-colors: active)').matches)), 'this browser does not emulate forced colours');
+  await field.focus();
+  await expect(field).toHaveCSS('outline-style', 'solid');
+  await expect(field).toHaveCSS('outline-width', '2px');
+  // Tab, so the button has focus from the keyboard: a click shows no ring, as in Jenkins.
+  await page.keyboard.press('Tab');
+  const button = page.locator('.build-ui-root button');
+  await expect(button).toBeFocused();
+  await expect(button).toHaveCSS('outline-style', 'solid');
+  await expect(button).toHaveCSS('outline-width', '2px');
 });
 
 test('forms follow the Jenkins theme colors, so a dark theme stays readable', async ({ page, request }) => {

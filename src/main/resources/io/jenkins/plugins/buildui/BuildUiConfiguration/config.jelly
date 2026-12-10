@@ -10,10 +10,10 @@
     <f:entry field="sandboxAll" description="${%Off by default. When on, the code of every form and panel runs in a sandboxed iframe, as if each one set sandbox: true. The code then cannot read the page, the cookies or Jenkins's API; it reaches data only through ui.query.}">
       <f:checkbox title="${%Run all form code in a sandbox}"/>
     </f:entry>
-    <f:entry title="${%ArgoCD servers}" description="${%Servers whose application status build-ui forms may read through the argoCdApp data provider.}">
+    <f:entry title="${%ArgoCD servers}" description="${%Servers whose application status build-ui forms may read through the argoCdApp data provider. Anyone with Overall/Read can read it, unless the server's Visible to names a folder or job.}">
       <f:repeatableProperty field="argoCdServers" add="${%Add ArgoCD server}"/>
     </f:entry>
-    <f:entry title="${%Data sources}" description="${%HTTP JSON sources that build-ui forms read with ui.query. Anyone with Overall/Read can query them.}">
+    <f:entry title="${%Data sources}" description="${%HTTP JSON sources that build-ui forms read with ui.query. Anyone with Overall/Read can query a source, unless its Visible to names a folder or job.}">
       <f:repeatableProperty field="dataSources" add="${%Add data source}"/>
     </f:entry>
   </f:section>

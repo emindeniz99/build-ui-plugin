@@ -28,6 +28,8 @@ public class ArgoCdServer implements Describable<ArgoCdServer> {
     private final String url;
     private final String credentialsId;
     private String apps = "*";
+    /** Volatile: a rename of the item rewrites it while queries run. */
+    private volatile String visibleTo;
 
     @DataBoundConstructor
     public ArgoCdServer(String name, String url, String credentialsId) {
@@ -58,6 +60,16 @@ public class ArgoCdServer implements Describable<ArgoCdServer> {
         this.apps = Util.fixEmptyAndTrim(apps) == null ? "*" : apps.trim();
     }
 
+    /** The full name of a folder or job whose readers may ask this server; null for everyone with Overall/Read. See {@link VisibleTo}. */
+    public String getVisibleTo() {
+        return visibleTo;
+    }
+
+    @DataBoundSetter
+    public void setVisibleTo(String visibleTo) {
+        this.visibleTo = VisibleTo.clean(visibleTo);
+    }
+
     boolean allows(String app) {
         return Globs.compile(apps, "apps").matches(app);
     }
@@ -72,11 +84,14 @@ public class ArgoCdServer implements Describable<ArgoCdServer> {
             return "ArgoCD server";
         }
 
-        /** The saved settings: Configuration as Code can hold two servers with one name. The page refuses to save them. */
         @POST
         public FormValidation doCheckName(@QueryParameter String value) {
             Jenkins.get().checkPermission(Jenkins.ADMINISTER);
-            String twice = BuildUiConfiguration.twiceServer(Util.fixEmptyAndTrim(value) == null ? "default" : value.trim());
+            if (Util.fixEmptyAndTrim(value) == null) {
+                return FormValidation.error("Enter a name. Without one, this server is saved as 'default'");
+            }
+            // The saved settings: Configuration as Code can hold two servers with one name. The page refuses to save them.
+            String twice = BuildUiConfiguration.twiceServer(value.trim());
             return twice == null ? FormValidation.ok() : FormValidation.error(twice);
         }
 
@@ -95,8 +110,14 @@ public class ArgoCdServer implements Describable<ArgoCdServer> {
                         ? FormValidation.warning("The token travels in clear text over http")
                         : FormValidation.ok();
             } catch (IllegalArgumentException e) {
-                return FormValidation.error("Not a URL: " + e.getMessage());
+                return FormValidation.error("Not a URL. Use the form https://argocd.example.com");
             }
+        }
+
+        @POST
+        public FormValidation doCheckVisibleTo(@QueryParameter String value) {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+            return VisibleTo.check(value);
         }
 
         @POST

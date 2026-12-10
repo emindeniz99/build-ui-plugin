@@ -71,12 +71,23 @@ history.
 - Two data sources with one ID, or two ArgoCD servers with one name, are
   refused on the settings page. Configuration as Code logs a WARNING for
   them, and the first answers.
-- `ui.query('dataSources')` lists what a form can query, so a form shows
+- *Visible to* on a data source or an ArgoCD server: the name of a folder or
+  job whose readers alone may query it. For everyone else it answers as if
+  it were not configured. Empty keeps it open to everyone with Overall/Read.
+- The settings page checks a source while an admin fills it in. Plain
+  `http:` gets the clear-text warning only when the source sends a
+  credential, a pattern that does not compile comes with the regular
+  expression's error, and a wrong line with its number and the form a line
+  takes. An ArgoCD server without a name is flagged.
+- `ui.query('dataSources')` lists what the viewer can query, so a form shows
   live data where it is configured and stays quiet elsewhere.
 - `ui.watch(id, args, onAnswer)` polls a provider (every 10 s by default, 5 s
   at least), waits while the page is hidden, backs off after failures and
   stops with the form. The deploy console example shows each service's live
   ArgoCD health with it.
+- A query Jenkins refuses for a missing permission answers 403 with the
+  reason as JSON, so a form's error line can name the permission to ask
+  for.
 - No provider accepts a URL from the browser, and credentials stay on the
   controller.
 - `gitRefs` follows the Git plugin's rules for a checkout: it uses a
@@ -120,8 +131,12 @@ history.
 - Glob filters (`gitRefs`, ArgoCD `apps`) match without regular
   expressions, in time bounded by glob length times name length.
 - Accessible: no axe violations in the reference and parallel-envs examples,
-  a `schema-form` form and the error fallback; forms work with the keyboard, typing "/" included; colors follow
-  the Jenkins theme and meet 4.5:1 contrast.
+  a `schema-form` form, the error fallback, a form's notices and panels on a
+  build page. The JSON field a form falls back to has a name for screen
+  readers. Forms work with the keyboard, typing "/" included, and a field
+  that takes focus scrolls clear of Jenkins's sticky Build bar; colors follow
+  the Jenkins theme and meet 4.5:1 contrast, and focus keeps an outline in
+  forced-colours mode (Windows High Contrast).
 - A Jenkinsfile checker: `pnpm --dir js check <file>`. It warns when a
   parameter's default fails its schema, because Jenkins then refuses every
   build started without a value for that parameter. It reports what Jenkins
@@ -152,6 +167,11 @@ history.
   whether you meant the nearest known id.
 - Types for form modules (`js/types/build-ui.d.ts`) for editors, and
   `pnpm --dir js typecheck <files>`.
+- The checker, the preview and the type check run in the repository that
+  holds your Jenkinsfile. From the first release on, a Release carries
+  `build-ui-tools.tar.gz` with its SHA-256: unpack it, run `npm ci`, and run
+  the three tools with Node 22.13 or newer and no pnpm; see "In your own
+  repository" in the README.
 - Examples: a reference form, parallel environment deploys, a release form
   and a `formFrom` folder, all run by the browser test suite. While a query
   is on its way or after it failed, they say "Loading…" or "Could not load",
@@ -207,4 +227,5 @@ Jenkinsfile can run JavaScript in the browser of every user who opens the
 form. A sandboxed form can still show misleading content in its frame and put
 data the viewer can read through `ui.query` into the submitted value. It can
 also send that data out: through WebRTC, which CSP does not cover, and, while
-Jenkins sends its policy report-only (the default), through any request.
+Jenkins sends its policy report-only (the default before Jenkins 2.591),
+through any request.
