@@ -47,11 +47,11 @@ script-security approves everything. A second, small suite tests approval,
 permissions and *Visible to* as signed-in users. Its Jenkins is set up by
 [`js/e2e-secured/jenkins.yaml`](./js/e2e-secured/jenkins.yaml) through
 Configuration as Code: four users with test-only passwords and one data
-source. Give it a home and a port of its own, and the file's full path,
+source. Give it a home and a port of its own, and write both paths in full,
 because `hpi:run` starts Jenkins inside its home:
 
 ```bash
-CASC_JENKINS_CONFIG=$PWD/js/e2e-secured/jenkins.yaml mvn hpi:run -Dport=8081 -DJENKINS_HOME=target/secured-home
+CASC_JENKINS_CONFIG=$PWD/js/e2e-secured/jenkins.yaml mvn hpi:run -Dport=8081 -DJENKINS_HOME=$PWD/target/secured-home
 pnpm --dir js e2e:secured   # expects http://127.0.0.1:8081/jenkins/; JENKINS_URL names another
 ```
 
