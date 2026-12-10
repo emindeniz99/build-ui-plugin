@@ -35,7 +35,10 @@ public abstract class DataProvider implements ExtensionPoint {
     @NonNull
     public abstract JsonNode query(@NonNull JsonNode args);
 
-    /** A provider's ID beats a configured source's, so a source can never take over a provider. */
+    /**
+     * A provider's ID beats a configured source's, so a source can never take
+     * over a provider. A source the current user may not see is not found.
+     */
     static DataProvider find(String id) {
         for (DataProvider provider : ExtensionList.lookup(DataProvider.class)) {
             if (provider.getId().equals(id)) {
@@ -43,6 +46,7 @@ public abstract class DataProvider implements ExtensionPoint {
             }
         }
         HttpDataSource source = BuildUiConfiguration.get().dataSource(id);
-        return source == null ? null : source.provider();
+        // Before the cache and the shared call: a viewer the source is hidden from gets no one else's answer.
+        return source == null || !VisibleTo.allows(source.getVisibleTo(), "data source '" + id + "'") ? null : source.provider();
     }
 }

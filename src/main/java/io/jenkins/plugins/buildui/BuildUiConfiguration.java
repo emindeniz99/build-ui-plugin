@@ -1,8 +1,11 @@
 package io.jenkins.plugins.buildui;
 
 import hudson.Extension;
+import hudson.model.Item;
+import hudson.model.listeners.ItemListener;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import jenkins.model.GlobalConfiguration;
 import net.sf.json.JSONObject;
 import org.jenkinsci.Symbol;
@@ -112,6 +115,39 @@ public class BuildUiConfiguration extends GlobalConfiguration {
             }
         }
         return null;
+    }
+
+    /**
+     * Keeps every "Visible to" pointing at its item after a rename or move.
+     * Without this the field would name nothing, and the source would answer
+     * nobody without a sign of why. A deleted item is left alone on purpose:
+     * its sources stay closed.
+     */
+    @Extension
+    @Restricted(NoExternalUse.class)
+    public static class Renames extends ItemListener {
+        @Override
+        public void onLocationChanged(Item item, String oldFullName, String newFullName) {
+            BuildUiConfiguration config = get();
+            boolean changed = false;
+            for (HttpDataSource source : config.getDataSources()) {
+                String now = VisibleTo.moved(source.getVisibleTo(), oldFullName, newFullName);
+                if (!Objects.equals(now, source.getVisibleTo())) {
+                    source.setVisibleTo(now);
+                    changed = true;
+                }
+            }
+            for (ArgoCdServer server : config.getArgoCdServers()) {
+                String now = VisibleTo.moved(server.getVisibleTo(), oldFullName, newFullName);
+                if (!Objects.equals(now, server.getVisibleTo())) {
+                    server.setVisibleTo(now);
+                    changed = true;
+                }
+            }
+            if (changed) {
+                config.save();
+            }
+        }
     }
 
     ArgoCdServer server(String name) {

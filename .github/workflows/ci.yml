@@ -84,6 +84,29 @@ jobs:
       # resolves the paths against INIT_CWD, the directory pnpm ran from.
       - run: pnpm --dir js check examples/*.Jenkinsfile
 
+  # The local preview's own browser tests. They start the preview and need
+  # no Jenkins, so they run once and not per Jenkins line.
+  preview:
+    name: preview (chromium, firefox, webkit)
+    needs: [runtimes]
+    runs-on: ubuntu-latest
+    env:
+      BROWSERS: chromium,firefox,webkit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: js/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .tool-versions
+      - run: pnpm --dir js install --frozen-lockfile
+      - run: pnpm --dir js exec playwright install --with-deps ${BROWSERS//,/ }
+        timeout-minutes: 10
+      - run: pnpm --dir js preview:e2e
+
   e2e:
     name: browser (Jenkins ${{ matrix.line }}, ${{ matrix.browsers }})
     needs: [plugin, runtimes]

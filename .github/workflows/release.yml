@@ -2,11 +2,11 @@ name: release
 
 # release-please.yml starts this workflow at the tag it creates when a
 # release pull request merges. A v<version> tag pushed by hand starts it
-# too. The job builds the plugin at that version, runs its tests, and
-# attaches build-ui.hpi and its checksum to the tag's GitHub Release,
-# creating the Release if release-please did not. The .hpi never goes
-# into git. release-please.yml dispatches this file by name: rename both
-# together.
+# too. The job builds the plugin at that version, runs its tests, packs
+# the author tools, and attaches build-ui.hpi, build-ui-tools.tar.gz and
+# their checksums to the tag's GitHub Release, creating the Release if
+# release-please did not. Neither file goes into git. release-please.yml
+# dispatches this file by name: rename both together.
 
 on:
   push:
@@ -48,12 +48,24 @@ jobs:
         run: |
           mvn -B -ntp versions:set -DnewVersion="$VERSION" -DgenerateBackupPoms=false
           mvn -B -ntp verify
-      # Run in target/ so the file names build-ui.hpi as it is downloaded,
-      # and `sha256sum -c build-ui.hpi.sha256` works next to the asset.
-      - name: Write the checksum
+      # check, preview and typecheck for form authors (README, "In your own
+      # repository"). pack-tools.mjs needs Node and git only: no pnpm, no
+      # installed package and no network. A cache restored here could end
+      # up in the published archive, so setup-node gets none.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .tool-versions
+          package-manager-cache: false
+      - name: Pack the author tools
+        run: node js/scripts/pack-tools.mjs --version "$VERSION" --out target
+      # Run in target/ so each file names its asset as it is downloaded,
+      # and `sha256sum -c <asset>.sha256` works next to the asset.
+      - name: Write the checksums
         working-directory: target
-        run: sha256sum build-ui.hpi | tee build-ui.hpi.sha256
-      - name: Attach the plugin to the GitHub Release
+        run: |
+          sha256sum build-ui.hpi | tee build-ui.hpi.sha256
+          sha256sum build-ui-tools.tar.gz | tee build-ui-tools.tar.gz.sha256
+      - name: Attach the plugin and the tools to the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -62,4 +74,5 @@ jobs:
               --title "build-ui $VERSION" --notes "See CHANGELOG.md."
           fi
           gh release upload "$TAG" target/build-ui.hpi target/build-ui.hpi.sha256 \
+            target/build-ui-tools.tar.gz target/build-ui-tools.tar.gz.sha256 \
             --repo "$GITHUB_REPOSITORY" --clobber

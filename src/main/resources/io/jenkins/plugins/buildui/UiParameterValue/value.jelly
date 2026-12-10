@@ -8,7 +8,7 @@
   <j:set var="escapeEntryTitleAndDescription" value="false"/>
   <f:entry title="${h.escape(it.name)}" description="${it.formattedDescription}">
     <div class="jenkins-quote jenkins-quote--full-width jenkins-quote--monospace">
-      <pre class="build-ui-value jenkins-!-margin-0">${it.prettyJson}</pre>
+      <pre class="build-ui-value jenkins-!-margin-top-2 jenkins-!-margin-bottom-2">${it.prettyJson}</pre>
       <l:copyButton text="${it.value}" iconOnly="true"/>
     </div>
   </f:entry>
