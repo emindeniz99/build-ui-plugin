@@ -162,6 +162,17 @@ class ArgoCdAppProviderTest {
         }
     }
 
+    /**
+     * A mistyped URL got Java's parser message, "Illegal character in scheme name at index 2: ...", which names no
+     * way out. The admin needs the form a URL takes.
+     */
+    @Test
+    void aBadUrlOnTheSettingsPageGetsTheFormAUrlTakes() {
+        hudson.util.FormValidation bad = j.jenkins.getDescriptorByType(ArgoCdServer.DescriptorImpl.class).doCheckUrl("ht!tp://x y");
+        assertEquals(hudson.util.FormValidation.Kind.ERROR, bad.kind);
+        assertEquals("Not a URL. Use the form https://argocd.example.com", bad.getMessage());
+    }
+
     @Test
     void deletingTheLastServerOnTheSettingsPageRemovesIt() throws Exception {
         // A form with no servers sends no argoCdServers key at all, so the setter never ran and the

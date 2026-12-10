@@ -87,7 +87,7 @@ public class ArgoCdServer extends AbstractDescribableImpl<ArgoCdServer> {
                         ? FormValidation.warning("The token travels in clear text over http")
                         : FormValidation.ok();
             } catch (IllegalArgumentException e) {
-                return FormValidation.error("Not a URL: " + e.getMessage());
+                return FormValidation.error("Not a URL. Use the form https://argocd.example.com");
             }
         }
 
