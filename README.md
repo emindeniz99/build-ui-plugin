@@ -880,7 +880,10 @@ and a case without `args` matches any query:
 ```
 
 A query with no matching entry fails in the form with a message that names
-the provider and the file, and the terminal prints it.
+the provider and the file, and the terminal prints it. When the id is close
+to a provider the plugin ships or to another id in the file, the message
+asks whether you meant that one, because on Jenkins a misspelt id answers
+`unknown data provider '<id>'`.
 [`examples/preview-data.json`](./examples/preview-data.json) answers every
 query of the examples.
 

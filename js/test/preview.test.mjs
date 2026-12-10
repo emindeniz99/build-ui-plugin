@@ -121,11 +121,34 @@ test('ui.query is answered from the data file, by provider and optionally by arg
     // host.js turns { error } into the rejection the module sees, so the message must name the fix.
     const missing = await query('pods', { namespace: 'shop' });
     assert.equal(missing.status, 404);
-    assert.equal(missing.body.error, `preview: preview-data.json has no entry for data provider 'pods' (args {"namespace":"shop"}); add "pods": <answer>`);
+    assert.equal(missing.body.error, `preview: preview-data.json has no entry for data provider 'pods' (args {"namespace":"shop"}).`
+      + ` On Jenkins an id that no plugin and no admin provides answers "unknown data provider 'pods'".`
+      + ` If your Jenkins has this provider, add "pods": <answer> to preview-data.json`);
   });
   assert.match(answerQuery(null, 'gitRefs', {}).body.error, /no data file, so data provider 'gitRefs' has no answer; start the preview with --data/);
   const cases = { gitRefs: { $cases: [{ args: { tags: 'v*' }, answer: 1 }] } };
   assert.match(answerQuery(cases, 'gitRefs', { tags: '*' }, 'f.json').body.error, /no case of 'gitRefs' in f\.json matches args \{"tags":"\*"\}/);
+});
+
+test('an unknown provider id gets "did you mean" before the hint to add it to the data file', () => {
+  // The old hint for ui.query('gitBranches') was: add "gitBranches": <answer>. An author who followed it had a
+  // form that worked in the preview and answered "unknown data provider 'gitBranches'" on Jenkins.
+  const fixtures = { gitRefs: {}, deployments: [] };
+  const error = (id, data = fixtures) => answerQuery(data, id, { job: 'preview' }, 'f.json').body.error;
+  assert.equal(error('gitBranches'), `preview: f.json has no entry for data provider 'gitBranches' (args {"job":"preview"}). Did you mean 'gitRefs'?`
+    + ` On Jenkins an id that no plugin and no admin provides answers "unknown data provider 'gitBranches'".`
+    + ` If your Jenkins has this provider, add "gitBranches": <answer> to f.json`);
+  // A typo of a shipped id, in letters or in case, and of an id that only the data file knows.
+  assert.match(error('jenkinsRun'), /Did you mean 'jenkinsRuns'\?/);
+  assert.match(error('argocdApp'), /Did you mean 'argoCdApp'\?/);
+  assert.match(error('deploymnets'), /Did you mean 'deployments'\?/);
+  // Nothing near: no guess, but still what Jenkins would say.
+  assert.doesNotMatch(error('pods'), /did you mean/i);
+  assert.match(error('pods'), /answers "unknown data provider 'pods'"/);
+  // A shipped id is no typo: the plugin provides it, so the file only lacks its answer.
+  assert.equal(error('jenkinsRuns'), `preview: f.json has no entry for data provider 'jenkinsRuns' (args {"job":"preview"}); add "jenkinsRuns": <answer>`);
+  assert.equal(answerQuery(null, 'gitBranches', {}).body.error,
+    `preview: no data file, so data provider 'gitBranches' has no answer (did you mean 'gitRefs'?); start the preview with --data <fixtures.json>`);
 });
 
 test('a fixture can answer late or fail as a provider on Jenkins fails, so loading and error states show before Jenkins', async () => {

@@ -103,7 +103,8 @@ history.
   error (`"$error"`), so you see a form's loading and error states before it
   reaches Jenkins. The preview warns when an answer in that file for
   `jenkinsRuns`, `gitRefs`, `argoCdApp` or `dataSources` lacks a field
-  Jenkins always sends.
+  Jenkins always sends, and a query for an id the file does not have asks
+  whether you meant the nearest known id.
 - Types for form modules (`js/types/build-ui.d.ts`) for editors, and
   `pnpm --dir js typecheck <files>`.
 - Examples: a reference form, parallel environment deploys, a release form

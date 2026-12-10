@@ -273,6 +273,28 @@ function casesOf(id, entry) {
   });
 }
 
+/** How many single-character edits turn a into b. */
+function distance(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
+/** The known id an author most likely meant by `id`: a typo away, else one with the same first word (gitBranches, gitRefs). */
+function nearest(id, known) {
+  const word = (text) => /^[a-z0-9]*/.exec(text)[0];
+  let best = null;
+  for (const k of known) {
+    const d = distance(id.toLowerCase(), k.toLowerCase());
+    if (d <= Math.min(2, k.length / 3) && (!best || d < best.d)) best = { k, d };
+  }
+  return best?.k ?? known.find((k) => word(k).length >= 3 && word(k) === word(id)) ?? null;
+}
+
 /**
  * Answers ui.query(id, args) from the fixtures: `fixtures[id]` is the answer
  * for any args, or { "$cases": [{ "args": {...}, "answer": ... }] } picks the
@@ -284,9 +306,19 @@ function casesOf(id, entry) {
  */
 export function answerQuery(fixtures, id, args, dataFile) {
   const missing = (why) => ({ status: 404, body: { error: `preview: ${why}` } });
-  if (!fixtures) return missing(`no data file, so data provider '${id}' has no answer; start the preview with --data <fixtures.json>`);
+  // An id that is not in the file may be a typo. The hint to add it must not invite the typo into the file:
+  // the form would then work here and fail on Jenkins.
+  const shipped = Object.keys(ANSWER_FIELDS);
+  const meant = shipped.includes(id) ? null : nearest(id, [...shipped, ...Object.keys(fixtures ?? {})]);
+  if (!fixtures) {
+    return missing(`no data file, so data provider '${id}' has no answer${meant ? ` (did you mean '${meant}'?)` : ''};`
+      + ' start the preview with --data <fixtures.json>');
+  }
   if (!Object.hasOwn(fixtures, id)) {
-    return missing(`${dataFile} has no entry for data provider '${id}' (args ${JSON.stringify(args)}); add "${id}": <answer>`);
+    const entry = `${dataFile} has no entry for data provider '${id}' (args ${JSON.stringify(args)})`;
+    if (shipped.includes(id)) return missing(`${entry}; add "${id}": <answer>`);
+    return missing(`${entry}. ${meant ? `Did you mean '${meant}'? ` : ''}On Jenkins an id that no plugin and no admin provides answers`
+      + ` "unknown data provider '${id}'". If your Jenkins has this provider, add "${id}": <answer> to ${dataFile}`);
   }
   const hit = casesOf(id, fixtures[id]).find((c) => !isObject(c.args) || Object.entries(c.args).every(([k, v]) => equal(args[k], v)));
   if (!hit) return missing(`no case of '${id}' in ${dataFile} matches args ${JSON.stringify(args)}`);
