@@ -96,6 +96,9 @@ history.
   runtimes under Jenkins's enforced CSP, answers `ui.query` from a JSON file,
   shows the value with the controller's verdict, and reloads when a file
   changes. No Jenkins needed.
+- The preview says what JSON dropped from a value passed to `ui.setValue`
+  (`undefined`, a function, `NaN`, a `Set`, a `Map`, a `Date`), which
+  Jenkins submits changed and without a word.
 - The preview listens on loopback only, answers only requests addressed to
   it, refuses a POST from a page of another site, and prints text from a
   request without control characters.

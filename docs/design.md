@@ -879,6 +879,15 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
   server for the verdict. Reloads arrive over server-sent events from
   `fs.watch` on the folders of the watched files: editors that replace a file
   on save end a watch on the file itself.
+- To say what JSON dropped from a value (a `Set` kept as `{}`, `NaN` as
+  `null`), the page script must see the argument of `ui.setValue`, and
+  `host.js` hands `ui` to the module only. The script wraps `JSON.stringify`,
+  remembers the argument of a call shaped like the one in `setValue`
+  (`(value, null, 2)`), and an own `value` setter on each textarea claims it
+  in the same turn. The wrapper returns what `JSON.stringify` returns. A
+  change to `setValue` in `host.js` that breaks this fails the browser test
+  of the warning. A sandboxed form makes its JSON inside the frame, so the
+  page never sees its argument and shows no such line.
 - The server listens on loopback only and answers 403 to a Host header other
   than `127.0.0.1`, `localhost` or `[::1]` with its port. A loopback bind alone
   does not stop DNS rebinding.

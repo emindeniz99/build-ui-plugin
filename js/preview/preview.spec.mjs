@@ -79,6 +79,57 @@ export default function mount({ root, ui }) {
   }
 });
 
+test('a value that JSON cannot hold gets a warning next to the JSON, and the next whole value clears it', async ({ page }) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'build-ui-preview-e2e-'));
+  // On Jenkins each of these is submitted changed and without a word: a Set as {}, NaN as null, a Date as
+  // text, undefined and a function not at all. The form looks alive and the build gets another value.
+  writeFileSync(path.join(dir, 'Jenkinsfile'), `uiParameter(name: 'LOSSY', runtime: 'none', module: '''
+export default function mount({ root, ui }) {
+  const values = {
+    lossy: () => ({ services: new Set(['api']), replicas: NaN, when: new Date(0), note: undefined, hooks: [() => 1], env: 'dev' }),
+    whole: () => ({ services: ['api'], text: JSON.stringify({ a: 1 }, null, 2) }),
+    nothing: () => undefined,
+    many: () => Array.from({ length: 8 }, () => undefined),
+  }
+  for (const [name, value] of Object.entries(values)) {
+    const button = Object.assign(document.createElement('button'), { type: 'button', name, textContent: name })
+    button.addEventListener('click', () => ui.setValue(value()))
+    root.append(button)
+  }
+}''')
+`);
+  const { preview, problems } = await open(page, { target: path.join(dir, 'Jenkinsfile') });
+  try {
+    const lost = page.locator('.preview-value[data-for="LOSSY"] .preview-lost li');
+    await expect(page.locator('button[name="lossy"]')).toBeVisible();
+    await expect(lost).toHaveCount(0);
+    await page.locator('button[name="lossy"]').click();
+    await expect(lost).toHaveText([
+      'setValue got a Set at /services; JSON keeps {}',
+      'setValue got NaN at /replicas; JSON keeps null',
+      'setValue got a Date at /when; JSON keeps "1970-01-01T00:00:00.000Z"',
+      'setValue got undefined at /note; JSON drops the property',
+      'setValue got a function at /hooks/0; JSON keeps null',
+    ]);
+    await expect.poll(() => value(page, 'LOSSY')).toEqual({ services: {}, replicas: null, when: '1970-01-01T00:00:00.000Z', hooks: [null], env: 'dev' });
+
+    // A value JSON holds whole clears the lines, also when the module called JSON.stringify itself just before.
+    await page.locator('button[name="whole"]').click();
+    await expect(lost).toHaveCount(0);
+    await expect.poll(() => value(page, 'LOSSY')).toEqual({ services: ['api'], text: '{\n  "a": 1\n}' });
+
+    await page.locator('button[name="many"]').click();
+    await expect(lost).toHaveCount(6);
+    await expect(lost.last()).toHaveText('and 3 more');
+    await page.locator('button[name="nothing"]').click();
+    await expect(lost).toHaveText(['setValue got undefined; JSON keeps nothing']);
+    expect(problems, problems.join('\n')).toEqual([]);
+  } finally {
+    await preview.close();
+    rmSync(dir, { recursive: true });
+  }
+});
+
 test('formFrom folder: form.html renders split under CSP, and an edit reloads the page', async ({ page }) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'build-ui-preview-e2e-'));
   cpSync(path.join(examples, 'form-from/forms/deploy'), dir, { recursive: true });

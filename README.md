@@ -839,6 +839,12 @@ checker's findings above them, and next to each form its JSON value with the
 answer the controller would give: accepted, or the controller's messages.
 Edit the Jenkinsfile, a `formFrom` file or the data file and the page reloads.
 
+`ui.setValue` turns what you pass into JSON. When your value holds something
+JSON cannot hold (`undefined`, a function, `NaN`, a `Set`, a `Map` or a
+`Date`), Jenkins submits the changed value without a word. The preview says
+next to the JSON what `setValue` got and what JSON kept, for example
+`setValue got a Set at /services; JSON keeps {}`.
+
 The page matches Jenkins where a form can break:
 
 - It loads `host.js` and the runtime bundles from `src/main/webapp`, uses the
@@ -929,6 +935,8 @@ Where the preview differs from Jenkins:
 - An inline form shows your edit on the next reload. On Jenkins a build must
   run the new Jenkinsfile first ([above](#when-a-changed-form-shows-up)).
 - It shows `uiParameter` forms only, not `uiPanel`.
+- A form with `sandbox: true` gets no line about what JSON dropped from its
+  value: the value leaves the frame as JSON.
 - It listens on 127.0.0.1 and answers only requests addressed to
   `127.0.0.1`, `localhost` or `[::1]`. It refuses a POST that a page of
   another site sends, and it prints text from a request without control

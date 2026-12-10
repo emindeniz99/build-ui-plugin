@@ -200,6 +200,7 @@ function page({ title, params, problems }, store) {
   <aside class="preview-value" data-for="${esc(p.name)}" aria-label="Value of ${esc(p.name)}">
     <h2>Value of ${esc(p.name)}</h2>
     <pre class="preview-json"></pre>
+    <ul class="preview-lost"></ul>
     <p class="preview-verdict" role="status"></p>
     <ul class="preview-errors"></ul>
   </aside>
