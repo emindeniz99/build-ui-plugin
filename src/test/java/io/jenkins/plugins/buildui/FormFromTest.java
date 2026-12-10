@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import hudson.ExtensionList;
 import hudson.model.FreeStyleProject;
 import hudson.model.Item;
@@ -14,12 +15,14 @@ import hudson.model.ParametersAction;
 import hudson.model.ParametersDefinitionProperty;
 import hudson.model.Queue;
 import hudson.model.Result;
+import hudson.model.RootAction;
 import hudson.model.StringParameterValue;
 import hudson.model.queue.QueueTaskFuture;
 import hudson.plugins.git.BranchSpec;
 import hudson.plugins.git.GitSCM;
 import hudson.scm.SCM;
 import hudson.scm.SCMDescriptor;
+import io.jenkins.plugins.buildui.json.Json;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.StringReader;
@@ -39,6 +42,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -82,6 +87,9 @@ import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.TestExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+import org.kohsuke.stapler.HttpResponse;
+import org.kohsuke.stapler.HttpResponses;
+import org.kohsuke.stapler.QueryParameter;
 
 /**
  * The owner's problem: a pushed change to a form did not show up until a
@@ -652,6 +660,112 @@ class FormFromTest {
         Page refused = buildWithParameters("job/p/", "{}");
         assertEquals(400, refused.getWebResponse().getStatusCode());
         assertFalse(refused.getWebResponse().getContentAsString().contains("s3cr3t"));
+    }
+
+    // ---- a request that only looks never reads ------------------------------
+
+    /** Takes the place of every reader: counts the reads and fails them while {@code down} is set. */
+    private static void countingReader(AtomicInteger reads, AtomicBoolean down) {
+        ExtensionList<FormFrom.Reader> readers = ExtensionList.lookup(FormFrom.Reader.class);
+        readers.removeAll(new ArrayList<>(readers));
+        readers.add((job, path) -> {
+            reads.incrementAndGet();
+            if (down.get()) {
+                throw new IOException("connection refused");
+            }
+            return new FormFrom.Files("r1", null, null, null, null, "{ \"n\": 2 }");
+        });
+    }
+
+    private FreeStyleProject jobWithFormFrom(String name) throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject(name);
+        UiParameterDefinition d = new UiParameterDefinition("CFG");
+        d.setFormFrom("forms/cfg");
+        p.addProperty(new ParametersDefinitionProperty(d));
+        return p;
+    }
+
+    /** The default of CFG as the job's REST API exports it. */
+    private String apiDefault(String jobPath) throws Exception {
+        String json = j.createWebClient().goTo(jobPath + "api/json?depth=1", "application/json").getWebResponse().getContentAsString();
+        for (JsonNode property : Json.parse(json, "api").path("property")) {
+            for (JsonNode definition : property.path("parameterDefinitions")) {
+                if (definition.path("name").asText().equals("CFG")) {
+                    return definition.path("defaultParameterValue").path("value").asText(null);
+                }
+            }
+        }
+        throw new AssertionError("the API does not list CFG: " + json);
+    }
+
+    @Test
+    void theRestApiShowsTheDefaultAsLastReadAndNeverContactsTheRepository() throws Exception {
+        // Core exports every parameter's default at job/<name>/api/json, and monitors poll that URL.
+        // A read per poll spent the repository's API budget with nobody on the form, and while the
+        // repository was down the parameter dropped out of the answer.
+        AtomicInteger reads = new AtomicInteger();
+        AtomicBoolean down = new AtomicBoolean();
+        countingReader(reads, down);
+        FreeStyleProject p = jobWithFormFrom("p");
+
+        assertEquals("{}", apiDefault("job/p/"), "nothing was read yet, so there is no default to show");
+        assertEquals(0, reads.get(), "the API read the repository");
+        formPage("job/p/");
+        assertEquals(1, reads.get(), "the form reads the folder");
+        FormFrom.expireCache();
+        assertEquals("{\"n\":2}", apiDefault("job/p/"), "the API shows what the form last read");
+        assertEquals(1, reads.get(), "an expired entry made the API read");
+
+        // A build that takes the default needs the real one, and fails with the reason while it cannot be read.
+        down.set(true);
+        JenkinsRule.WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false).withRedirectEnabled(false);
+        Page refused = wc.getPage(wc.addCrumb(new WebRequest(URI.create(j.getURL() + "job/p/buildWithParameters").toURL(), HttpMethod.POST)));
+        assertEquals(400, refused.getWebResponse().getStatusCode());
+        assertTrue(refused.getWebResponse().getContentAsString().startsWith("No default for parameter 'CFG'"), refused.getWebResponse().getContentAsString());
+        assertEquals(2, reads.get(), "buildWithParameters without a value must read default.json");
+        assertThrows(InvalidValueException.class, () -> p.scheduleBuild2(0));
+        assertNull(p.getLastBuild());
+
+        assertEquals("{}", apiDefault("job/p/"), "the API must keep listing the parameter while the repository is down");
+        assertEquals(2, reads.get());
+    }
+
+    @Test
+    void aGetThatQueuesABuildCannotRunItWithADefaultNobodyRead() throws Exception {
+        // The price of the rule above: a GET gets the last default read, or {}. Jenkins starts no build
+        // from a GET except buildWithParameters, but another plugin's URL might, and that build must
+        // not run with a value that is not what default.json holds now.
+        AtomicInteger reads = new AtomicInteger();
+        countingReader(reads, new AtomicBoolean());
+        FreeStyleProject p = jobWithFormFrom("p");
+
+        assertEquals("refused", j.createWebClient().goTo("get-trigger/go?job=p", "text/plain").getWebResponse().getContentAsString());
+        assertEquals(0, reads.get());
+        assertTrue(Queue.getInstance().getItems(p).isEmpty());
+        assertNull(p.getLastBuild());
+    }
+
+    @TestExtension("aGetThatQueuesABuildCannotRunItWithADefaultNobodyRead")
+    public static final class GetTrigger implements RootAction {
+        @Override
+        public String getIconFileName() {
+            return null;
+        }
+
+        @Override
+        public String getDisplayName() {
+            return null;
+        }
+
+        @Override
+        public String getUrlName() {
+            return "get-trigger";
+        }
+
+        public HttpResponse doGo(@QueryParameter String job) {
+            FreeStyleProject p = Jenkins.get().getItemByFullName(job, FreeStyleProject.class);
+            return HttpResponses.text(p.scheduleBuild2(0) == null ? "refused" : "queued");
+        }
     }
 
     @Test

@@ -31,6 +31,15 @@ public class QueueGuard extends Queue.QueueDecisionHandler {
 
     private static final Logger LOGGER = Logger.getLogger(QueueGuard.class.getName());
 
+    /**
+     * A GET hands out a formFrom default without reading it, for the REST API
+     * ({@link UiParameterDefinition#getDefaultParameterValue()}). Jenkins's own
+     * GETs start no build with it; should another plugin's, the build must not
+     * run with a default that may be stale or {@code {}}.
+     */
+    static final String NOT_READ = "its default was not read from the repository, because a GET request other than"
+            + " buildWithParameters never reads it; start the build with a POST request, or send a value";
+
     @Override
     public boolean shouldSchedule(Queue.Task task, List<Action> actions) {
         if (!(task instanceof Job<?, ?> job)) {
@@ -49,7 +58,9 @@ public class QueueGuard extends Queue.QueueDecisionHandler {
                 if (!(definition instanceof UiParameterDefinition ui)) {
                     continue;
                 }
-                List<String> errors = value instanceof StringParameterValue s && s.getValue() != null
+                List<String> errors = value instanceof UiParameterValue v && v.isNotRead()
+                        ? List.of(NOT_READ)
+                        : value instanceof StringParameterValue s && s.getValue() != null
                         ? ui.errorsFor(s.getValue())
                         : List.of("value is not a JSON string but " + value.getClass().getSimpleName());
                 if (!errors.isEmpty()) {

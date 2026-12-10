@@ -233,8 +233,11 @@ validates them and nobody approves them. Choices and the facts behind them:
   default is checked against the schema when a build uses it, and by the form
   check on the freestyle configuration page; `QueueGuard` refuses a build
   that would use an invalid default and logs the reason. The default getter
-  itself does not throw, because the REST API exports it and a throwing
-  getter dropped the parameter from `job/<name>/api/json`. `check.mjs` warns
+  itself does not validate, because the REST API exports it and a throwing
+  getter dropped the parameter from `job/<name>/api/json`. A `formFrom`
+  default that cannot be read does make the getter throw, but only where a
+  build takes the default; a GET that only looks gets no read and no error
+  (section 14, Mechanism 8). `check.mjs` warns
   about such a default before the push, with the preview's port of
   `Schema.validate` (Tested: `js/test/check.test.mjs`). It is a warning
   because a job that people start only from its form may have no valid
@@ -706,7 +709,7 @@ in `script-src` instead of `'self'`, and the same markup as `srcdoc`.
 
 ## 14. Forms from the repository and single-file forms (Tested)
 
-`FormFromTest` (JenkinsRule, 16 tests), `SingleFileHtmlTest` (15 plain unit
+`FormFromTest` (JenkinsRule, 18 tests), `SingleFileHtmlTest` (15 plain unit
 tests), eleven checker tests and `js/e2e/form-from.spec.mjs` cover this
 section, with local Git repositories. The measurements below were taken on
 Jenkins 2.541.1; CI runs the tests on 2.541.1 and 2.580.3, and the browser
@@ -785,6 +788,22 @@ branch head when *Build with Parameters* opens.
    caller's thread with the 20-second bound. When the folder cannot be read,
    the getter throws, so the build that wanted a default fails with the
    reason instead of starting with another value.
+8. A GET that is not `buildWithParameters` only looks at the job, so the
+   default getter neither reads nor throws there: it returns the
+   `default.json` of the last read for that job, however old, or `{}`.
+   Core exports the getter with every job its REST API lists (Fact:
+   `@Exported` in jenkins-core 2.541.1). Before 2026-12-10 each GET of
+   `job/<name>/api/json` therefore read the folder once the cache entry had
+   expired, with nobody on the form, and while the read failed the whole
+   definition left the answer (Tested: `"parameterDefinitions":[]`). The
+   panel asked for "no read outside the build form and
+   `buildWithParameters`". The rule built is narrower, by method: a request
+   with any other method reads as before, because the CLI over HTTP, the
+   script console and other plugins' webhooks start builds on a POST
+   request thread and need the real default. A default handed to a GET
+   carries a mark, and `QueueGuard` refuses to queue a marked value, so a
+   GET from another plugin that starts a build cannot run it with a default
+   nobody read (Tested, `FormFromTest`).
 
 Single-file form (`SingleFileHtml`): before anything reaches `ContentStore`,
 the controller splits `html` or `form.html`, and a `uiPanel`'s `html` too
@@ -856,9 +875,11 @@ JenkinsRule on Jenkins 2.541.1, Git plugin 5.10.1, scm-api 728, git 2.43.0,
   and on the caller's thread for defaults without a request, each bounded
   by 20 seconds. A `build` step that needs a default blocks its Pipeline's
   CPS thread for at most that long.
-- `job/<name>/api/json` exports the default. If the folder cannot be read,
-  the getter throws and that export drops the parameter (section 5 measured
-  that a throwing getter drops it).
+- `job/<name>/api/json` exports the default as the form or a build last
+  read it, or `{}` when nothing was read since the controller started, the
+  entry left the cache or the last read failed. It does not say what
+  `default.json` holds now. A POST to the API still reads, and still loses
+  the parameter from its answer when the read fails.
 - A `copyWithDefaultValue` copy keeps `formFrom` and stores the given value
   as its default. Such a copy is not meant to be saved; `readResolve` would
   report it as a conflict.

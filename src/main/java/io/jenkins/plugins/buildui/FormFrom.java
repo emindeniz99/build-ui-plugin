@@ -151,6 +151,19 @@ public final class FormFrom {
         }
     }
 
+    /**
+     * The {@code default.json} of the last read of {@code path} for {@code job},
+     * however old, or null when there is none or that read failed. Never
+     * reads: for answers that only describe the job, such as the REST API.
+     */
+    @CheckForNull
+    static String lastDefault(Job<?, ?> job, String path) {
+        synchronized (CACHE) {
+            Cached cached = CACHE.get(job.getFullName() + "\n" + path);
+            return cached == null || cached.code() == null ? null : cached.code().defaultJson();
+        }
+    }
+
     private static FormCode result(Cached entry) {
         if (entry.error() != null) {
             throw new IllegalArgumentException(entry.error());
@@ -245,6 +258,13 @@ public final class FormFrom {
     static void clearCache() {
         synchronized (CACHE) {
             CACHE.clear();
+        }
+    }
+
+    /** Makes every entry as old as {@link #CACHE_MILLIS} passing does, and keeps it. For tests. */
+    static void expireCache() {
+        synchronized (CACHE) {
+            CACHE.replaceAll((key, cached) -> new Cached(0, cached.code(), cached.error()));
         }
     }
 

@@ -3,6 +3,7 @@ package io.jenkins.plugins.buildui;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.model.FreeStyleBuild;
@@ -162,6 +163,29 @@ class SurfacesTest {
             // A build that would use the default is still refused.
             assertNull(p.scheduleBuild2(0));
             assertNull(p.getLastBuild());
+        });
+    }
+
+    @Test
+    void aFormFromDefaultThatCannotBeReadStaysInTheRestApiAndCostsNoRead() throws Throwable {
+        sessions.then(j -> {
+            FormFrom.clearCache();
+            // A freestyle job has no repository to read a form from, so every read fails,
+            // as it does for a Pipeline job while its Git server is down.
+            FreeStyleProject p = j.createFreeStyleProject("free");
+            UiParameterDefinition d = new UiParameterDefinition("CFG");
+            d.setFormFrom("forms/cfg");
+            p.addProperty(new ParametersDefinitionProperty(d));
+
+            // A monitor that polls the job's API must keep seeing the parameter, and must not make
+            // Jenkins contact the repository on every poll: nobody is on the form.
+            String api = j.createWebClient().goTo("job/free/api/json?depth=1", "application/json").getWebResponse().getContentAsString();
+            assertTrue(api.contains("\"name\":\"CFG\""), api);
+            assertTrue(api.contains("\"value\":\"{}\""), api);
+            assertEquals(0, FormFrom.cacheSize(), "the API asked for the folder");
+            // A build that needs the default still fails with the reason instead of starting with {}.
+            InvalidValueException e = assertThrows(InvalidValueException.class, () -> p.scheduleBuild2(0));
+            assertTrue(e.getMessage().startsWith("No default for parameter 'CFG'"), e.getMessage());
         });
     }
 

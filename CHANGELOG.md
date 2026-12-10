@@ -42,6 +42,9 @@ history.
   its Jenkinsfile. Values are validated against the committed
   `schema.json`. Other job types and the `input` step show the reason and the
   JSON field.
+- A GET of `job/<name>/api/json` never reads the repository for a `formFrom`
+  default and keeps listing the parameter while the repository is down. It
+  shows the default as the form or a build last read it, or `{}`.
 
 #### Data providers
 

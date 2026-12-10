@@ -196,6 +196,8 @@ shows a whole folder.
 - When the build that first defines the parameter reads `params`, Pipeline
   asks the new parameter for its default, so that build reads `default.json`.
   A missing folder or a broken file then fails that build with the reason.
+- `job/<name>/api/json` never reads the repository. It shows the default as
+  the form or a build last read it, or `{}` when neither has read it yet.
 
 ### When a changed form shows up
 

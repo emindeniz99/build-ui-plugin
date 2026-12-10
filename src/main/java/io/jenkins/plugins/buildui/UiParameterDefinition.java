@@ -479,11 +479,23 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
      * by {@link FormFrom#TIMEOUT_MILLIS}. In jenkins-core 2.541.1 only the
      * parameter classes, the CLI's {@code build} command and
      * {@code ParameterizedJobMixIn} (before it queues) call this; no queue class does.
+     *
+     * <p>A request that only looks ({@link #onlyLooks()}) gets the default as it
+     * was last read, or {@code {}}: no read and no error. {@link QueueGuard}
+     * refuses to queue that answer, so it never becomes a build's value.
      */
     @Override
     public UiParameterValue getDefaultParameterValue() {
-        String json = getInitialJson();
-        if (formFrom != null && defaultJson == null) {
+        String json;
+        boolean read = true;
+        if (formFrom == null || defaultJson != null) {
+            json = getInitialJson();
+        } else if (onlyLooks()) {
+            Job<?, ?> job = ownerJob();
+            String last = job == null ? null : FormFrom.lastDefault(job, formFrom);
+            json = last == null ? "{}" : last;
+            read = false;
+        } else {
             try {
                 Job<?, ?> job = requestJob();
                 String d = (job != null ? requestCode() : code(ownerJob())).defaultJson();
@@ -497,7 +509,26 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         } catch (IllegalArgumentException e) {
             LOGGER.fine(() -> "Default of " + getName() + " is not JSON: " + e.getMessage());
         }
-        return new UiParameterValue(getName(), json, getDescription());
+        return read ? new UiParameterValue(getName(), json, getDescription()) : UiParameterValue.notRead(getName(), json, getDescription());
+    }
+
+    /**
+     * Whether the current request only looks at the job. The REST API exports
+     * the default with every job it lists, and monitors poll it, so a GET must
+     * not contact the repository or fail: each poll cost SCM calls with nobody
+     * on the form, and a repository that was down dropped the parameter from
+     * the answer. {@code buildWithParameters} is the one GET that starts a
+     * build (with the job's trigger token) and takes the default when the
+     * request has no value. Any other method may start a build (the CLI over
+     * HTTP, a script, another plugin's webhook), which needs the real default.
+     */
+    private static boolean onlyLooks() {
+        StaplerRequest2 req = Stapler.getCurrentRequest2();
+        if (req == null || !("GET".equals(req.getMethod()) || "HEAD".equals(req.getMethod()))) {
+            return false;
+        }
+        String uri = req.getRequestURI();
+        return !uri.endsWith("/buildWithParameters") && !uri.endsWith("/buildWithParameters/");
     }
 
     @Override
