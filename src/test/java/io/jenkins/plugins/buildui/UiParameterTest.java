@@ -87,7 +87,7 @@ class UiParameterTest {
     void restBuildWithParametersRejectsAnInvalidValueWithTheReasonAndQueuesNothing() throws Exception {
         Page page = post("job/p/buildWithParameters?BUILD_CONFIG=" + enc("{\"branch\":\"\"}"), List.of());
         assertEquals(400, page.getWebResponse().getStatusCode());
-        assertTrue(page.getWebResponse().getContentAsString().contains("/branch: must have at least 1 characters"),
+        assertTrue(page.getWebResponse().getContentAsString().contains("/branch: must have at least 1 character"),
                 page.getWebResponse().getContentAsString());
         assertEquals(1, lastBuildAfterQueue().getNumber());
     }
@@ -115,7 +115,7 @@ class UiParameterTest {
         up.setDefinition(new CpsFlowDefinition(
                 "build job: 'p', parameters: [string(name: 'BUILD_CONFIG', value: '{\"branch\":\"\"}')]", true));
         WorkflowRun failed = j.buildAndAssertStatus(Result.FAILURE, up);
-        j.assertLogContains("/branch: must have at least 1 characters", failed);
+        j.assertLogContains("/branch: must have at least 1 character", failed);
     }
 
     @Test

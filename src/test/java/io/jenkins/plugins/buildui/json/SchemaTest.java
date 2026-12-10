@@ -29,11 +29,28 @@ class SchemaTest {
     @Test
     void namesEachViolationWithItsPathSoTheAuthorCanFixTheForm() {
         List<String> e = errors(BUILD, "{\"branch\":\"\",\"services\":[\"api\",\"db\",\"api\"],\"replicas\":9,\"extra\":1}");
-        assertTrue(e.contains("/branch: must have at least 1 characters"), e::toString);
+        assertTrue(e.contains("/branch: must have at least 1 character"), e::toString);
         assertTrue(e.contains("/services: has duplicate item \"api\""), e::toString);
         assertTrue(e.stream().anyMatch(m -> m.startsWith("/services/1: must be one of")), e::toString);
         assertTrue(e.contains("/replicas: must be <= 5"), e::toString);
         assertTrue(e.contains("/extra: no value is allowed here"), e::toString);
+    }
+
+    @Test
+    void aCountOfOneIsWrittenAsEnglishWritesIt() {
+        // "must have at least 1 characters" is the first message most users of a form ever read.
+        // js/test/preview.test.mjs holds the same lines: the preview and the checker must say what Jenkins says.
+        String schema = """
+                {"properties":{
+                  "one":{"minLength":1,"minItems":1,"minProperties":1},
+                  "most":{"maxLength":1,"maxItems":1,"maxProperties":1},
+                  "two":{"minLength":2,"minItems":2,"minProperties":2}}}""";
+        assertEquals(List.of("/one: must have at least 1 character", "/most: must have at most 1 character", "/two: must have at least 2 characters"),
+                errors(schema, "{\"one\":\"\",\"most\":\"ab\",\"two\":\"a\"}"));
+        assertEquals(List.of("/one: must have at least 1 item", "/most: must have at most 1 item", "/two: must have at least 2 items"),
+                errors(schema, "{\"one\":[],\"most\":[1,2],\"two\":[1]}"));
+        assertEquals(List.of("/one: must have at least 1 property", "/most: must have at most 1 property", "/two: must have at least 2 properties"),
+                errors(schema, "{\"one\":{},\"most\":{\"a\":1,\"b\":2},\"two\":{\"a\":1}}"));
     }
 
     @Test

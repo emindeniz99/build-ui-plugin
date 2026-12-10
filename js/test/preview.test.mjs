@@ -330,11 +330,11 @@ test('the value verdict uses the controller\'s schema subset and messages', () =
   assert.deepEqual(validate(schema, { branch: 'main', services: ['api'], replicas: 3.0, 'a/b~c': 5.0 }), [], '3.0 is an integer, 5.0 equals 5');
   assert.deepEqual(validate(schema, { branch: 'Main', services: [], extra: 1 }), [
     '/branch: must match ^[a-z/]+$',
-    '/services: must have at least 1 items',
+    '/services: must have at least 1 item',
     '/extra: no value is allowed here',
   ]);
   assert.deepEqual(validate(schema, { branch: '', services: ['api', 'api', 'web'], replicas: 10, 'a/b~c': 6 }), [
-    '/branch: must have at least 1 characters',
+    '/branch: must have at least 1 character',
     '/branch: must match ^[a-z/]+$',
     '/services: has duplicate item "api"',
     '/services/2: must be one of ["api","worker"]',
@@ -342,6 +342,18 @@ test('the value verdict uses the controller\'s schema subset and messages', () =
     '/a~1b~0c: must be 5',
   ]);
   assert.deepEqual(validate(schema, { services: ['api'] }), ["/: is missing required property 'branch'"]);
+
+  // The same lines as SchemaTest.aCountOfOneIsWrittenAsEnglishWritesIt: one wording in Jenkins, the preview and the checker.
+  const counts = { properties: {
+    one: { minLength: 1, minItems: 1, minProperties: 1 },
+    most: { maxLength: 1, maxItems: 1, maxProperties: 1 },
+    two: { minLength: 2, minItems: 2, minProperties: 2 } } };
+  assert.deepEqual(validate(counts, { one: '', most: 'ab', two: 'a' }),
+    ['/one: must have at least 1 character', '/most: must have at most 1 character', '/two: must have at least 2 characters']);
+  assert.deepEqual(validate(counts, { one: [], most: [1, 2], two: [1] }),
+    ['/one: must have at least 1 item', '/most: must have at most 1 item', '/two: must have at least 2 items']);
+  assert.deepEqual(validate(counts, { one: {}, most: { a: 1, b: 2 }, two: { a: 1 } }),
+    ['/one: must have at least 1 property', '/most: must have at most 1 property', '/two: must have at least 2 properties']);
   assert.deepEqual(validate(schema, []), ['/: expected object, got array'], 'a type mismatch stops further checks, as in Schema.java');
   assert.deepEqual(validate({ type: ['string', 'null'] }, 1), ['/: expected one of ["string","null"], got number']);
   assert.deepEqual(validate({ uniqueItems: true }, [{ a: 1, b: 2 }, { b: 2, a: 1 }]), ['/: has duplicate item {"b":2,"a":1}'], 'key order does not matter');

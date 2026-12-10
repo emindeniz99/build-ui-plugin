@@ -181,10 +181,10 @@ public final class Schema {
     private static void validateString(JsonNode s, String text, String at, List<String> errors, Budget budget) {
         int length = text.codePointCount(0, text.length());
         if (s.has("minLength") && length < s.get("minLength").asInt()) {
-            errors.add(where(at) + "must have at least " + s.get("minLength").asInt() + " characters");
+            errors.add(where(at) + "must have at least " + count(s.get("minLength").asInt(), "character", "characters"));
         }
         if (s.has("maxLength") && length > s.get("maxLength").asInt()) {
-            errors.add(where(at) + "must have at most " + s.get("maxLength").asInt() + " characters");
+            errors.add(where(at) + "must have at most " + count(s.get("maxLength").asInt(), "character", "characters"));
         }
         // Once the budget is spent the document already has an error, so later patterns are skipped.
         if (s.has("pattern") && !budget.spent) {
@@ -239,10 +239,10 @@ public final class Schema {
 
     private static void validateArray(JsonNode s, JsonNode v, String at, List<String> errors, Budget budget) {
         if (s.has("minItems") && v.size() < s.get("minItems").asInt()) {
-            errors.add(where(at) + "must have at least " + s.get("minItems").asInt() + " items");
+            errors.add(where(at) + "must have at least " + count(s.get("minItems").asInt(), "item", "items"));
         }
         if (s.has("maxItems") && v.size() > s.get("maxItems").asInt()) {
-            errors.add(where(at) + "must have at most " + s.get("maxItems").asInt() + " items");
+            errors.add(where(at) + "must have at most " + count(s.get("maxItems").asInt(), "item", "items"));
         }
         if (s.path("uniqueItems").asBoolean(false)) {
             Set<JsonNode> seen = new HashSet<>();
@@ -262,10 +262,10 @@ public final class Schema {
 
     private static void validateObject(JsonNode s, JsonNode v, String at, List<String> errors, Budget budget) {
         if (s.has("minProperties") && v.size() < s.get("minProperties").asInt()) {
-            errors.add(where(at) + "must have at least " + s.get("minProperties").asInt() + " properties");
+            errors.add(where(at) + "must have at least " + count(s.get("minProperties").asInt(), "property", "properties"));
         }
         if (s.has("maxProperties") && v.size() > s.get("maxProperties").asInt()) {
-            errors.add(where(at) + "must have at most " + s.get("maxProperties").asInt() + " properties");
+            errors.add(where(at) + "must have at most " + count(s.get("maxProperties").asInt(), "property", "properties"));
         }
         if (s.has("required")) {
             for (JsonNode name : s.get("required")) {
@@ -346,6 +346,11 @@ public final class Schema {
 
     private static String where(String at) {
         return (at.isEmpty() ? "/" : at) + ": ";
+    }
+
+    /** "1 character", "2 characters": the preview and the checker write the same. */
+    private static String count(int n, String one, String many) {
+        return n + " " + (n == 1 ? one : many);
     }
 
     /** Stops a regular expression that backtracks past its time budget (ReDoS guard). */

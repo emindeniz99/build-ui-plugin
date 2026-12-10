@@ -481,7 +481,7 @@ test('a default that fails its schema is a warning that names the messages and t
   const p = (await checkSource(read('./fixtures/default-fails-schema.Jenkinsfile'))).map((x) => [x.level, x.line, x.message]);
   // A warning, not an error: a job that people start only from its form may have no valid default on purpose (TICKET).
   assert.deepEqual(p.map(([level, line, message]) => [level, line, message.split('. Jenkins ')[0]]), [
-    ['warning', 11, "uiParameter 'DEPLOY': defaultJson fails the schema: /branch: must have at least 1 characters; /services: must have at least 1 items"],
+    ['warning', 11, "uiParameter 'DEPLOY': defaultJson fails the schema: /branch: must have at least 1 character; /services: must have at least 1 item"],
     ['warning', 13, "uiParameter 'TICKET': the default {} (no defaultJson) fails the schema: /: is missing required property 'ticket'"],
     // Java and JavaScript regular expressions differ, so a pattern miss alone is worded as "may".
     ['warning', 20, "uiParameter 'VERSION': defaultJson may fail the schema: /tag: must match ^v[0-9]+$ (may differ on the controller, which runs pattern as a Java regular expression)"],
