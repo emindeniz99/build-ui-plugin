@@ -882,6 +882,26 @@ the provider and the file, and the terminal prints it.
 [`examples/preview-data.json`](./examples/preview-data.json) answers every
 query of the examples.
 
+To see your form while a query runs and after one fails, add `"$delay"` or
+`"$error"` to a case, or to an answer that is a JSON object:
+
+```json
+{
+  "gitRefs": { "$cases": [
+    { "args": { "tags": "v*" }, "$delay": 1500, "answer": { "branches": [], "tags": [], "total": { "branches": 0, "tags": 0 } } },
+    { "$error": "could not list refs of https://git.example.com/app.git (TransportException)" }
+  ] },
+  "dataSources": { "$delay": 300, "providers": ["gitRefs"], "argoCdServers": [] }
+}
+```
+
+`$delay` holds the answer back for that many milliseconds, 60000 at most.
+`$error` makes the query fail the way a provider on Jenkins fails it:
+`ui.query` rejects with an `Error` whose `message` is your text. A case may
+have both. The form never sees the two keys. The preview does not start when
+a case or such an answer has another key that begins with `$`; an answer
+that has one of its own goes in a case's `answer`.
+
 Where the preview differs from Jenkins:
 
 - It loads none of Jenkins's stylesheets, so a form sees the fallbacks of the

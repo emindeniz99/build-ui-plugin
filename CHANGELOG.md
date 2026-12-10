@@ -96,6 +96,9 @@ history.
   runtimes under Jenkins's enforced CSP, answers `ui.query` from a JSON file,
   shows the value with the controller's verdict, and reloads when a file
   changes. No Jenkins needed.
+- The preview's data file can answer a query late (`"$delay"`) or with an
+  error (`"$error"`), so you see a form's loading and error states before it
+  reaches Jenkins.
 - Types for form modules (`js/types/build-ui.d.ts`) for editors, and
   `pnpm --dir js typecheck <files>`.
 - Examples: a reference form, parallel environment deploys, a release form

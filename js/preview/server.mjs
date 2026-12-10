@@ -16,6 +16,7 @@ import { readFileSync, statSync, watch } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   checkSchema, checkSource, contract, findCalls, formFromPathError, parseJson, readFormFolder, repoRoot, splitHtml, tokenize,
 } from '../scripts/check.mjs';
@@ -230,10 +231,51 @@ function framePage(runtime, moduleURL) {
 
 // ---- data providers -----------------------------------------------------
 
+/** The longest "$delay" a fixture may ask for, in milliseconds. */
+const MAX_DELAY = 60_000;
+
+/** A fixture entry's or case's "$delay" and "$error"; throws on a "$" key the preview does not read there. */
+function keywords(holder, where, known) {
+  const other = Object.keys(holder).find((key) => key.startsWith('$') && !known.includes(key));
+  if (other) {
+    throw new Error(`${where} has the key "${other}"; the preview reads ${known.map((key) => `"${key}"`).join(', ')} there.`
+      + ' An answer with a "$" key of its own goes in a case: { "$cases": [{ "answer": ... }] }');
+  }
+  const { $delay: delay = 0, $error: error } = holder;
+  if (typeof delay !== 'number' || !(delay >= 0 && delay <= MAX_DELAY)) {
+    throw new Error(`${where}: "$delay" must be a number of milliseconds from 0 to ${MAX_DELAY}, not ${JSON.stringify(delay)}`);
+  }
+  if (error !== undefined && typeof error !== 'string') {
+    throw new Error(`${where}: "$error" must be the message as a string, not ${JSON.stringify(error)}`);
+  }
+  return { delay, error };
+}
+
+/** One fixture entry as cases [{ args, answer, delay, error }]; a plain answer is one case that matches every query. */
+function casesOf(id, entry) {
+  if (!isObject(entry)) return [{ answer: entry }];
+  if (!('$cases' in entry)) {
+    const { $delay, $error, ...answer } = entry;
+    return [{ answer, ...keywords(entry, `'${id}'`, ['$cases', '$delay', '$error']) }];
+  }
+  if (!Array.isArray(entry.$cases) || Object.keys(entry).length !== 1) {
+    throw new Error(`'${id}': "$cases" must be a list and the only key of its entry; "$delay" and "$error" go in a case`);
+  }
+  return entry.$cases.map((c, i) => {
+    const where = `case ${i + 1} of '${id}'`;
+    if (!isObject(c)) throw new Error(`${where} must be an object such as { "args": {...}, "answer": ... }`);
+    return { args: c.args, answer: c.answer ?? null, ...keywords(c, where, ['$delay', '$error']) };
+  });
+}
+
 /**
  * Answers ui.query(id, args) from the fixtures: `fixtures[id]` is the answer
  * for any args, or { "$cases": [{ "args": {...}, "answer": ... }] } picks the
  * first case whose args all equal the query's (a case without args matches any).
+ * A case, or an answer that is an object, may hold "$delay" (the server waits
+ * that many milliseconds) and "$error" (the query fails with that message, as
+ * a provider on Jenkins fails: 400 and { error }, BuildUiAction.query).
+ * Returns { status, body } and the delay, when the answer has one.
  */
 export function answerQuery(fixtures, id, args, dataFile) {
   const missing = (why) => ({ status: 404, body: { error: `preview: ${why}` } });
@@ -241,13 +283,9 @@ export function answerQuery(fixtures, id, args, dataFile) {
   if (!Object.hasOwn(fixtures, id)) {
     return missing(`${dataFile} has no entry for data provider '${id}' (args ${JSON.stringify(args)}); add "${id}": <answer>`);
   }
-  const entry = fixtures[id];
-  if (isObject(entry) && Array.isArray(entry.$cases) && Object.keys(entry).length === 1) {
-    const hit = entry.$cases.find((c) => !isObject(c.args) || Object.entries(c.args).every(([k, v]) => equal(args[k], v)));
-    if (!hit) return missing(`no case of '${id}' in ${dataFile} matches args ${JSON.stringify(args)}`);
-    return { status: 200, body: hit.answer ?? null };
-  }
-  return { status: 200, body: entry };
+  const hit = casesOf(id, fixtures[id]).find((c) => !isObject(c.args) || Object.entries(c.args).every(([k, v]) => equal(args[k], v)));
+  if (!hit) return missing(`no case of '${id}' in ${dataFile} matches args ${JSON.stringify(args)}`);
+  return hit.error === undefined ? { status: 200, body: hit.answer, delay: hit.delay } : { status: 400, body: { error: hit.error }, delay: hit.delay };
 }
 
 function readFixtures(file) {
@@ -300,11 +338,15 @@ export async function startPreview({ target, param, data, port = 4380, root, run
   const options = { target, param, root, runtime };
   const first = await loadForms(options);
   if (param && first.params.length === 0) throw new Error(`no uiParameter named '${param}' in ${target}`);
-  readFixtures(data); // fail at start on a broken data file
+  // Fail at start on a broken data file.
+  for (const [id, entry] of Object.entries(readFixtures(data) ?? {})) {
+    try { casesOf(id, entry); } catch (e) { throw new Error(`${data}: ${e.message}`); }
+  }
 
   const store = contentStore();
   const tokens = new Map(); // sandbox module tokens, single use as in SandboxTokens
   let current = first;
+  const closing = new AbortController();
   const clients = new Set();
   const watchers = new Map();
   let timer = null;
@@ -374,7 +416,18 @@ export async function startPreview({ target, param, data, port = 4380, root, run
         } catch (e) {
           answer = { status: 500, body: { error: `preview: cannot read ${data}: ${e.message}` } };
         }
-        if (answer.status !== 200) log.error(answer.body.error);
+        // A fixture's "$error" (400) is what its author asked for; the terminal prints the preview's own refusals.
+        if (answer.status !== 200 && answer.status !== 400) log.error(answer.body.error);
+        if (answer.delay) {
+          // Stop waiting when the form drops the query, the page goes away or the preview closes.
+          const gone = new AbortController();
+          res.once('close', () => gone.abort());
+          try {
+            await sleep(answer.delay, null, { signal: AbortSignal.any([closing.signal, gone.signal]) });
+          } catch {
+            return;
+          }
+        }
         json(res, answer.status, answer.body);
       } else if (req.method === 'GET' && p === '/build-ui/frame') {
         const rt = url.searchParams.get('runtime');
@@ -454,6 +507,7 @@ export async function startPreview({ target, param, data, port = 4380, root, run
     problems: [...first.problems, ...first.params.filter((p) => p.error).map((p) => `${p.name}: the page shows the JSON field instead of this form: ${p.error}`)],
     close() {
       clearTimeout(timer);
+      closing.abort();
       for (const w of watchers.values()) w.close();
       for (const res of clients) res.end();
       server.closeAllConnections();

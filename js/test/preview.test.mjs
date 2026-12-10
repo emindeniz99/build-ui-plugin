@@ -128,6 +128,75 @@ test('ui.query is answered from the data file, by provider and optionally by arg
   assert.match(answerQuery(cases, 'gitRefs', { tags: '*' }, 'f.json').body.error, /no case of 'gitRefs' in f\.json matches args \{"tags":"\*"\}/);
 });
 
+test('a fixture can answer late or fail as a provider on Jenkins fails, so loading and error states show before Jenkins', async () => {
+  // Without these an author first sees "Loading…" and the error text of a form on a real Jenkins.
+  const refs = { branches: [], tags: [], total: { branches: 0, tags: 0 } };
+  const dir = tempDir({
+    Jenkinsfile: "uiParameter(name: 'S', module: 'export default function mount() {}')\n",
+    'data.json': JSON.stringify({
+      gitRefs: { $cases: [
+        { args: { tags: 'slow*' }, $delay: 300, answer: refs },
+        { args: { tags: 'gone*' }, $delay: 100, $error: "no Git repository of preview matches '*/tools.git'" },
+        { answer: refs },
+      ] },
+      dataSources: { $delay: 100, providers: ['gitRefs'], argoCdServers: [] },
+      argoCdApp: { $error: "ArgoCD has no application 'web'" },
+    }),
+  });
+  try {
+    const errors = [];
+    await withPreview({ target: path.join(dir, 'Jenkinsfile'), data: path.join(dir, 'data.json'), log: { log() {}, error: (m) => errors.push(m) } }, async ({ url }) => {
+      const query = async (id, args) => {
+        const started = performance.now();
+        const res = await fetch(new URL(`build-ui/query/${id}?args=${encodeURIComponent(JSON.stringify(args))}`, url));
+        return { status: res.status, body: await res.json(), ms: performance.now() - started };
+      };
+      const slow = await query('gitRefs', { job: 'preview', tags: 'slow*' });
+      assert.deepEqual([slow.status, slow.body], [200, refs]);
+      assert.ok(slow.ms >= 290, `the answer came after ${slow.ms} ms, before its $delay of 300`);
+      assert.ok((await query('gitRefs', { job: 'preview' })).ms < 250, 'a case without $delay answers at once');
+
+      // BuildUiAction.query answers a provider's IllegalArgumentException with 400 and { error };
+      // host.js rejects ui.query with that message, so the form's catch sees the same text as on Jenkins.
+      const gone = await query('gitRefs', { job: 'preview', tags: 'gone*' });
+      assert.deepEqual([gone.status, gone.body], [400, { error: "no Git repository of preview matches '*/tools.git'" }]);
+      assert.ok(gone.ms >= 90, 'an error can be late too');
+      assert.deepEqual((await query('argoCdApp', { app: 'web' })).body, { error: "ArgoCD has no application 'web'" });
+
+      // In an answer that is an object the two keywords are read and left out of what the form gets.
+      const plain = await query('dataSources', {});
+      assert.deepEqual(plain.body, { providers: ['gitRefs'], argoCdServers: [] });
+      assert.ok(plain.ms >= 90);
+    });
+    assert.deepEqual(errors, [], 'an error the fixture asked for is not a problem of the preview');
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test('a fixture keyword the preview does not read is refused with the place and the keywords it reads', async () => {
+  // A misspelt "$delay" taken as part of the answer would show a form that never looks slow, with no hint why.
+  const refuse = (entry, message) => assert.throws(() => answerQuery({ gitRefs: entry }, 'gitRefs', {}, 'f.json'), { message });
+  refuse({ $delya: 500, branches: [] },
+    `'gitRefs' has the key "$delya"; the preview reads "$cases", "$delay", "$error" there. An answer with a "$" key of its own goes in a case: { "$cases": [{ "answer": ... }] }`);
+  refuse({ $cases: [{ answer: 1 }, { $status: 500 }] }, /^case 2 of 'gitRefs' has the key "\$status"; the preview reads "\$delay", "\$error" there\./);
+  refuse({ $cases: [{ answer: 1 }], $delay: 500 }, `'gitRefs': "$cases" must be a list and the only key of its entry; "$delay" and "$error" go in a case`);
+  refuse({ $delay: 60001 }, `'gitRefs': "$delay" must be a number of milliseconds from 0 to 60000, not 60001`);
+  refuse({ $cases: [{ $delay: '1s' }] }, `case 1 of 'gitRefs': "$delay" must be a number of milliseconds from 0 to 60000, not "1s"`);
+  refuse({ $error: 500 }, `'gitRefs': "$error" must be the message as a string, not 500`);
+  // A "$" key inside a case's answer belongs to the answer.
+  assert.deepEqual(answerQuery({ api: { $cases: [{ answer: { $schema: 'x' } }] } }, 'api', {}, 'f.json').body, { $schema: 'x' });
+
+  // The preview refuses to start on such a file, and names it.
+  const dir = tempDir({ Jenkinsfile: "uiParameter(name: 'S', module: 'export default function mount() {}')\n", 'data.json': '{ "gitRefs": { "$delya": 5 } }' });
+  try {
+    await assert.rejects(startPreview({ target: path.join(dir, 'Jenkinsfile'), data: path.join(dir, 'data.json'), port: 0, log: quiet }),
+      (e) => e.message.startsWith(`${path.join(dir, 'data.json')}: 'gitRefs' has the key "$delya"`));
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
 test('the value verdict uses the controller\'s schema subset and messages', () => {
   const schema = {
     type: 'object', required: ['branch', 'services'], additionalProperties: false,
