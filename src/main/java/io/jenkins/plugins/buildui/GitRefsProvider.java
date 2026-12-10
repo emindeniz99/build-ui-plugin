@@ -3,6 +3,7 @@ package io.jenkins.plugins.buildui;
 import com.cloudbees.plugins.credentials.CredentialsMatchers;
 import com.cloudbees.plugins.credentials.CredentialsProvider;
 import com.cloudbees.plugins.credentials.common.StandardCredentials;
+import com.cloudbees.plugins.credentials.domains.DomainRequirement;
 import com.cloudbees.plugins.credentials.domains.URIRequirementBuilder;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -13,11 +14,16 @@ import hudson.EnvVars;
 import hudson.Extension;
 import hudson.model.Item;
 import hudson.model.Job;
+import hudson.model.Queue;
 import hudson.model.TaskListener;
+import hudson.model.queue.Tasks;
 import hudson.plugins.git.GitSCM;
 import hudson.plugins.git.UserRemoteConfig;
 import hudson.scm.SCM;
 import hudson.security.ACL;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Iterator;
@@ -35,6 +41,7 @@ import org.jenkinsci.plugins.gitclient.Git;
 import org.jenkinsci.plugins.gitclient.GitClient;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
+import org.springframework.security.core.Authentication;
 
 /**
  * {@code ui.query('gitRefs', { job, repository, branches, tags, search, sort, offset, limit })}:
@@ -216,6 +223,12 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
 
     private static Map<String, String> remoteRefs(Job<?, ?> job, UserRemoteConfig remote) {
         String url = remote.getUrl();
+        if (!GitSCM.ALLOW_LOCAL_CHECKOUT && isLocal(url)) {
+            // The Git plugin refuses such a remote at checkout (SECURITY-2478). Listing it would give the
+            // branch and tag names of a repository on the controller's disk to whoever may configure a job.
+            throw new IllegalArgumentException("gitRefs lists a repository on the controller's own disk only when the Git plugin"
+                    + " allows local checkouts (hudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT)");
+        }
         String key = job.getFullName() + "\n" + url + "\n" + remote.getCredentialsId();
         Map<String, String> cached = cached(key);
         if (cached != null) {
@@ -227,6 +240,20 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
             Map<String, String> meanwhile = cached(key);
             return meanwhile != null ? meanwhile : list(key, job, remote);
         });
+    }
+
+    private static boolean isLocal(@CheckForNull String url) {
+        if (url == null) {
+            return false;
+        }
+        if (url.toLowerCase(Locale.ENGLISH).startsWith("file:")) {
+            return true;
+        }
+        try {
+            return Files.exists(Path.of(url));
+        } catch (InvalidPathException e) {
+            return false;
+        }
     }
 
     private static Map<String, String> cached(String key) {
@@ -322,15 +349,27 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
         }
     }
 
-    private static StandardCredentials credentials(Job<?, ?> job, UserRemoteConfig remote) {
+    /**
+     * The remote's credential as a checkout of this job finds it
+     * ({@code CredentialsProvider.findCredentialById}): what the identity the
+     * job's builds run as may use. Looked up as SYSTEM alone, a job whose
+     * builds may not use a credential would still send it to a remote its
+     * author chose.
+     */
+    @CheckForNull
+    static StandardCredentials credentials(Job<?, ?> job, UserRemoteConfig remote) {
         String id = remote.getCredentialsId();
         if (id == null || id.isEmpty()) {
             return null;
         }
-        return CredentialsMatchers.firstOrNull(
-                CredentialsProvider.lookupCredentialsInItem(StandardCredentials.class, job, ACL.SYSTEM2,
-                        URIRequirementBuilder.fromUri(remote.getUrl()).build()),
-                CredentialsMatchers.withId(id));
+        List<DomainRequirement> where = URIRequirementBuilder.fromUri(remote.getUrl()).build();
+        Authentication builds = job instanceof Queue.Task task ? Tasks.getAuthenticationOf2(task) : ACL.SYSTEM2;
+        List<StandardCredentials> candidates =
+                new ArrayList<>(CredentialsProvider.lookupCredentialsInItem(StandardCredentials.class, job, builds, where));
+        if (!ACL.SYSTEM2.equals(builds) && job.hasPermission2(builds, CredentialsProvider.USE_ITEM)) {
+            candidates.addAll(CredentialsProvider.lookupCredentialsInItem(StandardCredentials.class, job, ACL.SYSTEM2, where));
+        }
+        return CredentialsMatchers.firstOrNull(candidates, CredentialsMatchers.withId(id));
     }
 
     private static final Pattern CHUNK = Pattern.compile("\\d+|\\D+");

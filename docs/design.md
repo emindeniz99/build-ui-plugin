@@ -973,7 +973,17 @@ version), read in its source and run in the test.
 1. `GitRefsProvider.refs(job, repository)` collects the `UserRemoteConfig`s
    of the job's `GitSCM`s, keeps those whose URL the glob matches, lists
    each remote's refs through the 30-second cache (key: job, URL,
-   credentials ID), and drops peeled `^{}` entries.
+   credentials ID), and drops peeled `^{}` entries. It applies two limits
+   a checkout of the job has. The credential is the one
+   `CredentialsProvider.findCredentialById` would find: looked up as the
+   identity the job's builds run as (`Tasks.getAuthenticationOf2`), and as
+   SYSTEM too only when that identity has Credentials/UseItem (Fact: read
+   in credentials 1511; Tested with a `QueueItemAuthenticator`, not against
+   a remote that asks for the credential). A path or `file:` remote is
+   refused unless `GitSCM.ALLOW_LOCAL_CHECKOUT` is on, as `GitSCM` refuses
+   it at checkout (SECURITY-2478). Before, someone who may configure a job
+   could send another team's token to a remote of their own, or read the
+   branch and tag names of a clone on the controller's disk.
 2. `query` drops names that do not contain `search`, applies the branch and
    tag globs, sorts, counts, then cuts `offset` and `limit` from each list.
 3. `UiParameterDefinition.checkRefs` reads `x-git-repository` from the same

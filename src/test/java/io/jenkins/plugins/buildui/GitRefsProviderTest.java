@@ -7,6 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.cloudbees.plugins.credentials.CredentialsProvider;
+import com.cloudbees.plugins.credentials.CredentialsScope;
+import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
+import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import hudson.model.FreeStyleBuild;
@@ -16,8 +20,10 @@ import hudson.model.ParametersAction;
 import hudson.model.ParametersDefinitionProperty;
 import hudson.model.Result;
 import hudson.model.StringParameterValue;
+import hudson.model.User;
 import hudson.model.queue.QueueTaskFuture;
 import hudson.plugins.git.GitSCM;
+import hudson.plugins.git.UserRemoteConfig;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -37,6 +43,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.StreamSupport;
 import jenkins.model.Jenkins;
+import jenkins.security.QueueItemAuthenticator;
+import jenkins.security.QueueItemAuthenticatorConfiguration;
 import org.htmlunit.HttpMethod;
 import org.htmlunit.Page;
 import org.htmlunit.WebRequest;
@@ -48,6 +56,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
+import org.jvnet.hudson.test.MockQueueItemAuthenticator;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
 @WithJenkins
@@ -472,6 +481,56 @@ class GitRefsProviderTest {
         String message = error.getWebResponse().getContentAsString();
         assertTrue(message.contains("could not list refs of http://127.0.0.1:1/app.git"), message);
         assertFalse(message.contains("s3cr3t"), message);
+    }
+
+    @Test
+    void aRepositoryOnTheControllersDiskIsListedOnlyWhenTheGitPluginAllowsLocalCheckouts(JenkinsRule j) throws Exception {
+        // Someone who may configure a freestyle job could point its remote at another team's clone under
+        // JENKINS_HOME and read its branch and tag names. The Git plugin refuses such a remote at checkout
+        // (SECURITY-2478); gitRefs called git-client directly and skipped that guard.
+        j.createFreeStyleProject("path").setScm(new GitSCM(repo.toString()));
+        j.createFreeStyleProject("url").setScm(new GitSCM(repo.toUri().toString()));
+        j.createFreeStyleProject("short-url").setScm(new GitSCM("FILE:" + repo));
+        boolean before = GitSCM.ALLOW_LOCAL_CHECKOUT;
+        GitSCM.ALLOW_LOCAL_CHECKOUT = false;
+        try {
+            for (String job : List.of("path", "url", "short-url")) {
+                Page refused = rawQuery(j, "{\"job\":\"" + job + "\"}");
+                String body = refused.getWebResponse().getContentAsString();
+                assertEquals(400, refused.getWebResponse().getStatusCode(), job + ": " + body);
+                assertTrue(body.contains("only when the Git plugin allows local checkouts"), body);
+                assertFalse(body.contains("feature/login"), body);
+            }
+        } finally {
+            GitSCM.ALLOW_LOCAL_CHECKOUT = before;
+        }
+        assertTrue(names(query(j.createWebClient(), "{\"job\":\"path\"}").get("branches")).contains("feature/login"),
+                "with the switch on, as in this test class, a local repository is listed");
+    }
+
+    @Test
+    void aCredentialIsUsedOnlyWhereThisJobsBuildsMayUseIt(JenkinsRule j) throws Exception {
+        // Where builds run as a user (Authorize Project), a checkout cannot use a credential that user
+        // may not use. gitRefs looked it up as SYSTEM, so a contributor could name someone's token next
+        // to a remote of their own, and the controller sent the token there when the page asked for refs.
+        SystemCredentialsProvider.getInstance().getCredentials().add(
+                new UsernamePasswordCredentialsImpl(CredentialsScope.GLOBAL, "deploy-token", "", "deploy", "s3cr3t-password"));
+        j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+        j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
+                .grant(Jenkins.READ, Item.READ, Item.BUILD).everywhere().to("contributor")
+                .grant(Jenkins.READ, Item.READ, Item.BUILD, CredentialsProvider.USE_ITEM).everywhere().to("releaser"));
+        FreeStyleProject job = j.createFreeStyleProject("app");
+        UserRemoteConfig remote = new UserRemoteConfig("https://git.example.invalid/app.git", null, null, "deploy-token");
+
+        assertNotNull(GitRefsProvider.credentials(job, remote), "builds run as SYSTEM by default and may use it");
+
+        List<QueueItemAuthenticator> authenticators = QueueItemAuthenticatorConfiguration.get().getAuthenticators();
+        authenticators.add(new MockQueueItemAuthenticator().authenticate("app", User.getById("contributor", true).impersonate2()));
+        assertNull(GitRefsProvider.credentials(job, remote), "this job's builds may not use the credential, so gitRefs must not");
+
+        authenticators.clear();
+        authenticators.add(new MockQueueItemAuthenticator().authenticate("app", User.getById("releaser", true).impersonate2()));
+        assertNotNull(GitRefsProvider.credentials(job, remote), "a build identity with Credentials/UseItem may use it, as in a checkout");
     }
 
     @Test

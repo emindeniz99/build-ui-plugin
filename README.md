@@ -467,7 +467,12 @@ does not parse descriptions itself.
 `limit`, so a form can tell whether another page exists. The browser never
 sends a URL for Jenkins to contact: `repository` only picks among the job's
 own remotes, so Jenkins only contacts servers a job is configured for, and
-the job's credentials stay on the controller. A remote URL that carries a
+the job's credentials stay on the controller. Jenkins uses a remote's
+credential only where a checkout of that job could: where builds run as a
+user (Authorize Project), a credential that user may use. A repository on
+the controller's own disk (a path or a `file:` URL) is listed only when the
+Git plugin allows local checkouts
+(`hudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT`). A remote URL that carries a
 user or token (`https://user:token@host/repo.git`) reaches the browser as
 `https://host/repo.git`, in answers and in errors. It needs Build permission on
 the job, works once the job has checked out at least once, caches each
@@ -705,15 +710,15 @@ With approval on:
 - The code goes to the pending list the first time someone opens the form.
   Code an admin denies stays hidden and is not listed again until it changes
   or Jenkins restarts.
+- Opening a form approves nothing, for an admin too. Where script-security
+  approves what an admin saves (`ALLOW_ADMIN_APPROVAL_ENABLED` with
+  `ADMIN_AUTO_APPROVAL_ENABLED`), form code still waits on the approval
+  page.
 - Like Groovy scripts, everything counts as approved when Jenkins security is
   off. With *Force sandbox* on, only an admin opening the form adds it to the
   pending list; views by other users before or after leave the list as it is.
 
 ### Sandboxed forms (optional)
-- Opening a form approves nothing, for an admin too. Where script-security
-  approves what an admin saves (`ALLOW_ADMIN_APPROVAL_ENABLED` with
-  `ADMIN_AUTO_APPROVAL_ENABLED`), form code still waits on the approval
-  page.
 
 A form or panel with `sandbox: true` runs its module, HTML and CSS inside
 `<iframe sandbox="allow-scripts">` instead of on the Jenkins page. To sandbox

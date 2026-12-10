@@ -75,6 +75,10 @@ history.
   ArgoCD health with it.
 - No provider accepts a URL from the browser, and credentials stay on the
   controller.
+- `gitRefs` follows the Git plugin's rules for a checkout: it uses a
+  credential only where the job's builds may use it (Authorize Project),
+  and lists a repository on the controller's disk only with
+  `hudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT` on.
 - A slow or failing Git server or API cannot take Jenkins's request threads.
   Viewers who ask at the same moment share one call, a query waits at most
   20 seconds, and a failure is remembered for 10 seconds. At most 50
@@ -140,12 +144,12 @@ history.
   form's exact code under In-process Script Approval before Jenkins sends it
   to a browser. Until then the form shows its JSON field, and builds keep
   working. Configuration as Code: `unclassified.buildUi.requireApproval`.
+- Opening a form approves nothing, also for an admin on a Jenkins where
+  script-security approves what admins save.
 
 #### Sandbox (optional)
 
 - `sandbox: true` on `uiParameter` or `uiPanel` runs the form's code in
-- Opening a form approves nothing, also for an admin on a Jenkins where
-  script-security approves what admins save.
   `<iframe sandbox="allow-scripts">`: no cookies, no Jenkins API, no access to
   the page. The code reaches Jenkins only through `ui.query`, which the page
   runs with the viewer's session. Works for build forms, `input` steps and
