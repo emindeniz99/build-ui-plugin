@@ -12,8 +12,11 @@
   <f:entry title="${%List}" field="items" description="${%Optional. A JSON Pointer to the list in the answer, for example /items.}">
     <f:textbox checkMethod="post"/>
   </f:entry>
-  <f:entry title="${%Fields}" field="fields" description="${%One name = /json/pointer per line. Anyone with Overall/Read can query this source, so list only what forms need.}">
+  <f:entry title="${%Fields}" field="fields" description="${%One name = /json/pointer per line. Everyone who can query this source reads these fields, so list only what forms need.}">
     <f:textarea checkMethod="post"/>
+  </f:entry>
+  <f:entry title="${%Visible to}" field="visibleTo" description="${%Optional. The full name of a folder or job, for example team-a. Only people who can read it can query this source. Empty: everyone with Overall/Read.}">
+    <f:textbox checkMethod="post"/>
   </f:entry>
   <f:advanced>
     <f:entry title="${%Method}" field="method" description="${%POST sends the body below. Point it only at reads: anyone who can open a form can make it run.}">

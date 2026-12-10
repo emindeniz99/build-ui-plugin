@@ -1,0 +1,15 @@
+<div>
+  <p>
+    The full name of one folder or job, for example <code>team-a</code> or
+    <code>team-a/deploy</code>. Only people with Job/Read on it can query
+    this source. For everyone else the source answers as if it were not configured, and
+    <code>ui.query('dataSources')</code> leaves it out. Leave the field empty
+    to let everyone with Overall/Read query.
+  </p>
+  <p>
+    The field follows a rename or a move of the item. If the item is deleted,
+    nobody can query until the field names an item that exists. The field
+    limits who reads the data, not which forms ask for it: a form of any job
+    can query on behalf of a viewer who may read the item.
+  </p>
+</div>

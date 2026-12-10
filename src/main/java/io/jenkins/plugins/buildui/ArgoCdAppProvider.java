@@ -49,7 +49,8 @@ public class ArgoCdAppProvider extends DataProvider {
         }
         String serverName = args.path("server").asText("default");
         ArgoCdServer server = BuildUiConfiguration.get().server(serverName);
-        if (server == null || server.getUrl().isEmpty()) {
+        // A server hidden from the viewer answers as an unconfigured one, before the cache and the shared call.
+        if (server == null || server.getUrl().isEmpty() || !VisibleTo.allows(server.getVisibleTo(), "ArgoCD server '" + serverName + "'")) {
             throw new IllegalArgumentException("no ArgoCD server '" + serverName + "' is configured under Manage Jenkins » System » Build UI");
         }
         if (!server.allows(app)) {

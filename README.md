@@ -514,8 +514,10 @@ for its first checkout; `defaultJson` is checked when a build uses it.
 of one ArgoCD application: `name`, `project`, `namespace`, `health`, `sync`,
 `revision`, `operation`, `reconciledAt` and `images`. An admin adds the
 servers under *Manage Jenkins* » *System* » *Build UI*: a name, the URL, a
-*Secret text* credential holding an ArgoCD API token, and a glob of the
-application names forms may read (`*` by default). The browser only names an
+*Secret text* credential holding an ArgoCD API token, a glob of the
+application names forms may read (`*` by default) and, optionally, *Visible
+to* (`visibleTo`): a folder or job whose readers alone may ask this server,
+as for a [data source](#data-sources-an-admin-configures). The browser only names an
 application, so Jenkins contacts only configured servers, and the token never
 leaves the controller. Answers are cached for 10 seconds, and a server that
 takes longer than 15 seconds to answer fails the query. With the
@@ -585,6 +587,7 @@ unclassified:
 | `fields` | `name = /json/pointer` lines, read from each list element or, without `items`, from the answer. A `*` segment takes every element of an array; `~1` stands for a `/` inside a key. Without `fields` the whole answer goes back |
 | `patterns` | `name = regular expression` lines. A placeholder without a line accepts `[A-Za-z0-9._-]{1,100}`. A match gets 50 ms |
 | `cacheSeconds` | How long every viewer gets the same answer. Default 10; `0` asks the source on every query |
+| `visibleTo` | Optional. The full name of a folder or job, for example `team-a`. Only people with Job/Read on it can query the source. Empty: everyone with Overall/Read |
 
 How Jenkins sends each kind of credential:
 
@@ -606,7 +609,21 @@ argument fails the query with 400. Jenkins follows no redirect, uses its
 proxy settings, waits at most 15 seconds and reads at most 2 MB. Errors name
 the source, never its URL or credential.
 
-Anyone with Overall/Read can query a source, as with the other providers.
+Anyone with Overall/Read can query a source or ask an ArgoCD server, unless
+its *Visible to* names a folder or job. Then only people who can read that
+item can query:
+
+- For everyone else the source or server answers as if it were not
+  configured, and `ui.query('dataSources')` leaves it out. Someone who may
+  see that the item exists (Job/Discover) gets 403 with the permission to
+  ask for.
+- The field follows a rename or a move of the item. Once the item is
+  deleted, nobody can query until the field names an item that exists. With
+  Configuration as Code, change the name in the YAML too, or the next reload
+  brings the old one back.
+- It limits who reads the data, not which forms ask for it: a form of any
+  job can query on behalf of a viewer who may read the item.
+
 `fields` is how an admin keeps the rest of an answer, such as a pod's
 environment, out of the browser.
 
@@ -617,8 +634,9 @@ Jenkins cannot tell a read from a write.
 
 Type a source's answer at the call: `ui.query<Pod[]>('pods', args)`.
 
-`ui.query('dataSources')` returns `{ providers, argoCdServers }`: the IDs this
-Jenkins answers and the names of its ArgoCD servers. A form can show live data
+`ui.query('dataSources')` returns `{ providers, argoCdServers }`: the IDs the
+viewer can query and the names of the ArgoCD servers the viewer can ask. A
+form can show live data
 where a source exists and stay quiet where none does:
 
 ```js

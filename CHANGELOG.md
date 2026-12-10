@@ -67,18 +67,21 @@ history.
   or *Certificate* credential, argument patterns, and a projection that
   keeps only the listed fields. Kubernetes, Prometheus or an internal API
   connect without a plugin release.
-- `ui.query('dataSources')` lists what a form can query, so a form shows
+- *Visible to* on a data source or an ArgoCD server: the name of a folder or
+  job whose readers alone may query it. For everyone else it answers as if
+  it were not configured. Empty keeps it open to everyone with Overall/Read.
+- `ui.query('dataSources')` lists what the viewer can query, so a form shows
   live data where it is configured and stays quiet elsewhere.
 - `ui.watch(id, args, onAnswer)` polls a provider (every 10 s by default, 5 s
   at least), waits while the page is hidden, backs off after failures and
   stops with the form. The deploy console example shows each service's live
   ArgoCD health with it.
-- No provider accepts a URL from the browser, and credentials stay on the
-  controller.
-- `gitRefs` follows the Git plugin's rules for a checkout: it uses a
 - A query Jenkins refuses for a missing permission answers 403 with the
   reason as JSON, so a form's error line can name the permission to ask
   for.
+- No provider accepts a URL from the browser, and credentials stay on the
+  controller.
+- `gitRefs` follows the Git plugin's rules for a checkout: it uses a
   credential only where the job's builds may use it (Authorize Project),
   and lists a repository on the controller's disk only with
   `hudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT` on.

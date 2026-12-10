@@ -12,6 +12,9 @@
   <f:entry title="${%Applications}" field="apps" description="${%Glob of application names forms may read, for example web-*.}">
     <f:textbox default="*"/>
   </f:entry>
+  <f:entry title="${%Visible to}" field="visibleTo" description="${%Optional. The full name of a folder or job, for example team-a. Only people who can read it can ask this server. Empty: everyone with Overall/Read.}">
+    <f:textbox checkMethod="post"/>
+  </f:entry>
   <f:entry>
     <div align="right"><f:repeatableDeleteButton/></div>
   </f:entry>

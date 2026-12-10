@@ -1104,7 +1104,7 @@ quickly and shows them live, for example a cluster's state on a deploy form.
 | Method | `GET` by default, or `POST`. Sources are for reads. The settings page and the README tell admins never to point a `POST` source at a mutation | GraphQL and other query APIs read over `POST`. The plugin cannot tell a read from a write, and `/build-ui/query` answers a plain `GET` without a crumb: anyone with Overall/Read, every form they open and any page that sends them to that URL can trigger a source |
 | Body | JSON text the admin writes, sent with `Content-Type: application/json`. A placeholder may stand only inside a string value, never in a key or outside quotes. Each value passes the URL's checks and is then JSON-escaped, not percent-encoded: `"` and `\` get a backslash, and every character outside printable ASCII becomes `\uXXXX`. The settings page and every query refuse a body that is not JSON once each placeholder is a string, a placeholder outside a string value, a `GET` source with a body and a `POST` source without one. A placeholder that shares its string with other text gets a warning on the settings page. The filled body is part of the cache key | An escaped value cannot end its string, so it cannot add a key or change the JSON's shape. Inside a longer string the upstream reads the value as part of that text, for example a GraphQL query, where a value with a quote could change the query and with it what `fields` pick. The warning points to GraphQL `variables`; the default pattern lets no quote through |
 | Credential | *Secret text*, sent as `Authorization: Bearer <token>`, or as the bare value under a header the admin names. *Username with password*, sent as `Authorization: Basic`. *Certificate*, presented as the TLS client certificate through an `SSLContext` built for that query. One credential per source. A query refuses a header with a credential other than *Secret text*, a *Certificate* with an `http` URL, and a *Certificate* whose store holds no private key, which the credentials plugin accepts | As with `argoCdApp`, secrets stay on the controller. The JVM's trust store still decides which server certificates pass. `HttpJson` builds an HTTP client per exchange, so a connection that presented one source's certificate never carries another source's request |
-| Who may read | Anyone with Overall/Read, which the query endpoint already checks | A source is as visible as Jenkins itself. The settings page says so, and the projection is how an admin keeps fields out |
+| Who may read | Anyone with Overall/Read, which the query endpoint already checks. With *Visible to* (`visibleTo`, also on an ArgoCD server) set to the full name of a folder or job: only people with Item/Read on it (below) | Without the field a source is as visible as Jenkins itself, and on a role-based controller nothing else is: the day an admin adds a source for one team's form, every user could read that team's data. The settings page says who can query, and the projection is how an admin keeps fields out |
 | Projection | `items`: a JSON Pointer to a list; `fields`: lines of `name = /json/pointer`, where a `*` segment takes every element of an array. Without `fields` the whole answer goes back | Keeps fields such as a pod's environment out of the browser. Nothing is evaluated |
 | ID clashes | A provider's ID beats a configured source's, and the settings page flags the clash. Of two sources with one ID, the first answers | A source can never take over `jenkinsRuns` |
 | Shared plumbing | `HttpJson` (`GET` or `POST` with an optional JSON body and client certificate, a 15 s bound on the whole exchange, a 2 MB cap, no redirects, Jenkins's proxy settings) and `AnswerCache` (time-limited, at most 1000 entries) serve `argoCdApp` and configured sources. Both stay package-private | One tested copy of the risky code. Not public API until another plugin needs it |
@@ -1188,6 +1188,30 @@ A real Kubernetes API server was not tried.
 - A `POST` body is JSON; form-encoded bodies are not built. Every filled
   value is a JSON string, so a GraphQL variable of type `Int` or `Boolean`
   cannot come from the browser.
+- *Visible to* (Tested, `VisibleToTest`; all seven roles of the 2026-12-10
+  review asked for it before 0.1.0, because a permission model is hard to
+  tighten after people rely on it):
+  - The check is Jenkins's own rule for a job page, `getItemByFullName` as
+    the viewer, with Item/Read checked once more on the item found, since a
+    folder type may hand out its items unchecked (the test harness's
+    `MockFolder` does).
+  - It runs in `DataProvider.find` and at the top of `argoCdApp`, before the
+    cache and the shared call. Bob never gets the answer alice's query
+    cached.
+  - Hidden answers like missing: the same 404 as an unknown provider ID, the
+    same 400 as an unknown ArgoCD server, and no entry in `dataSources`.
+    Someone with Item/Discover on the item gets 403 with "Ask for Job/Read
+    there": they already know the item exists, and a form's author asked for
+    an error line that says what to ask for.
+  - It fails closed. A name that matches no item answers nobody, and an
+    administrator gets 400 with the reason so a typo does not look like a
+    missing source. An `ItemListener` rewrites the field on a rename or a
+    move and saves; a deleted item is left alone, so its sources stay
+    closed.
+  - Limits: an item created later under a deleted item's name opens the
+    source to its readers, as for anything in Jenkins that names a job. With
+    Configuration as Code the YAML still holds the old name after a rename.
+    The field does not limit which forms may ask.
 - The plugin cannot tell a read from a write. A `POST` source that points at
   a mutation lets anyone with Overall/Read run it, and any page they open
   can make their browser do so.

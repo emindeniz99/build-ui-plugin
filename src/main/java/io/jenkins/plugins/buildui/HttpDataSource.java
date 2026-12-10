@@ -94,6 +94,8 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
     private String items;
     private String fields;
     private int cacheSeconds = 10;
+    /** Volatile: a rename of the item rewrites it while queries run. */
+    private volatile String visibleTo;
 
     @DataBoundConstructor
     public HttpDataSource(String id, String url) {
@@ -186,6 +188,16 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
     @DataBoundSetter
     public void setCacheSeconds(int cacheSeconds) {
         this.cacheSeconds = Math.max(0, Math.min(3600, cacheSeconds));
+    }
+
+    /** The full name of a folder or job whose readers may query; null for everyone with Overall/Read. See {@link VisibleTo}. */
+    public String getVisibleTo() {
+        return visibleTo;
+    }
+
+    @DataBoundSetter
+    public void setVisibleTo(String visibleTo) {
+        this.visibleTo = VisibleTo.clean(visibleTo);
     }
 
     DataProvider provider() {
@@ -719,6 +731,12 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
             return credentials == null || credentials instanceof StringCredentials
                     ? FormValidation.ok()
                     : FormValidation.error("Only a Secret text credential goes under a header");
+        }
+
+        @POST
+        public FormValidation doCheckVisibleTo(@QueryParameter String value) {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+            return VisibleTo.check(value);
         }
 
         @POST

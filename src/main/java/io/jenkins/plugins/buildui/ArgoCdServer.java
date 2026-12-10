@@ -28,6 +28,8 @@ public class ArgoCdServer extends AbstractDescribableImpl<ArgoCdServer> {
     private final String url;
     private final String credentialsId;
     private String apps = "*";
+    /** Volatile: a rename of the item rewrites it while queries run. */
+    private volatile String visibleTo;
 
     @DataBoundConstructor
     public ArgoCdServer(String name, String url, String credentialsId) {
@@ -56,6 +58,16 @@ public class ArgoCdServer extends AbstractDescribableImpl<ArgoCdServer> {
     @DataBoundSetter
     public void setApps(String apps) {
         this.apps = Util.fixEmptyAndTrim(apps) == null ? "*" : apps.trim();
+    }
+
+    /** The full name of a folder or job whose readers may ask this server; null for everyone with Overall/Read. See {@link VisibleTo}. */
+    public String getVisibleTo() {
+        return visibleTo;
+    }
+
+    @DataBoundSetter
+    public void setVisibleTo(String visibleTo) {
+        this.visibleTo = VisibleTo.clean(visibleTo);
     }
 
     boolean allows(String app) {
@@ -89,6 +101,12 @@ public class ArgoCdServer extends AbstractDescribableImpl<ArgoCdServer> {
             } catch (IllegalArgumentException e) {
                 return FormValidation.error("Not a URL: " + e.getMessage());
             }
+        }
+
+        @POST
+        public FormValidation doCheckVisibleTo(@QueryParameter String value) {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+            return VisibleTo.check(value);
         }
 
         @POST
