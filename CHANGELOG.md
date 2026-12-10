@@ -205,8 +205,10 @@ history.
 
 - *Require approval of form code*, off by default: an admin approves each
   form's exact code under In-process Script Approval before Jenkins sends it
-  to a browser. Until then the form shows its JSON field, and builds keep
-  working. Configuration as Code: `unclassified.buildUi.requireApproval`.
+  to a browser. Until then builds keep working: a form whose schema is an
+  object is drawn from the schema by `schema-form`, with a button that leads
+  to the JSON field, and any other form shows its JSON field. Configuration
+  as Code: `unclassified.buildUi.requireApproval`.
 - Opening a form approves nothing, also for an admin on a Jenkins where
   script-security approves what admins save.
 

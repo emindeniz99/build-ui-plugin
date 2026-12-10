@@ -30,7 +30,8 @@ import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 /**
  * Approval is opt-in. Off, forms behave as before; on, code a Jenkinsfile
  * author wrote never reaches a browser until an admin has read it, while
- * builds keep working through the JSON field.
+ * builds keep working through the JSON field, or through a form the plugin
+ * draws from the schema.
  */
 @WithJenkins
 class FormApprovalTest {
@@ -278,5 +279,60 @@ class FormApprovalTest {
         ScriptApproval.get().approveScript(pending().get(0).getHash());
         page = wc.getPage(run).getWebResponse().getContentAsString();
         assertTrue(page.contains("data-module=\"" + moduleKey(module("panel")) + "\""), "approved panel must render");
+    }
+
+    /** A sandboxed form with a module, markup and styles that wait, next to {@code schema}; {@code more} are further fields, each ending in a comma. */
+    private void defineFormWithSchema(String schema, String more) throws Exception {
+        job.setDefinition(new CpsFlowDefinition("""
+                properties([parameters([uiParameter(name: 'CFG', runtime: 'none', sandbox: true, %s module: "%s",
+                  html: '<p>Deploy</p>', css: 'p { color: red }', schema: '%s')])])
+                """.formatted(more, module("v1"), schema), true));
+        j.buildAndAssertSuccess(job);
+    }
+
+    private static String key(String text, String extension) {
+        return ContentStore.sha256(text.getBytes(StandardCharsets.UTF_8)) + "." + extension;
+    }
+
+    @Test
+    void whileCodeWaitsAFormWithASchemaIsDrawnFromItAndNoneOfTheCodeIsSent() throws Exception {
+        // Someone who starts builds should not have to write JSON because a colleague pushed a change to the form.
+        // The schema is data the controller checks anyway, and schema-form, the plugin's own code, can draw it.
+        // What must not happen on this path: the waiting module, html or css reaching the page or the content store.
+        BuildUiConfiguration.get().setRequireApproval(true);
+        defineFormWithSchema("{\"type\":\"object\",\"properties\":{\"env\":{\"enum\":[\"dev\",\"prod\"]}}}", "");
+
+        String page = formPageAs("dev");
+        assertTrue(page.contains(NOTICE) && page.contains("a simpler form drawn from its schema is shown"), "notice missing");
+        assertTrue(page.contains("data-runtime=\"schema-form\""), "the page must load schema-form, whatever runtime the form declares");
+        assertTrue(page.contains("data-sandbox=\"false\""), "only the plugin's code runs, so there is nothing to put in a frame");
+        assertTrue(page.contains("host.js"), "nothing would draw the schema");
+        assertTrue(page.contains("build-ui-as-json") && page.contains("build-ui-value"), "the JSON field must stay reachable");
+        for (String attribute : List.of("data-module=", "data-html=", "data-css=")) {
+            assertFalse(page.contains(attribute), "unapproved code must not be referenced: " + attribute);
+        }
+        for (String waiting : List.of(moduleKey(module("v1")), key("<p>Deploy</p>", "html.txt"), key("p { color: red }", "css"))) {
+            assertNull(ContentStore.get(waiting), "unapproved code must not be servable: " + waiting);
+        }
+        assertTrue(pending().get(0).script.startsWith("// build-ui form, runtime none, sandboxed\n"),
+                "the admin approves the form as its author declared it, not the stand-in");
+
+        ScriptApproval.get().approveScript(pending().get(0).getHash());
+        page = formPageAs("dev");
+        assertTrue(page.contains("data-runtime=\"none\"") && page.contains("data-module=\"" + moduleKey(module("v1")) + "\"")
+                && page.contains("data-sandbox=\"true\""), "the approved form must render as declared");
+        assertFalse(page.contains(NOTICE) || page.contains("build-ui-as-json"), "the stand-in must be gone");
+    }
+
+    @Test
+    void aWaitingFormWhoseSchemaIsNotAnObjectKeepsTheJsonField() throws Exception {
+        // schema-form draws objects only; for anything else the plugin has no form of its own to offer.
+        BuildUiConfiguration.get().setRequireApproval(true);
+        defineFormWithSchema("{\"type\":\"array\",\"items\":{\"type\":\"string\"}}", "defaultJson: '[]',");
+
+        String page = formPageAs("dev");
+        assertTrue(page.contains(NOTICE) && page.contains("enter the value as JSON"), "notice missing");
+        assertFalse(page.contains("build-ui-root") || page.contains("host.js") || page.contains("build-ui-as-json"),
+                "nothing may mount when there is nothing the plugin can draw");
     }
 }

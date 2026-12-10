@@ -202,8 +202,9 @@ shows a whole folder.
 With `formFrom`, a push shows up on the next page load once the 10-second
 cache has expired. No build has to run. The browser gets the new code then
 too: content URLs carry the SHA-256 of the code, so no cache serves the old
-version. With approval of form code on, the new version waits for approval
-and the form shows its JSON field until then.
+version. With approval of form code on, the new version waits for approval,
+and until then the page shows a simpler form drawn from the schema, or the
+JSON field.
 
 Forms written inline in the Jenkinsfile work differently. Jenkins keeps a
 job's parameters in the job's configuration, and only a build that runs the
@@ -725,12 +726,16 @@ unclassified:
 
 With approval on:
 
-- A form or panel with a `module`, `html` or `css` shows a notice and the JSON
-  field until an admin approves its exact code under Manage Jenkins »
+- A form or panel with a `module`, `html` or `css` shows a notice, and none
+  of that code, until an admin approves its exact code under Manage Jenkins »
   In-process Script Approval, listed as a "Build UI form" script. Jenkins
   never sends unapproved code to a browser.
-- Builds keep working while code waits: people type the JSON, and the
-  controller validates it against the schema as before.
+- Builds keep working while code waits. A form whose `schema` has
+  `"type": "object"` is drawn from the schema by `schema-form`, the plugin's
+  own code, whatever `runtime` the form declares. It is a simpler form than
+  the one that waits, so a button under it leads to the JSON field. Any
+  other form shows the JSON field. The controller validates the value
+  against the schema as before.
 - Any change to the runtime, module, HTML or CSS needs a new approval. The
   pending list holds one entry per form, so a new push replaces the older
   pending version.

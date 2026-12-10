@@ -202,6 +202,15 @@ async function mountOne(el) {
     if (typeof cleanup === 'function') cleanup();
   };
   el.buildUiUnmount = unmount;
+  // Next to the simpler form the page draws while a form's code waits for approval: the way to the JSON field.
+  const asJson = el.parentElement.querySelector('.build-ui-as-json');
+  asJson?.addEventListener('click', () => {
+    unmount();
+    shadow.replaceChildren();
+    showTextarea(textarea, true);
+    textarea.focus();
+    asJson.remove();
+  });
 
   try {
     if (el.dataset.sandbox === 'true') {

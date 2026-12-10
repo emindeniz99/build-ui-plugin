@@ -5,7 +5,9 @@
   says so, and shows it again, with the error, if loading fails. Form code that still waits
   for approval, or whose runtime needs eval that an administrator has not
   allowed, is never sent: the page shows the textarea and a notice. So is a
-  form that cannot be read (formFrom), with the reason.
+  form that cannot be read (formFrom), with the reason. While code waits for
+  approval, a form with an object schema is drawn from that schema by
+  schema-form, the plugin's own code, with a button that leads to the textarea.
 -->
 <j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form">
   <!-- As core's own parameters do: the description is already formatted markup, so the entry
@@ -20,6 +22,7 @@
         <j:set var="formError" value="${it.formError}"/>
       </j:if>
       <j:set var="approved" value="${allowed and formError == null and it.approved}"/>
+      <j:set var="simpler" value="${allowed and formError == null and !approved and it.drawnFromSchema}"/>
       <j:choose>
         <j:when test="${!allowed}">
           <p class="build-ui-pending">${%The runtime of this form needs eval, which an administrator has not allowed under Manage Jenkins » System » Build UI. Enter the value as JSON.} <code>runtime: ${it.runtime}</code></p>
@@ -40,13 +43,27 @@
                data-sandbox="${it.sandboxed}"
                data-refused="${it.refused}"/>
         </j:when>
+        <j:when test="${simpler}">
+          <p class="build-ui-pending">${%The code of this form waits for approval by an administrator under In-process Script Approval. Until then, a simpler form drawn from its schema is shown.}</p>
+          <!-- The runtime is schema-form whatever the form declares, and the waiting module, html and css get no
+               key here: asking for a key would put the code in the content store. -->
+          <div class="build-ui-root"
+               data-name="${it.name}"
+               data-job="${it.jobFullName}"
+               data-runtime="schema-form"
+               data-eval="false"
+               data-schema="${it.formSchema}"
+               data-sandbox="false"
+               data-refused="${it.refused}"/>
+          <button type="button" class="jenkins-button jenkins-!-margin-top-2 build-ui-as-json">${%Enter the value as JSON instead}</button>
+        </j:when>
         <j:otherwise>
           <p class="build-ui-pending">${%The code of this form waits for approval by an administrator under In-process Script Approval. Until then, enter the value as JSON.}</p>
         </j:otherwise>
       </j:choose>
       <!-- The entry's title is not a label element, so the field carries its own name for screen readers. -->
       <textarea name="value" class="jenkins-input build-ui-value" rows="6" spellcheck="false" aria-label="${it.name} ${%as JSON}">${it.initialJson}</textarea>
-      <j:if test="${approved}">
+      <j:if test="${approved or simpler}">
         <script type="module" src="${resURL}/plugin/build-ui/host.js"/>
       </j:if>
     </div>

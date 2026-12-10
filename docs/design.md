@@ -168,9 +168,22 @@ which is everything that runs in other people's browsers. Schema and defaults
 only affect the build, which the author controls anyway, so the controller
 validates them and nobody approves them. Choices and the facts behind them:
 
-- The check runs when Jenkins renders the form or panel. An unapproved form
-  gets no `build-ui-root` and no `host.js`, so its code never reaches the
-  content store or a browser, and the JSON textarea still submits.
+- The check runs when Jenkins renders the form or panel. An unapproved
+  form's module, HTML and CSS get no content key, so the code never reaches
+  the content store or a browser, and the JSON textarea still submits.
+- While its code waits, a form whose schema is an object is drawn from the
+  schema (panel decision C3b, 2026-12-10). The view writes a `build-ui-root`
+  with the runtime `schema-form`, whatever the form declares, the schema and
+  no code key, outside the sandbox, because only the plugin's code runs
+  (Tested,
+  `FormApprovalTest.whileCodeWaitsAFormWithASchemaIsDrawnFromItAndNoneOfTheCodeIsSent`).
+  Nobody approves a schema, so its text must stay text: `schema-form` puts
+  titles, descriptions, enum values and property names in as Preact children
+  and builds no markup from them (Tested in a signed-in browser with
+  `<img onerror>` in all four, `js/e2e-secured/approval.spec.mjs`). A schema
+  cannot say everything the form's code could, so a button next to that form
+  swaps it for the JSON field. A form with no schema, or one that is not an
+  object, gets no `build-ui-root` and no `host.js`, as before.
 - `configuring()` saves `scriptApproval.xml` on every call, and
   `getPendingScripts()` is restricted API (Fact: the access-modifier checker
   rejected it). The plugin remembers, per form, the hash of the code it last
@@ -215,7 +228,7 @@ validates them and nobody approves them. Choices and the facts behind them:
 **In a browser with logins (Tested, `js/e2e-secured`).** The main browser
 suite runs where Jenkins security is off: every permission check passes
 there and script-security approves everything, so it cannot see approval, a
-403 or *Visible to* fail. A second suite of 8 tests runs against a Jenkins
+403 or *Visible to* fail. A second suite of 10 tests runs against a Jenkins
 that `js/e2e-secured/jenkins.yaml` sets up through Configuration as Code:
 local users and project-based matrix authorization (`matrix-auth`, test
 scope). Its browsers sign in on the login page as an administrator, a
@@ -224,6 +237,9 @@ Overall/Read only. It covers:
 
 - code that waits for approval: the page shows the notice, no response
   carries the code, and its content key answers 404;
+- the simpler form a schema gets while its code waits: no response carries
+  the code, the JSON field is one click away, a build takes the form's
+  value, and markup in the schema stays text;
 - an administrator's page view, which approves nothing even with both
   script-security switches on; approval on the approval page; a changed
   module, which waits again;
@@ -555,7 +571,7 @@ LTS line. Every raise goes in `CHANGELOG.md`.
 Size budgets (gzip): host 6 KB, sandbox boot script 2.5 KB, `preact11-htm3`
 8 KB, `schema-form` 9 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 68 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 5.4, 2.4, 6.7, 7.4, 23.4, 19.5 and 66.7 KB
+taken in the commit that raises it. Today: 5.5, 2.4, 6.7, 7.4, 23.4, 19.5 and 66.7 KB
 (Vue 3.5.46 and Alpine 3.17.6). The host
 budget went from 3 to 4 KB with the sandbox, whose frame setup and message
 handling added 1 KB to `host.js`, and to 4.5 KB with `jenkins-look.css`,

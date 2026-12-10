@@ -639,6 +639,15 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
     }
 
     /**
+     * Whether the page draws this form from its schema while the form's code waits for approval. schema-form is
+     * the plugin's own code and draws object schemas; nothing the author wrote runs in it.
+     */
+    public boolean isDrawnFromSchema() {
+        FormCode c = viewCodeOrNull();
+        return c != null && c.schema() != null && "object".equals(c.schema().node().path("type").asText());
+    }
+
+    /**
      * Content keys for the view; registering here keeps the store filled after
      * a restart. The parts are the split ones, so a module written in the HTML
      * is served like one written in {@code module}.
