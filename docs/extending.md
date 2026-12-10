@@ -387,6 +387,9 @@ The rules a reader lives by ([`design.md`](./design.md) section 19):
   because SCM code puts URLs with tokens into its messages.
 - build-ui waits 20 seconds for a read and caches each job's folder for 10
   seconds, failures included.
+- After those 10 seconds build-ui reads your folder again. Its own reader
+  first asks a branch job's source where the head is and skips the files
+  when it has not moved; a job you hand to it does not get that.
 
 `FormFrom.Files` is a record. A new component would change its constructor
 and break your reader, so build-ui changes it only in a major version.

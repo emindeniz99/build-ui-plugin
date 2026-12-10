@@ -214,8 +214,9 @@ Two notes:
   refuse on this path. That is a property with `x-git-ref`, or any value of a
   `formFrom` parameter. The build waits in the queue while Jenkins reads the
   repository. If the value fails, Jenkins cancels the queued build, the
-  `build` step fails, and the reason is in the controller log
-  (`GitRefsProviderTest`, `FormFromTest`; not run for this page).
+  `build` step fails, and the reason is in the controller log and on the
+  page of the job it tried to start (`GitRefsProviderTest`, `FormFromTest`,
+  `RefusalsTest`; not run for this page).
 
 ## The Jenkins CLI
 
@@ -266,9 +267,11 @@ triggers { cron('H 6 * * 1-5') }
 On the test Jenkins a job with `cron('* * * * *')` logged `Started by timer`
 and ran with its default.
 
-When the default fails the schema, the timer starts nothing and the job page
-shows nothing. The only trace is one line in the system log
-(*Manage Jenkins* » *System Log*):
+When the default fails the schema, the timer starts nothing. The job page
+lists the refusal under *Builds that did not start*, with the time and the
+reason. The list holds the last five and is empty again after a restart of
+Jenkins (`RefusalsTest`; not run for this page). The system log
+(*Manage Jenkins* » *System Log*) keeps one line for each:
 
 ```text
 WARNING io.jenkins.plugins.buildui.QueueGuard shouldSchedule
@@ -284,10 +287,10 @@ send no value take the same path. Only the timer was run for this page.
 | Path | You sent a value the schema refuses | You sent no value and `defaultJson` fails the schema |
 |---|---|---|
 | *Build with Parameters* form | HTTP 400, the reason as plain text | does not apply: the form always sends a value |
-| `curl` to `buildWithParameters` | HTTP 400, `Invalid value for parameter '<name>': <reasons>` as plain text | HTTP 302 to the job page, no build, one line in the system log |
-| `build` step | The calling build fails. Its log holds `InvalidValueException: Invalid value for parameter '<name>': <reasons>` | The calling build fails with `ERROR: Failed to trigger build of <job>`. The reason is only in the system log |
+| `curl` to `buildWithParameters` | HTTP 400, `Invalid value for parameter '<name>': <reasons>` as plain text | HTTP 302 to the job page, no build. The job page lists the refusal, and the system log has one line |
+| `build` step | The calling build fails. Its log holds `InvalidValueException: Invalid value for parameter '<name>': <reasons>` | The calling build fails with `ERROR: Failed to trigger build of <job>`. The reason is on the page of `<job>` and in the system log |
 | Jenkins CLI `build -p` | `ERROR: Invalid value for parameter '<name>': <reasons>`, exit code 3 | `ERROR: Build scheduling Refused by an extension, hence not in Queue.`, exit code 4 |
-| Timer | does not apply | No build. One `WARNING` from `io.jenkins.plugins.buildui.QueueGuard` in the system log |
+| Timer | does not apply | No build. The job page lists the refusal, and the system log has one `WARNING` from `io.jenkins.plugins.buildui.QueueGuard` |
 
 Several reasons are joined with `; `.
 
@@ -301,7 +304,7 @@ pnpm --dir js check path/to/Jenkinsfile
 ```
 
 ```text
-path/to/Jenkinsfile:16:20: warning: uiParameter 'BUILD_CONFIG': defaultJson fails the schema: /branch: must have at least 1 character. Jenkins will refuse every build started without a value for this parameter (a timer, a webhook, the build step, buildWithParameters without it), and the reason appears only in the system log. Make the default pass the schema; if people start this job only from its form, ignore this warning
+path/to/Jenkinsfile:16:20: warning: uiParameter 'BUILD_CONFIG': defaultJson fails the schema: /branch: must have at least 1 character. Jenkins will refuse every build started without a value for this parameter (a timer, a webhook, the build step, buildWithParameters without it), and the reason appears on the job page and in the system log. Make the default pass the schema; if people start this job only from its form, ignore this warning
 1 file(s) checked, no errors
 ```
 

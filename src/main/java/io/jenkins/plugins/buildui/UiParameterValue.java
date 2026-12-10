@@ -25,8 +25,27 @@ public class UiParameterValue extends StringParameterValue {
     /** How much of the value the queue's tooltip and {@code /queue/api/json} show. */
     static final int MAX_SHORT_CHARS = 200;
 
+    /** Set on a default handed to a request that only looks, and so did not read it from the repository. */
+    private transient boolean notRead;
+
     public UiParameterValue(String name, String json, String description) {
         super(name, json, description);
+    }
+
+    /**
+     * A formFrom default for a request that only looks at the job (the REST
+     * API): the last one read, or {@code {}}, which may not be what the branch
+     * head holds now. The mark lives as long as the object, which is all
+     * {@link QueueGuard} needs: it sees a value in the call that queues it.
+     */
+    static UiParameterValue notRead(String name, String json, String description) {
+        UiParameterValue value = new UiParameterValue(name, json, description);
+        value.notRead = true;
+        return value;
+    }
+
+    boolean isNotRead() {
+        return notRead;
     }
 
     @Override
