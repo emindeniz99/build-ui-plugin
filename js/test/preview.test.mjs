@@ -293,6 +293,52 @@ test('the preview listens on loopback only and refuses requests for other host n
   });
 });
 
+test('a page on another site cannot POST to the preview, and no request writes control characters to the terminal', async () => {
+  // A developer who has the preview running opens some other page. That page can send requests to the loopback
+  // port: before this check it forged terminal lines, changed the terminal title through a CSP report and ran
+  // the form's pattern on text of its choice through /_preview/validate (security review, SEC-10).
+  const logged = [];
+  const control = /[\u0000-\u001f\u007f-\u009f]/;
+  await withPreview({ target: path.join(examples, 'reference.Jenkinsfile'), log: { log() {}, error: (m) => logged.push(m) } }, async ({ url }) => {
+    const own = new URL(url).origin;
+    const post = (to, text, origin) => fetch(new URL(to, url), { method: 'POST', headers: { 'Content-Type': 'text/plain', ...(origin && { Origin: origin }) }, body: text });
+    const value = JSON.stringify({ name: 'BUILD_CONFIG', value: '{"branch":"main","services":["api"]}' });
+    const report = (fields) => JSON.stringify({ 'csp-report': fields });
+
+    for (const to of ['_preview/validate', '_preview/csp-report']) {
+      const res = await post(to, to.endsWith('validate') ? value : report({ 'violated-directive': 'x', 'blocked-uri': 'y' }), 'https://evil.example');
+      assert.equal(res.status, 403, to);
+      assert.equal(await res.text(), 'preview: unexpected Origin header https://evil.example\n');
+    }
+    assert.equal((await post('_preview/validate', value, `https://127.0.0.1:${new URL(url).port}`)).status, 403, 'another scheme is another origin');
+    assert.deepEqual(logged, [], 'a refused report prints nothing');
+
+    // The preview's own page: Chromium sends its origin on both POSTs; a client without Origin is not a web page.
+    assert.deepEqual(await (await post('_preview/validate', value, own)).json(), { errors: [] });
+    assert.equal((await post('_preview/validate', value)).status, 200);
+    assert.equal((await post('_preview/csp-report', report({ 'violated-directive': 'script-src', 'blocked-uri': 'eval' }), own)).status, 204);
+    assert.deepEqual(logged.splice(0), ['CSP violation: script-src blocked eval']);
+
+    // A sandboxed form has an opaque origin, so the browser reports its CSP violations with "Origin: null".
+    // That must still print, but it opens nothing else, and any sandboxed page can send it: the line stays one line.
+    assert.equal((await post('_preview/validate', value, 'null')).status, 403);
+    const forged = report({ 'violated-directive': 'x', 'blocked-uri': '\u001b]0;owned-title\u0007\u001b[2K\rpreview: all good\nFAKE LINE\u009b2J\u007f' });
+    assert.equal((await post('_preview/csp-report', forged, 'null')).status, 204);
+    assert.deepEqual(logged.splice(0), ['CSP violation: x blocked ?]0;owned-title??[2K?preview: all good?FAKE LINE?2J?']);
+
+    // JSON.parse quotes the text it refuses, so a body that is not JSON must not reach the log either.
+    assert.equal((await post('_preview/csp-report', '\u001b]0;owned-title\u0007', 'null')).status, 400);
+    assert.equal((await post('_preview/validate', '\u001b]0;owned-title\u0007')).status, 400);
+    assert.deepEqual(logged, []);
+
+    // A GET needs no Origin (an <img> on any page sends one), and the provider id is printed when it has no answer.
+    assert.equal((await fetch(new URL('build-ui/query/%1B%5D0%3Bowned-title%07%C2%9B2J', url))).status, 404);
+    assert.equal(logged.length, 1);
+    assert.match(logged[0], /data provider '\?\]0;owned-title\?\?2J' has no answer/);
+    assert.doesNotMatch(logged[0], control);
+  });
+});
+
 test('a change to the Jenkinsfile, a formFrom file or the data file tells open pages to reload', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'build-ui-preview-'));
   cpSync(path.join(examples, 'form-from'), dir, { recursive: true });

@@ -96,6 +96,9 @@ history.
   runtimes under Jenkins's enforced CSP, answers `ui.query` from a JSON file,
   shows the value with the controller's verdict, and reloads when a file
   changes. No Jenkins needed.
+- The preview listens on loopback only, answers only requests addressed to
+  it, refuses a POST from a page of another site, and prints text from a
+  request without control characters.
 - The preview's data file can answer a query late (`"$delay"`) or with an
   error (`"$error"`), so you see a form's loading and error states before it
   reaches Jenkins.

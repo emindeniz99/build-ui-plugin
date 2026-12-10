@@ -917,7 +917,9 @@ Where the preview differs from Jenkins:
   run the new Jenkinsfile first ([above](#when-a-changed-form-shows-up)).
 - It shows `uiParameter` forms only, not `uiPanel`.
 - It listens on 127.0.0.1 and answers only requests addressed to
-  `127.0.0.1`, `localhost` or `[::1]`.
+  `127.0.0.1`, `localhost` or `[::1]`. It refuses a POST that a page of
+  another site sends, and it prints text from a request without control
+  characters.
 
 ### Editor type checking
 

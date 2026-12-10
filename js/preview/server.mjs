@@ -39,6 +39,11 @@ const FORM_FIELDS = ['module', 'html', 'css', 'schema', 'defaultJson'];
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const blank = (s) => s == null || s.trim() === '';
+/**
+ * Text that came with a request, as part of one terminal line. A page on another site can send requests to a
+ * loopback port; raw control characters (C0, DEL, C1) in a log line would retitle the terminal or forge lines.
+ */
+const printable = (text) => String(text).replace(/[\u0000-\u001f\u007f-\u009f]/g, '?');
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** The parts the controller derives from a form's fields (FormCode.of): the html split, CSS joined after css. */
@@ -323,6 +328,11 @@ async function body(req, limit = 1024 * 1024) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+/** A POST body as JSON, or undefined. The parser's own message quotes the body, so it must not reach the log. */
+async function jsonBody(req) {
+  try { return JSON.parse(await body(req)); } catch { return undefined; }
+}
+
 /**
  * Starts the preview. Options: target (Jenkinsfile or folder, absolute or
  * relative to cwd), param, data, port (0 picks one), root, runtime, host
@@ -393,6 +403,16 @@ export async function startPreview({ target, param, data, port = 4380, root, run
       if (!hosts.includes(req.headers.host)) { send(res, 403, 'text/plain', `preview: unexpected Host header ${req.headers.host}\n`); return; }
       const url = new URL(req.url, `http://${req.headers.host}`);
       const p = url.pathname;
+      // The Host check does not stop a page on another site from sending a POST here. Browsers put Origin on
+      // every POST, so one that names another site is refused. A sandboxed form has an opaque origin, and the
+      // browser reports its CSP violations with "Origin: null"; any sandboxed page can send that too, so it
+      // opens only the report endpoint, whose fields are printed without control characters.
+      const { origin } = req.headers;
+      if (req.method === 'POST' && origin !== undefined && !hosts.some((host) => origin === `http://${host}`)
+          && !(origin === 'null' && p === '/_preview/csp-report')) {
+        send(res, 403, 'text/plain', `preview: unexpected Origin header ${origin}\n`);
+        return;
+      }
       if (req.method === 'GET' && p === '/') {
         try {
           current = await loadForms(options);
@@ -417,7 +437,7 @@ export async function startPreview({ target, param, data, port = 4380, root, run
           answer = { status: 500, body: { error: `preview: cannot read ${data}: ${e.message}` } };
         }
         // A fixture's "$error" (400) is what its author asked for; the terminal prints the preview's own refusals.
-        if (answer.status !== 200 && answer.status !== 400) log.error(answer.body.error);
+        if (answer.status !== 200 && answer.status !== 400) log.error(printable(answer.body.error));
         if (answer.delay) {
           // Stop waiting when the form drops the query, the page goes away or the preview closes.
           const gone = new AbortController();
@@ -472,14 +492,17 @@ export async function startPreview({ target, param, data, port = 4380, root, run
       } else if (req.method === 'GET' && p === '/_preview/preview.css') {
         send(res, 200, 'text/css;charset=UTF-8', readFileSync(path.join(HERE, 'client.css')), { 'Cache-Control': 'no-cache' });
       } else if (req.method === 'POST' && p === '/_preview/validate') {
-        const { name, value } = JSON.parse(await body(req));
+        const posted = await jsonBody(req);
+        if (!isObject(posted)) { json(res, 400, { error: 'the request body is not a JSON object' }); return; }
+        const { name, value } = posted;
         const param = current.params.find((x) => x.name === name);
         if (!param) { json(res, 404, { error: `no parameter '${name}'` }); return; }
         json(res, 200, { errors: valueErrors(param, String(value)) });
       } else if (req.method === 'POST' && p === '/_preview/csp-report') {
-        const report = JSON.parse(await body(req))['csp-report'] ?? {};
-        log.error(`CSP violation: ${report['violated-directive'] ?? report['effective-directive']} blocked ${report['blocked-uri']}`
-          + `${report['source-file'] ? ` in ${report['source-file']}:${report['line-number']}` : ''}`);
+        const report = (await jsonBody(req))?.['csp-report'];
+        if (!isObject(report)) { send(res, 400, 'text/plain', 'preview: the request body is not a CSP report\n'); return; }
+        log.error(printable(`CSP violation: ${report['violated-directive'] ?? report['effective-directive']} blocked ${report['blocked-uri']}`
+          + `${report['source-file'] ? ` in ${report['source-file']}:${report['line-number']}` : ''}`));
         send(res, 204, 'text/plain', '');
       } else if (req.method === 'GET' && p === '/_preview/events') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
@@ -490,7 +513,7 @@ export async function startPreview({ target, param, data, port = 4380, root, run
         send(res, 404, 'text/plain', 'not found\n');
       }
     } catch (e) {
-      log.error(`preview: ${req.method} ${req.url}: ${e.stack ?? e}`);
+      log.error(`preview: ${req.method} ${printable(req.url)}: ${e.stack ?? e}`);
       if (!res.headersSent) send(res, 500, 'text/plain', `preview: ${e.message}\n`);
       else res.end();
     }

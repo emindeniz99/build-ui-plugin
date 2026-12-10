@@ -882,6 +882,15 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
 - The server listens on loopback only and answers 403 to a Host header other
   than `127.0.0.1`, `localhost` or `[::1]` with its port. A loopback bind alone
   does not stop DNS rebinding.
+- The Host check does not stop a page on another site from sending a POST
+  to the port, so the server answers 403 to a POST whose `Origin` is not its
+  own address. Chromium 158 sends the preview's origin on the value check
+  and on CSP reports, and `Origin: null` on the report of a violation inside
+  a sandboxed form (Measured, 2026-12-10); `null` therefore opens the report
+  endpoint and nothing else. Any sandboxed page can send `null`, and a GET
+  carries no `Origin`, so every log line built from a request has its
+  control characters (C0, DEL, C1) replaced by `?`. A POST body that is not
+  JSON is refused without the parser's message, which quotes the body.
 - `js/types/build-ui.d.ts` imports nothing, so it works when copied into
   another repository. `MountFor<id, Value>` maps a runtime id to its
   `runtime` type. `ui.query` has one overload per shipped provider, and the
