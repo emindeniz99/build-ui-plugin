@@ -352,6 +352,23 @@ test('splitHtml refuses markup that hides the end of a text element or joins tex
   assert.match(first('<<script type=module>export default () => {}</script>img src=x onerror=alert(1)>'), /^html has a '<' right before <script>/);
 });
 
+test('splitHtml refuses a CDATA section, behind which svg and math could hide a handler', () => {
+  // HTML reads "<![CDATA[" as a comment up to the first '>', SVG and MathML as text up to "]]>".
+  // The handler check reads it the HTML way, so in each of these the browser would run a handler
+  // the check never saw. The same inputs as SingleFileHtmlTest.
+  const refused = ['html has a <![CDATA[ section; a browser reads it as a comment in HTML and as text inside <svg> and <math>,'
+    + ' so write the text without it'];
+  for (const html of [
+    `<svg><![CDATA[><!--]]>${RUNS}--></svg>`,
+    `<math><![CDATA[><!--]]>${RUNS}-->`,
+    `<svg><![CDATA[><a title="]]>${RUNS}"></svg>`,
+    '<svg><![CDATA[><!--]]><svg onload=alert(1)>-->',
+  ]) assert.deepEqual(splitHtml(html, 'html').errors, refused, html);
+  // A doctype, a comment or module code that merely holds the text, and lowercase (never CDATA to a browser) still pass.
+  assert.deepEqual(splitHtml('<!DOCTYPE html><!-- <![CDATA[ old ]]> --><p>x</p><![cdata[>'
+    + '<script type="module">export default () => "<![CDATA["</script>', 'html').errors, []);
+});
+
 test('splitHtml stays linear on text made to make a scanner backtrack or rescan', () => {
   // The same inputs as SingleFileHtmlTest. Reading the growing html string once per element made 40 000 styles take 3.5 s.
   const start = performance.now();

@@ -345,9 +345,9 @@ const hiddenEnd = (what, name) => `${what} has </${name} inside a tag or comment
 
 /**
  * The markup that starts at the '<' at lt, read as the HTML tokenizer reads it:
- * { end, startTag, handler }. end is exclusive, -1 when the text ends inside a
+ * { end, startTag, handler, cdata }. end is exclusive, -1 when the text ends inside a
  * tag, lt + 1 when the '<' is text. A start tag has its lowercase name and its
- * first on*= attribute.
+ * first on*= attribute. cdata marks "<![CDATA[", which splitHtml refuses.
  */
 function construct(html, lt) {
   const n = html.length;
@@ -364,7 +364,7 @@ function construct(html, lt) {
   if (next === '!' || next === '?' || next === '/') {
     // A doctype or a bogus comment, "</>" included: it ends at the first '>'.
     const gt = html.indexOf('>', lt + 2);
-    return { end: gt < 0 ? n : gt + 1 };
+    return { end: gt < 0 ? n : gt + 1, cdata: html.startsWith('<![CDATA[', lt) };
   }
   return { end: lt + 1 };
 }
@@ -458,12 +458,14 @@ export function splitHtml(html, what) {
   let moduleStart = -1;
   const css = [];
   let rest = '';
+  let cdata = false;
   let i = 0;
   while (i < html.length) {
     const lt = html.indexOf('<', i);
     if (lt < 0) { rest += html.slice(i); break; }
     rest += html.slice(i, lt);
     const c = construct(html, lt);
+    if (c.cdata) cdata = true;
     // The text ends inside a tag; the browser drops it.
     if (c.end < 0) { rest += html.slice(lt); break; }
     const name = c.startTag;
@@ -496,6 +498,12 @@ export function splitHtml(html, what) {
       module = content;
       moduleStart = gt + 1;
     }
+  }
+  // HTML ends this "comment" at the first '>'; SVG and MathML read text up to "]]>", so what
+  // follows could be markup the handler check below never sees.
+  if (cdata) {
+    scriptErrors.push(`${what} has a <![CDATA[ section; a browser reads it as a comment in HTML and as text inside <svg> and <math>,`
+      + ' so write the text without it');
   }
   const scan = scanHandlers(rest, TEXT_ELEMENTS);
   for (const name of scan.handlers) {
