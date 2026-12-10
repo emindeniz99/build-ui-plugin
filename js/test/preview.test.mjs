@@ -74,6 +74,18 @@ test('the form gets index.jelly markup and the shipped host.js, runtime and cont
   });
 });
 
+test('the description sits above the form, where Jenkins shows it', async () => {
+  // An author writes the description to introduce the form. The preview drew it below the form, so the
+  // order they checked here was not the order a user reads on Jenkins (README: "Shown above the form").
+  await withPreview({ target: path.join(examples, 'release.Jenkinsfile') }, async ({ url }) => {
+    const text = await (await fetch(url)).text();
+    const order = ['<div class="jenkins-form-label">RELEASE</div>', '<div class="jenkins-form-description">Tag a new version.</div>',
+      '<div class="setting-main">', '<div class="build-ui-root"'].map((part) => text.indexOf(part));
+    assert.ok(order.every((at) => at >= 0), `a part is missing: ${order}`);
+    assert.deepEqual(order, [...order].sort((a, b) => a - b), 'label, description, then the control, as f:entry renders a titled entry');
+  });
+});
+
 test('a single-file html is split as the controller splits it, and its refusals show as the form error', async () => {
   const dir = tempDir({
     Jenkinsfile: `uiParameter(name: 'ONE', css: '.a { color: red; }', html: '''

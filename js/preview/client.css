@@ -10,7 +10,7 @@ section { margin: 0 0 16px; }
 .preview-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; border-top: 1px solid #8884; padding: 16px 0; }
 @media (max-width: 720px) { .preview-row { grid-template-columns: minmax(0, 1fr); } }
 .jenkins-form-label { font-weight: 600; margin-bottom: 6px; }
-.jenkins-form-description { opacity: 0.8; margin-top: 6px; }
+.jenkins-form-description { opacity: 0.8; margin-bottom: 6px; }
 .build-ui-value { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; }
 .build-ui-form-error { color: #b00020; }
 .preview-json { margin: 0 0 8px; padding: 8px; background: #8881; border-radius: 4px; overflow: auto; max-height: 24rem; }

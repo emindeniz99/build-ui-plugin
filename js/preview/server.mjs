@@ -179,8 +179,10 @@ function parameterMarkup(p, store) {
     };
     body = `<div class="build-ui-root"${Object.entries(attrs).filter(([, v]) => v != null).map(([k, v]) => ` ${k}="${esc(v)}"`).join('')}></div>`;
   }
+  // f:entry with a title puts the description between the label and the control (lib/form/entry.jelly, 2.541.1 and 2.580.3).
   return `<div class="jenkins-form-item">
   <div class="jenkins-form-label">${esc(p.name)}</div>
+  ${p.description ? `<div class="jenkins-form-description">${esc(p.description)}</div>` : ''}
   <div class="setting-main">
     <div name="parameter" class="build-ui">
       <input type="hidden" name="name" value="${esc(p.name)}">
@@ -189,7 +191,6 @@ function parameterMarkup(p, store) {
       ${p.error ? '' : `<script type="module" src="${PLUGIN_URL}host.js"></script>`}
     </div>
   </div>
-  ${p.description ? `<div class="jenkins-form-description">${esc(p.description)}</div>` : ''}
 </div>`;
 }
 
