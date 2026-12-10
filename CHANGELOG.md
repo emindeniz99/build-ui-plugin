@@ -97,7 +97,8 @@ history.
   fields, and JavaScript in the `${...}` of a `"..."` string. For a
   conditional schema keyword such as `if` or `oneOf` it says what to do
   instead. It warns when a form's module never mentions `setValue`, since
-  that form would always submit the default. `--help` prints the usage.
+  that form would always submit the default. `--help` prints the usage. A
+  schema error points at the line and column of its keyword.
 - A local preview: `pnpm --dir js preview <Jenkinsfile or
   formFrom folder>` renders the forms with the plugin's own `host.js` and
   runtimes under Jenkins's enforced CSP, answers `ui.query` from a JSON file,

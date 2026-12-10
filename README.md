@@ -788,7 +788,10 @@ a timer, a script) waits in the queue while the controller reads
   annotations and `x-` extensions. Any other keyword, `$ref` included, fails
   when the job is configured.
 - `pattern` is a Java regular expression. All patterns in one document
-  share a 50 ms budget; past it the value is rejected.
+  share a 50 ms budget; past it the value is rejected. In a `schema` written
+  in a `'…'` Groovy string, write each backslash of a pattern four times,
+  `\\\\d` for `\d`: Groovy reads `\\` as one backslash, and JSON needs two
+  for one. In `schema.json`, write two.
 - `enum`, `const` and `uniqueItems` compare numbers by value, so `5.0`
   equals `5`.
 - Values over 32 KiB stay in `params` but do not become an environment
@@ -812,7 +815,8 @@ the checker reads its files and checks them like inline fields; when it
 does not, you get a warning.
 
 The checker finds every `uiParameter` and `uiPanel` call and reports, with
-Jenkinsfile line numbers: a field name Jenkins does not know (with the
+Jenkinsfile line numbers (for a schema mistake, the line and column of the
+keyword at fault): a field name Jenkins does not know (with the
 nearest one it does), a missing comma between two fields,
 module syntax errors, `import` statements, a missing
 `export default`, the single-file rules for a form's or a panel's `html`

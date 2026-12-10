@@ -426,7 +426,8 @@ test('a formFrom folder on disk is checked like inline fields; a missing one is 
   assert.deepEqual(p.map((x) => [x.level, x.message.split(';')[0]]), [
     ['error', "uiParameter 'C': forms/bad/form.html uses the inline handler onclick="],
     ['error', "uiParameter 'C': forms/bad/form.html has a <script type=\"module\"> and the form has form.mjs too"],
-    ['error', "uiParameter 'C': forms/bad/schema.json: schema at /properties/a: keyword '$ref' is not supported"],
+    // A schema error carries the keyword's line and column in schema.json.
+    ['error', "uiParameter 'C': forms/bad/schema.json:1:37: schema at /properties/a: keyword '$ref' is not supported"],
     ['error', "uiParameter 'C': forms/bad/default.json: default.json has the key \"a\" twice in one object"],
     ['warning', `uiParameter 'M': formFrom folder 'forms/missing' is not under ${root}, so its files were not checked`],
   ]);
@@ -635,4 +636,34 @@ test('a folder given to the CLI is answered with what to pass, not with EISDIR',
   assert.equal(r.status, 1);
   assert.deepEqual(r.stderr.trim().split('\n'),
     ['examples/form-from/forms/deploy: is a folder; pass a Jenkinsfile. A formFrom folder is checked through the Jenkinsfile that names it']);
+});
+
+test('a schema error points at its own keyword, not at the first character of the schema', async () => {
+  // The keyword at fault can sit many lines below the start of the string; "7:15" for a keyword on line 18 cost the author a search.
+  const src = read('./fixtures/schema-keywords.Jenkinsfile');
+  const p = errors(await checkSource(src));
+  assert.deepEqual(p.map((x) => [x.line, x.message.replace(/; supported.*/, '')]), [
+    [15, "uiParameter 'DEPLOY': schema at /properties/note: keyword 'maxLen' is not supported"],
+    [16, "uiParameter 'DEPLOY': schema at /properties/services/items: unknown type \"strng\""],
+    [18, "uiParameter 'DEPLOY': schema: keyword 'if' is not supported"],
+  ]);
+  // Each column is the keyword's opening quote, also after the escapes on the "note" line.
+  const at = (x) => src.split('\n')[x.line - 1].slice(x.column - 1);
+  assert.deepEqual(p.map((x) => at(x).slice(0, 8)), ['"maxLen"', '"type": ', '"if": { ']);
+  // An error that has no keyword stays at the start of the schema string.
+  const [whole] = errors(await checkSource(`uiParameter(name: 'C', module: 'export default ({ ui }) => ui.setValue({})',\n  schema: '[]')`));
+  assert.deepEqual([whole.line, whole.column, whole.message], [2, 11, "uiParameter 'C': schema: a schema must be an object or a boolean"]);
+});
+
+test('a backslash that Groovy removed from inline JSON is explained, with what to write', async () => {
+  // '\\d' in a quoted schema reaches JSON as \d. "Bad escaped character in JSON at position 71" alone never mentions Groovy.
+  const schema = (pattern, quote = "'") => `uiParameter(name: 'C', runtime: 'schema-form', schema: ${quote}{"type":"object","properties":{"v":{"type":"string","pattern":"${pattern}"}}}${quote})`;
+  const [p] = errors(await checkSource(schema(String.raw`^\\d+$`)));
+  assert.match(p.message, /^uiParameter 'C': schema is not valid JSON: Bad escaped character in JSON at position \d+ \(line 1 column \d+\)\. Groovy reads /);
+  assert.ok(p.message.endsWith(String.raw`. Groovy reads \\ in a '...' string as one backslash, and JSON needs two for one: write four, as in \\\\d for the pattern \d`), p.message);
+  // Written as the message says, the schema is clean.
+  assert.deepEqual(errors(await checkSource(schema(String.raw`^\\\\d+$`))), []);
+  // In a slashy string Groovy removes no backslash, so the hint would be wrong there.
+  const [slashy] = errors(await checkSource(schema(String.raw`^\d+$`, '/')));
+  assert.match(slashy.message, /Bad escaped character in JSON at position \d+ \(line 1 column \d+\)$/);
 });

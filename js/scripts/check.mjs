@@ -23,6 +23,7 @@ export const contract = JSON.parse(readFileSync(
 /**
  * Returns tokens: { type: 'id'|'str'|'num'|'punct', value, start, end, dynamic?, nl? } with comments skipped.
  * nl is true on a token that starts a new line. A dynamic string lists in `braces` the offset of each "${".
+ * A string's `shifts` holds [index in value, offset in src] after each escape, for sourceOffset().
  */
 export function tokenize(src) {
   const tokens = [];
@@ -45,13 +46,14 @@ export function tokenize(src) {
       let value = '';
       let dynamic = false;
       const braces = [];
+      const shifts = [];
       while (j < src.length && !src.startsWith(close, j)) {
         const esc = dollar ? ['$$', '$/'].find((e) => src.startsWith(e, j)) : src.startsWith('\\/', j) && '\\/';
-        if (esc) { value += esc[1]; j += 2; continue; }
+        if (esc) { value += esc[1]; j += 2; shifts.push([value.length, j]); continue; }
         if (src[j] === '$' && /[{a-zA-Z_]/.test(src[j + 1] || '')) { dynamic = true; if (src[j + 1] === '{') braces.push(j); }
         value += src[j++];
       }
-      push({ type: 'str', value, start: i, contentStart, end: j + close.length, dynamic, braces });
+      push({ type: 'str', value, start: i, contentStart, end: j + close.length, dynamic, braces, shifts });
       i = j + close.length;
       continue;
     }
@@ -69,11 +71,12 @@ export function tokenize(src) {
       let value = '';
       let dynamic = false;
       const braces = [];
+      const shifts = [];
       const badEscapes = [];
       while (j < src.length && !src.startsWith(quote, j)) {
         if (src[j] === '\\' && j + 1 < src.length) {
           const n = src[j + 1];
-          if (n === '\n') { j += 2; continue; } // line continuation
+          if (n === '\n') { j += 2; shifts.push([value.length, j]); continue; } // line continuation
           // Groovy 2.4, which Jenkins runs, accepts only these escapes (checked against groovy-all 2.4.21).
           const unicode = /^u+([0-9a-fA-F]{4})/.exec(src.slice(j + 1, j + 12));
           const octal = /^([0-3][0-7]{0,2}|[4-7][0-7]?)/.exec(src.slice(j + 1, j + 4));
@@ -91,13 +94,14 @@ export function tokenize(src) {
             value += '\\' + n;
             j += 2;
           }
+          shifts.push([value.length, j]);
           continue;
         }
         if (c === '"' && src[j] === '$' && /[{a-zA-Z_]/.test(src[j + 1] || '')) { dynamic = true; if (src[j + 1] === '{') braces.push(j); }
         if (quote.length === 1 && src[j] === '\n') break; // unterminated single-line string
         value += src[j++];
       }
-      push({ type: 'str', value, start: i, contentStart, end: j + quote.length, dynamic, braces, badEscapes });
+      push({ type: 'str', value, start: i, contentStart, end: j + quote.length, dynamic, braces, shifts, badEscapes });
       i = j + quote.length;
       continue;
     }
@@ -172,6 +176,11 @@ const OPERATORS = new Set(['+', '.', '?', '*', '-', '[', '|', '&']);
 const CONTINUES = new Set([',', ':', '=', '+', '-', '*', '/', '%', '.', '?', '|', '&', '<', '>', '!', '~', '^']);
 const lineOf = (src, offset) => src.slice(0, offset).split('\n').length;
 const columnOf = (src, offset) => offset - src.lastIndexOf('\n', offset - 1);
+/** The offset in the source of character `at` of a string token's value; each escape makes the value shorter than its source. */
+const sourceOffset = (token, at) => {
+  const [index, offset] = token.shifts.findLast(([i]) => i <= at) ?? [0, token.contentStart];
+  return offset + at - index;
+};
 
 // ---- checks -------------------------------------------------------------
 
@@ -181,14 +190,17 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const CONDITIONAL = ['if', 'then', 'else', 'oneOf', 'anyOf', 'allOf', 'not', 'dependentRequired'];
 
 // Mirrors Schema.check in the controller, which rejects these when the job is configured.
-export function checkSchema(schema, at, report) {
+// reportAt(level, message, path) also gets the keys from the root to the keyword at fault, for keyOffsets().
+export function checkSchema(schema, at, reportAt, path = []) {
   if (typeof schema === 'boolean') return;
   const where = `schema${at ? ' at ' + at : ''}`;
   if (!isObject(schema)) {
-    report('error', `${where}: a schema must be an object or a boolean`);
+    reportAt('error', `${where}: a schema must be an object or a boolean`, path);
     return;
   }
   for (const [key, value] of Object.entries(schema)) {
+    const here = [...path, key];
+    const report = (level, message) => reportAt(level, message, here);
     if (key === 'x-git-ref' && value !== true && !['branch', 'tag', 'any'].includes(value)) {
       report('error', `${where}: x-git-ref must be true, "branch", "tag" or "any"`);
     }
@@ -216,9 +228,9 @@ export function checkSchema(schema, at, report) {
       if (!Array.isArray(value) || value.some((n) => typeof n !== 'string')) report('error', `${where}: required must be an array of names`);
     } else if (key === 'properties') {
       if (!isObject(value)) report('error', `${where}: properties must be an object`);
-      else for (const [name, sub] of Object.entries(value)) checkSchema(sub, `${at}/properties/${name}`, report);
+      else for (const [name, sub] of Object.entries(value)) checkSchema(sub, `${at}/properties/${name}`, reportAt, [...here, name]);
     } else if (key === 'items' || key === 'additionalProperties') {
-      checkSchema(value, `${at}/${key}`, report);
+      checkSchema(value, `${at}/${key}`, reportAt, here);
     } else if (key === 'pattern') {
       if (typeof value !== 'string') report('error', `${where}: pattern must be a string`);
       else if (value.length > contract.maxPatternLength) report('error', `${where}: pattern is longer than ${contract.maxPatternLength}`);
@@ -234,6 +246,34 @@ export function checkSchema(schema, at, report) {
       report('error', `${where}: ${key} must be a number`);
     }
   }
+}
+
+/**
+ * Where each key of valid JSON `text` starts: a Map from JSON.stringify(path) to the offset of the key's
+ * opening quote. path holds the keys from the root down to the key, with null for each array on the way.
+ */
+function keyOffsets(text) {
+  const offsets = new Map();
+  const path = []; // one entry per open object or array: its current key, null in an array
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '{' || c === '[') {
+      path.push(null);
+    } else if (c === '}' || c === ']') {
+      path.pop();
+    } else if (c === '"') {
+      let j = i + 1;
+      while (text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+      let k = j + 1;
+      while (/\s/.test(text[k] ?? '')) k++;
+      if (text[k] === ':') {
+        path[path.length - 1] = JSON.parse(text.slice(i, j + 1));
+        offsets.set(JSON.stringify(path), i);
+      }
+      i = j;
+    }
+  }
+  return offsets;
 }
 
 // The controller's limits (Json.java); a value over them is refused when the job is configured or run.
@@ -648,7 +688,12 @@ async function checkFolder(root, rel, runtime, report) {
   let schema;
   let schemaOk = schemaText !== null;
   if (schemaText !== null) {
-    const schemaAt = (level, message) => { if (level === 'error') schemaOk = false; at('schema.json')(level, message); };
+    const schemaAt = (level, message, keyPath) => {
+      if (level === 'error') schemaOk = false;
+      // A keyword's own line and column in schema.json, as for a module error.
+      const key = keyPath && keyOffsets(schemaText).get(JSON.stringify(keyPath));
+      report(level, `${rel}/schema.json${key === undefined ? '' : `:${lineOf(schemaText, key)}:${columnOf(schemaText, key)}`}: ${message}`);
+    };
     schema = parseJson('schema.json', schemaText, schemaAt);
     if (schema !== undefined) checkSchema(schema, '', schemaAt);
   }
@@ -662,6 +707,9 @@ async function checkFolder(root, rel, runtime, report) {
 }
 
 const NO_CALLS = 'no uiParameter or uiPanel call found';
+// Added to JSON.parse's "Bad escaped character" for a '...' or "..." string: '\\d' reaches JSON as \d.
+const GROOVY_BACKSLASH = ". Groovy reads \\\\ in a '...' string as one backslash, and JSON needs two for one:"
+  + ' write four, as in \\\\\\\\d for the pattern \\d';
 
 /**
  * Checks one Jenkinsfile's text; returns [{ level, line, column, message }].
@@ -729,14 +777,23 @@ export async function checkSource(src, { root } = {}) {
     const schemaToken = field('schema');
     let schema;
     let schemaOk = Boolean(schemaToken);
+    // Reports on JSON written in a Groovy string, where Groovy has already read each \\ as one backslash.
+    const jsonAt = (token) => (level, message) => report(level, message
+      + (token.badEscapes && message.includes('Bad escaped character') ? GROOVY_BACKSLASH : ''), token.start);
     if (schemaToken) {
-      const at = (level, message) => { if (level === 'error') schemaOk = false; report(level, message, schemaToken.start); };
+      const at = (level, message, keyPath) => {
+        if (level === 'error') schemaOk = false;
+        // A keyword's own line and column, where the schema text holds it; else the start of the schema.
+        const key = keyPath && keyOffsets(schemaToken.value).get(JSON.stringify(keyPath));
+        if (key === undefined) jsonAt(schemaToken)(level, message);
+        else report(level, message, sourceOffset(schemaToken, key));
+      };
       schema = parseJson('schema', schemaToken.value, at);
       if (schema !== undefined) checkSchema(schema, '', at);
     }
     for (const key of ['defaultJson', 'data']) {
       const token = field(key);
-      const value = token ? parseJson(key, token.value, (level, message) => report(level, message, token.start)) : undefined;
+      const value = token ? parseJson(key, token.value, jsonAt(token)) : undefined;
       // A default the checker could not read (a variable, bad JSON) is not checked; a missing one is {}.
       if (key === 'defaultJson' && schemaOk && call.name === 'uiParameter' && !('formFrom' in call.args) && (token ? value !== undefined : !(key in call.args))) {
         checkDefault(schema, value, key, (level, message) => report(level, message, token?.start));
