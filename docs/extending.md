@@ -358,9 +358,10 @@ The rules a reader lives by ([`design.md`](./design.md) section 19):
 - `read` runs as SYSTEM on a pool thread, because the form belongs to the
   job's definition, not to the viewer. Decide which revision you trust, as
   `ScmFormReader` does for pull requests from forks.
-- Return null for a file that does not exist. Enforce 512 KiB per code file
-  yourself; build-ui checks the 256 KiB limit of the JSON files when it
-  parses them.
+- Return null for a file that does not exist. Stop reading a code file at
+  512 KiB, as the example does: build-ui refuses a larger one, but only
+  after your reader holds it in memory. It checks the 256 KiB limit of the
+  JSON files when it parses them.
 - Start a message meant for the viewer with `formFrom`. Any other exception
   is logged, and the viewer sees only that the folder could not be read,
   because SCM code puts URLs with tokens into its messages.

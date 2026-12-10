@@ -675,6 +675,9 @@ Its `html` may hold the whole panel, split by the same rules as a
 single-file form.
 `ui.job` is the build's job; `ui.schema` is `null`, because a panel has no
 schema.
+Each call stores its panel in the build's `build.xml`. The panels of one
+build hold at most 1 MiB together (titles, code and data); a call that would
+go over it fails the build, so a loop cannot fill the controller's disk.
 
 ### `input` step
 
@@ -797,6 +800,9 @@ a timer, a script) waits in the queue while the controller reads
 
 - JSON: at most 256 KiB, nesting depth 32, 1000 items per array, 1000
   properties per object, no duplicate keys.
+- Code: `module`, `html` and `css` are at most 512 KiB each, counted as
+  UTF-8 bytes, in a `uiParameter` and in a `uiPanel`. A larger one fails the
+  build that defines it, with the field, its size and the limit.
 - Schema keywords: `type`, `enum`, `const`, `required`, `properties`,
   `additionalProperties`, `minProperties`, `maxProperties`, `items`,
   `minItems`, `maxItems`, `uniqueItems`, `minLength`, `maxLength`, `pattern`,
@@ -842,6 +848,7 @@ module syntax errors, `import` statements, a missing
 inline fields next to it, schema keywords
 and keyword values the controller rejects, invalid JSON in `schema`,
 `defaultJson` and `data` (duplicate keys and the limits above included),
+a `module`, `html` or `css` over 512 KiB,
 Groovy escapes such as `\d` that Jenkins cannot compile, unknown
 runtimes, a `sandbox` that is not `true` or `false`, and `sandbox: true`
 on a form with no code to sandbox. A `pattern` that JavaScript cannot compile gets a warning, since

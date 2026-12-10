@@ -103,6 +103,11 @@ history.
   data source's argument pattern. A pattern that recurses too deep for a
   long value is an error in the list, not a crash. A value is one JSON
   document: text after it is refused.
+- Size limits for form code: a `module`, `html` or `css` is at most 512 KiB,
+  in a `uiParameter`, a `uiPanel` and a `formFrom` folder, and the panels of
+  one build hold at most 1 MiB together. A larger one fails the build with
+  the field, its size and the limit; the checker and the preview report the
+  same. The controller keeps at most 64 MiB of form code in memory.
 - Glob filters (`gitRefs`, ArgoCD `apps`) match without regular
   expressions, in time bounded by glob length times name length.
 - Accessible: no axe violations in the reference and parallel-envs examples,

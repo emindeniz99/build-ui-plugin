@@ -116,6 +116,23 @@ uiParameter(name: 'BAD', html: '<p>x</p><script>alert(1)</script>')
   }
 });
 
+test('a module over 512 KiB shows the controller\'s refusal, not a form that only the preview can draw', async () => {
+  const dir = tempDir({
+    Jenkinsfile: `uiParameter(name: 'BIG', module: 'export default ({ ui }) => ui.setValue({}) // ${'x'.repeat(600 * 1024)}')\n`,
+  });
+  try {
+    await withPreview({ target: path.join(dir, 'Jenkinsfile') }, async ({ url }) => {
+      const text = await (await fetch(url)).text();
+      assert.match(text, /This form could not be read, so enter the value as JSON\. module is 601 KiB; the limit is 512 KiB/);
+      // The checker's finding above the form uses the same words.
+      assert.match(text, /<li>Jenkinsfile:1:\d+: error: uiParameter 'BIG': module is 601 KiB; the limit is 512 KiB<\/li>/);
+      assert.doesNotMatch(text, /build-ui-root/);
+    });
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
 test('ui.query is answered from the data file, by provider and optionally by args', async () => {
   const data = path.join(examples, 'preview-data.json');
   await withPreview({ target: path.join(examples, 'parallel-envs.Jenkinsfile'), data }, async ({ url }) => {

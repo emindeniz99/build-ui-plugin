@@ -71,6 +71,34 @@ class UiPanelStepTest {
                 j.buildAndAssertStatus(Result.FAILURE, job));
     }
 
+    @Test
+    void aPanelFieldOverTheLimitFailsTheBuildWithTheFieldItsSizeAndTheLimit(JenkinsRule j) throws Exception {
+        // Every build that draws the panel keeps its code in build.xml, so a pasted bundle costs disk per build.
+        WorkflowJob job = j.createProject(WorkflowJob.class, "large");
+        job.setDefinition(new CpsFlowDefinition(
+                "uiPanel title: 'x', module: 'export default () => {} //' + 'x' * (600 * 1024 - 26)", true));
+        WorkflowRun run = j.buildAndAssertStatus(Result.FAILURE, job);
+        j.assertLogContains("uiPanel 'x': module is 600 KiB; the limit is 512 KiB", run);
+        assertEquals(0, run.getActions(UiPanelAction.class).size());
+    }
+
+    @Test
+    void aLoopCannotFillBuildXmlBecauseTheBudgetCountsAllPanelsOfTheBuild(JenkinsRule j) throws Exception {
+        // Each call passes the limit per field; without a budget per build, 100 calls wrote 30 MB into one build.xml.
+        WorkflowJob job = j.createProject(WorkflowJob.class, "loop");
+        job.setDefinition(new CpsFlowDefinition("""
+                for (int i = 0; i < 100; i++) {
+                  uiPanel title: 'p' + i, module: 'export default () => {} //' + 'x' * (300 * 1024 - 30)
+                }
+                """, true));
+        WorkflowRun run = j.buildAndAssertStatus(Result.FAILURE, job);
+        j.assertLogContains("uiPanel 'p3': the panels of this build would hold 1200 KiB together (titles, code and data);"
+                + " the limit is 1024 KiB per build", run);
+        assertEquals(3, run.getActions(UiPanelAction.class).size(), "the panels that fit stay on the build page");
+        long kept = run.getActions(UiPanelAction.class).stream().mapToLong(UiPanelAction::bytes).sum();
+        assertTrue(kept <= UiPanelStep.MAX_RUN_BYTES, "build.xml holds " + kept + " bytes of panels");
+    }
+
     private static String text(String key) {
         return new String(ContentStore.get(key).bytes(), StandardCharsets.UTF_8);
     }

@@ -181,8 +181,28 @@ validates them and nobody approves them. Choices and the facts behind them:
   panels, so the endpoint does not know which job asked. A user with
   Overall/Read who learns a hash can fetch that text. The hash appears only on
   pages of jobs the user can read.
-- The store holds the 2000 most recently used entries in memory. Definitions
-  register their text each time a page renders, so a restart refills it.
+- The store holds the most recently used entries in memory: at most 2000,
+  and at most 64 MiB of text. Definitions register their text each time a
+  page renders, so a restart refills it. The count alone let 2000 texts of
+  512 KiB hold 1000 MiB of heap; 64 MiB is 128 texts of that size, and
+  texts of 20 KB reach the count first (Tested, `SizeLimitsTest`).
+- `module`, `html` and `css` are at most 512 KiB each, the limit a
+  `formFrom` file has (section 14). `FormCode` checks all three, so the
+  limit holds for a `uiParameter`, a `uiPanel` and a folder read by another
+  plugin's reader. The message names the field, its size and the limit, and
+  the checker and the preview use the same words (Tested, `SizeLimitsTest`,
+  `check.test.mjs`, `preview.test.mjs`). Groovy refuses a string literal
+  over 65 535 characters, so text this large reaches a Jenkinsfile field
+  through `readFile`, `libraryResource` or a concatenation, which the
+  checker cannot read (Measured 2026-12-10 in a Pipeline build on 2.541.1:
+  "String too long ... only a maximum of 65535 is allowed").
+- The panels of one build hold at most 1 MiB together: titles, code and
+  data. Each `uiPanel` call adds a panel to `build.xml`, so the limit per
+  field alone let a loop write without end. 1 MiB is 50 panels of 20 KB,
+  the size the review of 2026-12-10 counted with, or two panels whose
+  module is at the limit of a field. Before the limit, 100 calls with a
+  300 KiB module wrote 30 MB into one `build.xml` (Tested,
+  `UiPanelStepTest`).
 - CSS reaches the page through a constructed stylesheet (`adoptedStyleSheets`)
   inside the form's shadow root, never as an injected `<style>` tag. HTML goes
   in with `innerHTML`; enforced CSP drops inline event handlers in it without
@@ -1491,8 +1511,9 @@ Read in `FormFrom` and `ScmFormReader`:
 - A read returns `Files`: the revision it read, for the log, and the text of
   `form.mjs`, `form.html`, `form.css`, `schema.json` and `default.json`,
   null for a file that does not exist. build-ui parses the JSON files with
-  their 256 KiB limit but does not measure the code files: the reader
-  enforces 512 KiB per code file, as `ScmFormReader` does.
+  their 256 KiB limit and refuses a code file over 512 KiB. A reader stops
+  reading at that size, as `ScmFormReader` does, so it never holds a larger
+  file in memory.
 - An `IllegalArgumentException` whose message starts with `formFrom`
   reaches the page and the 400 answer as written. Any other exception is
   logged, and the viewer sees only `formFrom: could not read '<path>' from
