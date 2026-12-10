@@ -42,6 +42,19 @@ BROWSERS=chromium,firefox,webkit pnpm --dir js e2e  # what CI runs on the curren
 `hpi:run` serves `src/main/webapp` live. Give each Jenkins line its own
 `-DJENKINS_HOME` if you switch between them.
 
+That Jenkins has security off, so every permission check passes and
+script-security approves everything. A second, small suite tests approval,
+permissions and *Visible to* as signed-in users. Its Jenkins is set up by
+[`js/e2e-secured/jenkins.yaml`](./js/e2e-secured/jenkins.yaml) through
+Configuration as Code: four users with test-only passwords and one data
+source. Give it a home and a port of its own, and the file's full path,
+because `hpi:run` starts Jenkins inside its home:
+
+```bash
+CASC_JENKINS_CONFIG=$PWD/js/e2e-secured/jenkins.yaml mvn hpi:run -Dport=8081 -DJENKINS_HOME=target/secured-home
+pnpm --dir js e2e:secured   # expects http://127.0.0.1:8081/jenkins/; JENKINS_URL names another
+```
+
 Each Playwright version looks for the browser builds it downloads itself. On
 a machine that cannot run `playwright install` but has another Chromium,
 point the `chromium` project at it with `CHROMIUM_EXECUTABLE_PATH`. Both
