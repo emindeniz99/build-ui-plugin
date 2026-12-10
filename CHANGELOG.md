@@ -99,7 +99,8 @@ history.
 - Accessible: no axe violations in the reference and parallel-envs examples,
   a `schema-form` form, the error fallback, a form's notices and panels on a
   build page. The JSON field a form falls back to has a name for screen
-  readers. Forms work with the keyboard, typing "/" included; colors follow
+  readers. Forms work with the keyboard, typing "/" included, and a field
+  that takes focus scrolls clear of Jenkins's sticky Build bar; colors follow
   the Jenkins theme and meet 4.5:1 contrast.
 - A Jenkinsfile checker: `pnpm --dir js check <file>`.
 - A local preview: `pnpm --dir js preview <Jenkinsfile or

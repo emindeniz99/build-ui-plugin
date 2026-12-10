@@ -147,6 +147,32 @@ test('the reference form can be filled and submitted with the keyboard only', as
     .toContain('BUILD_CONFIG={"branch":"kb/branch","services":["api","worker"],"deploy":true,"env":"staging"}');
 });
 
+test('a field that takes focus in a long form is never under Jenkins\'s sticky Build bar', async ({ page, request }) => {
+  // A keyboard user must see the field they type into (WCAG 2.2, 2.4.11 Focus Not Obscured).
+  // The browser counts a field behind the bar as visible and does not scroll, unless the field asks for room.
+  const fields = 30;
+  const properties = Object.fromEntries(Array.from({ length: fields }, (_, i) => [`f${i + 1}`, { type: 'string', title: `Field ${i + 1}` }]));
+  await pipelineJob(request, 'focus-long', `
+    pipeline { agent none
+      parameters { uiParameter(name: 'CFG', runtime: 'schema-form', schema: '${JSON.stringify({ type: 'object', properties })}') }
+      stages { stage('s') { steps { echo 'ok' } } } }`);
+  await build(request, 'focus-long');
+  await page.goto('job/focus-long/build?delay=0sec');
+  await page.getByLabel('Field 1', { exact: true }).focus();
+  const covered = [];
+  for (let i = 1; i <= fields; i++) {
+    await expect(page.getByLabel(`Field ${i}`, { exact: true })).toBeFocused();
+    // Seen: a hit test at the field's top and bottom edge lands on the form, not on something over it.
+    const seen = await page.locator('.build-ui-root').evaluate((host) => {
+      const r = host.shadowRoot.activeElement.getBoundingClientRect();
+      return [r.top + 2, r.bottom - 2].every((y) => document.elementFromPoint(r.left + r.width / 2, y) === host);
+    });
+    if (!seen) covered.push(`Field ${i}`);
+    await page.keyboard.press('Tab');
+  }
+  expect(covered).toEqual([]);
+});
+
 test('forms follow the Jenkins theme colors, so a dark theme stays readable', async ({ page, request }) => {
   await pipelineJob(request, 'theme', `
     pipeline { agent none
