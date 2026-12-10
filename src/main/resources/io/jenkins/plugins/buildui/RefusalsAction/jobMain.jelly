@@ -1,0 +1,26 @@
+<?jelly escape-by-default='true'?>
+<!--
+  On a job's page, for whoever may read the job: the last builds that the checks of
+  its uiParameter values refused, with the reason. Every text here is escaped: a
+  reason quotes property names of the refused value, a cause quotes user and job names.
+-->
+<j:jelly xmlns:j="jelly:core" xmlns:i="jelly:fmt">
+  <j:set var="refusals" value="${it.refusals}"/>
+  <j:if test="${!refusals.isEmpty()}">
+    <div class="build-ui-refusals">
+      <h2>${%Builds that did not start}</h2>
+      <p>${%A value of a form parameter failed its check, so Jenkins started no build. This list holds the last five and is empty again after a restart of Jenkins.}</p>
+      <ul>
+        <j:forEach var="r" items="${refusals}">
+          <li>
+            <div><i:formatDate value="${r.time}" type="both" dateStyle="medium" timeStyle="medium"/></div>
+            <div class="build-ui-refusal-reason">${r.reason}</div>
+            <j:if test="${r.cause != null}">
+              <div class="build-ui-refusal-cause">${r.cause}</div>
+            </j:if>
+          </li>
+        </j:forEach>
+      </ul>
+    </div>
+  </j:if>
+</j:jelly>

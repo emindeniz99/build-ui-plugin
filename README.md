@@ -512,7 +512,8 @@ that glob matches; the controller refuses `x-git-repository` without
 build queued another way (a downstream `build` step, a timer, a script) waits
 in the queue while Jenkins lists the refs, and is cancelled before it starts
 if a ref does not exist or the refs cannot be listed; the reason goes to the
-controller log. A slow Git server holds only that build, not the queue. A job
+controller log and onto the job's page. A slow Git server holds only that
+build, not the queue. A job
 that has not checked out yet has no refs to compare with, so the check waits
 for its first checkout; `defaultJson` is checked when a build uses it.
 
@@ -801,6 +802,12 @@ made in code. An invalid value gets HTTP 400 with the reason, or fails the
 a timer, a script) waits in the queue while the controller reads
 `schema.json`, as for `x-git-ref` below, and is cancelled if it fails.
 
+A build that is refused or cancelled in the queue leaves no build behind, so
+the job's page lists it under *Builds that did not start*: the last five,
+with the time, the reason and what started it, for everyone who may read
+the job. Jenkins keeps the list in memory, so a restart empties it; the
+controller log keeps the reasons.
+
 - JSON: at most 256 KiB, nesting depth 32, 1000 items per array, 1000
   properties per object, no duplicate keys.
 - Schema keywords: `type`, `enum`, `const`, `required`, `properties`,
@@ -864,8 +871,9 @@ The checker also checks each parameter's default against its schema:
 folder on disk. A default that fails gets a warning, not an error. The
 controller accepts such a job and then refuses every build started without a
 value for the parameter (a timer, a webhook, the `build` step,
-`buildWithParameters` without it), and the reason appears only in the system
-log. If people start the job only from its form, ignore the warning. The
+`buildWithParameters` without it), and the reason appears on the job's page
+and in the system log. If people start the job only from its form, ignore
+the warning. The
 check runs `pattern` as a JavaScript regular expression, so a default that
 only a `pattern` refuses "may fail", and it does not check `x-git-ref`.
 

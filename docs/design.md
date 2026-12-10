@@ -212,11 +212,34 @@ validates them and nobody approves them. Choices and the facts behind them:
   For every queued build, `RefGuard` (a `QueueTaskDispatcher`) keeps the
   item blocked while a pool thread lists the refs, then lets it run or
   cancels it. A cancelled build never starts and takes no build number; the
-  reason is in the controller log, and a waiting `build` step fails.
+  reason is in the controller log and on the job's page (below), and a
+  waiting `build` step fails.
 - A `formFrom` schema lives in the repository, so it follows the same rule
   (section 14): request paths read it on the request thread, `QueueGuard`
   checks only that the value is JSON, and `RefGuard` validates the value
   against `schema.json` on a pool thread.
+- A build that `QueueGuard` refuses or `RefGuard` cancels leaves no build
+  and no queue item, and whoever started it by Replay, a `build` step or a
+  timer saw "not buildable" or nothing. So the reason is also kept for the
+  job's page (`Refusals`, since 2026-12-10): the last 5 per job, newest
+  first, each with the time and the causes of the build that was asked
+  for. A `TransientActionFactory` gives a job that has refusals an action
+  with a `jobMain.jelly`, which the pages of freestyle and Pipeline jobs
+  both include (Fact: `AbstractProject/main.jelly` in jenkins-core 2.541.1,
+  `WorkflowJob/main.jelly` in workflow-job; Tested for both). The list is
+  in memory only: a restart empties it, and it holds the 500 jobs refused
+  last. A reason is cut at 500 characters and a cause at 200, control
+  characters and line breaks become spaces, and the view escapes both: a
+  reason quotes property names of the refused value, and whoever starts
+  the build picks those (Tested with a property named
+  `<img src=x onerror=alert(1)>`). The getter the view reads answers
+  nothing without Item/Read on the job. A renamed, moved or deleted job
+  loses its entries, so a job that takes the name starts empty (Tested).
+  The page shows the text that goes to the log, with one exception: of an
+  exception `RefGuard` did not expect the page gets the class and the log
+  the message, which may quote a URL with its token. A cause is shown as
+  its own short description, which can name an upstream job. `RefusalsTest`
+  (JenkinsRule, 5 tests).
 - Limits: 256 KiB per document, nesting depth 32, 1000 array items, 1000
   object properties, no duplicate keys, patterns up to 256 characters. All
   patterns of one document share a 50 ms budget: a per-string budget let a
@@ -232,7 +255,8 @@ validates them and nobody approves them. Choices and the facts behind them:
 - `schema` and `defaultJson` must parse when the job is configured. The
   default is checked against the schema when a build uses it, and by the form
   check on the freestyle configuration page; `QueueGuard` refuses a build
-  that would use an invalid default and logs the reason. The default getter
+  that would use an invalid default, logs the reason and keeps it for the
+  job's page. The default getter
   itself does not validate, because the REST API exports it and a throwing
   getter dropped the parameter from `job/<name>/api/json`. A `formFrom`
   default that cannot be read does make the getter throw, but only where a
