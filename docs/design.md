@@ -1379,7 +1379,7 @@ contract; [`extending.md`](./extending.md) is the guide for plugin authors.
 
 | API | What another plugin does | Within a major version (section 11) |
 |---|---|---|
-| `DataProvider`: `getId()`, `query(JsonNode args)` | Extends it and registers it with `@Extension` | Both methods keep their signatures. `/build-ui/query/<id>?args=<json>` keeps its rules: Overall/Read, 400 with `{"error": "<message>"}` for an `IllegalArgumentException`, 404 for an unknown ID, the answer written as JSON with `Cache-Control: no-store` |
+| `DataProvider`: `getId()`, `query(JsonNode args)` | Extends it and registers it with `@Extension` | Both methods keep their signatures. `/build-ui/query/<id>?args=<json>` keeps its rules: Overall/Read, 400 with `{"error": "<message>"}` for an `IllegalArgumentException`, 403 with `{"error": "<message>"}` for an `AccessDeniedException`, 404 for an unknown ID, the answer written as JSON with `Cache-Control: no-store` |
 | `FormFrom.Reader`: `read(Job, String)` | Implements it for a store that `ScmFormReader` cannot read | The method keeps its signature, and the caller keeps the rules below |
 | `FormFrom.Files` | Builds one per read | Frozen. A new component changes the record's constructor and breaks every reader, so components change only in a major version |
 | `Providers` in `js/types/build-ui.d.ts` | Adds its providers' arguments and answers with `declare module` in a `.d.ts` next to `build-ui.d.ts`; a form pulls that file in with `/// <reference path>` (Tested, `js/test/typecheck.test.mjs`) | The shipped providers' entries change as section 11 allows for their answers |
@@ -1432,9 +1432,12 @@ with `@TestExtension` and calls them over HTTP:
   provider beats a configured data source with its ID (section 17), and
   `dataSources` lists another plugin's ID (Tested).
 - `IllegalArgumentException` becomes 400 with its message (Tested). An
-  `AccessDeniedException` becomes 403: from `checkPermission`, and from
-  `getItemByFullName` for a job the viewer may discover but not read
-  (Tested). Any other exception becomes 500 with Jenkins's error page
+  `AccessDeniedException` becomes 403 with its message as JSON: from
+  `checkPermission`, and from `getItemByFullName` for a job the viewer may
+  discover but not read (Tested). Jenkins's own 403 is a page, which left a
+  form with "HTTP 403" and no word on which permission to ask for; the
+  message is the one that page shows. Any other exception becomes 500 with
+  Jenkins's error page
   (Tested). That page carries the exception's message only while
   `jenkins.model.Jenkins.SHOW_STACK_TRACE` is on, which JenkinsRule turns on
   (Tested; Fact: `Jenkins.shouldShowStackTrace()` reads the property on

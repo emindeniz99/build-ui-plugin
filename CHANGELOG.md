@@ -76,6 +76,9 @@ history.
 - No provider accepts a URL from the browser, and credentials stay on the
   controller.
 - `gitRefs` follows the Git plugin's rules for a checkout: it uses a
+- A query Jenkins refuses for a missing permission answers 403 with the
+  reason as JSON, so a form's error line can name the permission to ask
+  for.
   credential only where the job's builds may use it (Authorize Project),
   and lists a repository on the controller's disk only with
   `hudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT` on.
