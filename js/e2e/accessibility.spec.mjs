@@ -1,6 +1,8 @@
 // Accessibility, keyboard use and theme colors of the forms, in a real Jenkins.
-// axe checks only the form's own markup (.build-ui-root, shadow root included),
-// not the Jenkins page around it.
+// axe checks all this plugin renders: the parameter's wrapper with its notices
+// and JSON field (.build-ui), the form in its shadow root, and a build's panels
+// (.build-ui-panel). It does not check the Jenkins page around them: core's own
+// findings differ between Jenkins lines, and a plugin cannot fix them.
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
@@ -9,7 +11,7 @@ import { pipelineJob, build, lastNumber, waitForBuild, consoleText } from './jen
 const example = (name) => readFileSync(new URL(`../../examples/${name}`, import.meta.url), 'utf8');
 
 async function axe(page) {
-  const { violations } = await new AxeBuilder({ page }).include('.build-ui-root').analyze();
+  const { violations } = await new AxeBuilder({ page }).include('.build-ui, .build-ui-panel').analyze();
   return violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(' ')).join(', ')})`);
 }
 
@@ -84,6 +86,35 @@ test.describe('accessibility', () => {
     await build(request, 'a11y-broken');
     await page.goto('job/a11y-broken/build?delay=0sec');
     await expect(page.getByRole('alert')).toContainText('boom');
+    // The JSON field is now the only way to start the build, so a screen reader must say what it is.
+    await expect(page.getByRole('textbox', { name: 'CFG as JSON' })).toBeVisible();
+    expect(await axe(page)).toEqual([]);
+  });
+
+  test('a form that cannot be read shows its notice and a named JSON field', async ({ page, request }) => {
+    // No form code is sent in this state: the page is the notice and the JSON field alone.
+    await pipelineJob(request, 'a11y-notice', `
+      pipeline { agent none
+        parameters { uiParameter(name: 'DEPLOY', formFrom: 'forms/deploy') }
+        stages { stage('s') { steps { echo 'ok' } } } }`);
+    await build(request, 'a11y-notice');
+    await page.goto('job/a11y-notice/build?delay=0sec');
+    await expect(page.locator('.build-ui-form-error')).toContainText('This form could not be read');
+    await expect(page.getByRole('textbox', { name: 'DEPLOY as JSON' })).toBeVisible();
+    expect(await axe(page)).toEqual([]);
+  });
+
+  test('panels on a build page have no axe violations, a failed one included', async ({ page, request }) => {
+    await pipelineJob(request, 'a11y-panel', `
+      uiPanel title: 'Deploy summary', data: '{"env":"staging"}',
+        module: 'export default function mount({ root, ui }) { const p = document.createElement("p"); p.textContent = ui.value.env; root.append(p) }'
+      uiPanel title: 'Broken', data: '{"a":1}', module: 'export default function mount() { throw new Error("boom") }'`);
+    const n = await build(request, 'a11y-panel');
+    await page.goto(`job/a11y-panel/${n}/`);
+    await expect(page.locator('.build-ui-container p')).toHaveText('staging');
+    await expect(page.getByRole('alert')).toContainText('boom');
+    // A failed panel shows its data in a read-only field, which needs a name as well.
+    await expect(page.getByRole('textbox', { name: 'Broken as JSON' })).toBeVisible();
     expect(await axe(page)).toEqual([]);
   });
 });
