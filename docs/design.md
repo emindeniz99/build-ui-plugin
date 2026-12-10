@@ -169,7 +169,7 @@ validates them and nobody approves them. Choices and the facts behind them:
 **In a browser with logins (Tested, `js/e2e-secured`).** The main browser
 suite runs where Jenkins security is off: every permission check passes
 there and script-security approves everything, so it cannot see approval, a
-403 or *Visible to* fail. A second suite of 8 tests runs against a Jenkins
+403 or *Visible to* fail. A second suite of 9 tests runs against a Jenkins
 that `js/e2e-secured/jenkins.yaml` sets up through Configuration as Code:
 local users and project-based matrix authorization (`matrix-auth`, test
 scope). Its browsers sign in on the login page as an administrator, a
@@ -190,8 +190,15 @@ Overall/Read only. It covers:
 - a sandboxed form, whose frame's requests carry no session cookie;
 - a refused value (400, the reason, no build).
 
-Passed on 2026-12-10 in Chromium 158 on Jenkins 2.541.1; not run in Firefox
-or WebKit, nor on 2.580.3.
+These eight passed on 2026-12-10 in Chromium 158 on Jenkins 2.541.1; not run
+in Firefox or WebKit, nor on 2.580.3.
+
+The ninth test switches on the *New job page* experiment for the developer,
+which only a Jenkins with users can do, and builds from the dialog that the
+experiment puts on the job page. It needs a `host.js` that Jenkins core can
+load as a classic script. Against the file from before that fix the form
+did not mount and the test failed; with the fixed file served to Chromium
+158 it passed on 2026-12-10, and the typed value reached the build.
 
 ## 4. CSP and module serving (Tested)
 
