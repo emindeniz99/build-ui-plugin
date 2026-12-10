@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import hudson.cli.CLICommandInvoker;
 import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.model.ParametersAction;
@@ -14,16 +15,24 @@ import hudson.model.PasswordParameterDefinition;
 import hudson.model.StringParameterValue;
 import hudson.util.Secret;
 import java.io.StringReader;
+import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.xml.transform.Source;
 import javax.xml.transform.stream.StreamSource;
+import net.sf.json.util.JSONUtils;
+import org.htmlunit.HttpMethod;
 import org.htmlunit.Page;
+import org.htmlunit.WebRequest;
 import org.htmlunit.html.HtmlPage;
 import org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition;
+import org.jenkinsci.plugins.workflow.cps.replay.ReplayAction;
 import org.jenkinsci.plugins.workflow.job.WorkflowJob;
+import org.jenkinsci.plugins.workflow.job.WorkflowRun;
+import org.jenkinsci.plugins.workflow.support.steps.input.InputAction;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.jvnet.hudson.test.JenkinsRule;
@@ -212,5 +221,119 @@ class SurfacesTest {
     private static String query(JenkinsRule.WebClient wc, String args) throws Exception {
         Page page = wc.goTo("build-ui/query/jenkinsRuns?args=" + URLEncoder.encode(args, StandardCharsets.UTF_8), "application/json");
         return page.getWebResponse().getContentAsString();
+    }
+
+    // ---- the ways into a build that no form of ours stands in front of --------
+
+    @Test
+    void rebuildShowsAnInlineFormWithTheOldValueAndChecksWhatItSubmits() throws Throwable {
+        // The Rebuild plugin shows definition.copyWithDefaultValue(oldValue) and submits through
+        // createValue on a page of the old build. A copy without the code or the schema would show
+        // a bare JSON field, or let a rebuild through with a value the form refuses.
+        sessions.then(j -> {
+            FreeStyleProject p = j.createFreeStyleProject("free");
+            p.addProperty(new ParametersDefinitionProperty(definition()));
+            // A UiParameterValue, as the form, buildWithParameters and the build step make it: for a value of
+            // a class it knows, a plain StringParameterValue among them, Rebuild shows a field of its own.
+            FreeStyleBuild first = j.assertBuildStatusSuccess(p.scheduleBuild2(0, new ParametersAction(definition().createValue("{\"n\":2}"))));
+
+            String page = RebuildLike.form(j, first);
+            assertTrue(page.contains("data-module=\""), page);
+            assertTrue(page.contains("{&quot;n&quot;:2}") || page.contains("{\"n\":2}"), "the form must start from the old build's value: " + page);
+            assertEquals(302, RebuildLike.submit(j, first, "CFG", "{\"n\":3}").getWebResponse().getStatusCode());
+            j.waitUntilNoActivity();
+            assertEquals("{\"n\":3}", p.getBuildByNumber(2).getAction(ParametersAction.class).getParameter("CFG").getValue());
+            Page bad = RebuildLike.submit(j, first, "CFG", "{\"n\":9}");
+            assertEquals(400, bad.getWebResponse().getStatusCode());
+            assertTrue(bad.getWebResponse().getContentAsString().contains("/n: must be <= 3"), bad.getWebResponse().getContentAsString());
+            assertEquals(2, p.getLastBuild().getNumber(), "a rebuild with a value the schema refuses started a build");
+        });
+    }
+
+    @Test
+    void theCliStartsABuildWithAValidValueAndRefusesAnInvalidOne() throws Throwable {
+        // `build -p` makes the value with no request and no form, and tells its user on stderr.
+        sessions.then(j -> {
+            FreeStyleProject p = j.createFreeStyleProject("free");
+            p.addProperty(new ParametersDefinitionProperty(definition()));
+            CLICommandInvoker.Result ok = new CLICommandInvoker(j, "build").invokeWithArgs("free", "-s", "-p", "CFG={\"n\":2}");
+            assertEquals(0, ok.returnCode(), ok.stderr());
+            assertEquals("{\"n\":2}", p.getBuildByNumber(1).getAction(ParametersAction.class).getParameter("CFG").getValue());
+
+            CLICommandInvoker.Result bad = new CLICommandInvoker(j, "build").invokeWithArgs("free", "-s", "-p", "CFG={\"n\":9}");
+            assertEquals(3, bad.returnCode(), bad.stderr());
+            assertTrue(bad.stderr().contains("Invalid value for parameter 'CFG'") && bad.stderr().contains("/n: must be <= 3"), bad.stderr());
+            assertEquals(1, p.getLastBuild().getNumber(), "the CLI started a build with a value the schema refuses");
+        });
+    }
+
+    private static String pipeline(int maximum) {
+        return "properties([parameters([uiParameter(name: 'CFG', defaultJson: '{\"n\":1}',"
+                + " schema: '{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\",\"maximum\":" + maximum + "}}}')])])\n"
+                + "echo \"CFG=${params.CFG}\"\n";
+    }
+
+    @Test
+    void replayStartsWithTheValueOfTheBuildItReplaysAndIsHeldToTheFormAsItIsNow() throws Throwable {
+        // Replay copies the old build's parameters straight into the queue: no form, no createValue.
+        // Only the queue check stands between an old value and a form that has changed since.
+        sessions.then(j -> {
+            WorkflowJob p = j.createProject(WorkflowJob.class, "p");
+            p.setDefinition(new CpsFlowDefinition(pipeline(3), true));
+            j.buildAndAssertSuccess(p);
+            WorkflowRun second = j.assertBuildStatusSuccess(p.scheduleBuild2(0, new ParametersAction(new StringParameterValue("CFG", "{\"n\":2}"))));
+            ReplayAction replay = second.getAction(ReplayAction.class);
+            WorkflowRun third = (WorkflowRun) replay.run(replay.getOriginalScript(), Map.of()).get();
+            j.assertBuildStatusSuccess(third);
+            j.assertLogContains("CFG={\"n\":2}", third);
+
+            p.setDefinition(new CpsFlowDefinition(pipeline(1), true));
+            j.buildAndAssertSuccess(p);
+            assertNull(replay.run(replay.getOriginalScript(), Map.of()), "a replay with a value the form now refuses was queued");
+            assertEquals(4, p.getLastBuild().getNumber());
+        });
+    }
+
+    @Test
+    void anInputStepThatWaitsThroughARestartStillShowsItsFormAndChecksTheAnswer() throws Throwable {
+        // A waiting input keeps its parameter in the Pipeline's saved program, not in config.xml:
+        // another serialization, read back by other code. The code and the compiled schema must
+        // come back from it too, or a restart turns the form into a bare field that takes anything.
+        sessions.then(j -> {
+            WorkflowJob p = j.createProject(WorkflowJob.class, "ask");
+            p.setDefinition(new CpsFlowDefinition("""
+                    def cfg = input message: 'go', id: 'Go', parameters: [uiParameter(name: 'CFG',
+                        module: 'export default ({ root }) => { root.textContent = "hi" }',
+                        schema: '{"type":"object","properties":{"n":{"type":"integer","maximum":3}}}')]
+                    echo "GOT=${cfg}"
+                    """, true));
+            j.waitForMessage("Input requested", p.scheduleBuild2(0).waitForStart());
+        });
+        sessions.then(j -> {
+            WorkflowRun run = j.jenkins.getItemByFullName("ask", WorkflowJob.class).getBuildByNumber(1);
+            for (int i = 0; i < 300 && !run.getAction(InputAction.class).isWaitingForInput(); i++) {
+                Thread.sleep(100);
+            }
+            JenkinsRule.WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false);
+            wc.getOptions().setJavaScriptEnabled(false);
+            String page = wc.goTo("job/ask/1/input/").getWebResponse().getContentAsString();
+            assertTrue(page.contains("data-module=\""), page);
+
+            Page bad = answer(j, "{\"n\":9}");
+            assertEquals(400, bad.getWebResponse().getStatusCode());
+            assertTrue(bad.getWebResponse().getContentAsString().contains("/n: must be <= 3"), bad.getWebResponse().getContentAsString());
+            assertTrue(run.isBuilding(), "an answer the schema refuses ended the wait");
+            answer(j, "{\"n\":2}");
+            j.assertBuildStatusSuccess(j.waitForCompletion(run));
+            j.assertLogContains("GOT={\"n\":2}", run);
+        });
+    }
+
+    /** Answers the waiting input of ask #1 as its form does. */
+    private static Page answer(JenkinsRule j, String value) throws Exception {
+        String json = "{\"parameter\":[{\"name\":\"CFG\",\"value\":" + JSONUtils.quote(value) + "}]}";
+        JenkinsRule.WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false).withRedirectEnabled(false);
+        return wc.getPage(wc.addCrumb(new WebRequest(URI.create(j.getURL() + "job/ask/1/input/Go/submit?proceed=Proceed&json="
+                + URLEncoder.encode(json, StandardCharsets.UTF_8)).toURL(), HttpMethod.POST)));
     }
 }
