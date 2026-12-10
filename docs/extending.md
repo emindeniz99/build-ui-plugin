@@ -12,7 +12,8 @@ Your plugin can give build-ui forms three things:
 [`design.md`](./design.md) section 19 is the contract this guide follows:
 which classes are API, what stays stable, and what build-ui checks for you.
 Every other class in `io.jenkins.plugins.buildui`, public or not, is
-internal and can change in any release.
+internal and can change in any release. The public ones carry
+`@Restricted(NoExternalUse.class)`, so your build fails when it uses one.
 
 ## Depend on build-ui
 

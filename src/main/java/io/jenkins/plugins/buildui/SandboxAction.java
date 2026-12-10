@@ -11,6 +11,8 @@ import java.net.URL;
 import java.util.HashMap;
 import java.util.Map;
 import jenkins.model.Jenkins;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
 
@@ -28,6 +30,7 @@ import org.kohsuke.stapler.StaplerResponse2;
  * </ul>
  */
 @Extension
+@Restricted(NoExternalUse.class)
 public class SandboxAction implements UnprotectedRootAction {
 
     public static final String URL_NAME = "build-ui-sandbox";

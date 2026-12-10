@@ -3,6 +3,8 @@ package io.jenkins.plugins.buildui;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.HttpResponse;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
@@ -12,6 +14,7 @@ import org.kohsuke.stapler.StaplerResponse2;
  * escapes a request (form, REST); Pipeline shows the same message when it
  * escapes the {@code build} step.
  */
+@Restricted(NoExternalUse.class)
 public class InvalidValueException extends IllegalArgumentException implements HttpResponse {
 
     public InvalidValueException(String message) {

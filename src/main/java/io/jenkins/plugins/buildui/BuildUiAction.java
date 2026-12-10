@@ -11,6 +11,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Pattern;
 import jenkins.model.Jenkins;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
 
@@ -23,6 +25,7 @@ import org.kohsuke.stapler.StaplerResponse2;
  * which Jenkins checks for every {@link RootAction}.
  */
 @Extension
+@Restricted(NoExternalUse.class)
 public class BuildUiAction implements RootAction {
 
     public static final String URL_NAME = "build-ui";

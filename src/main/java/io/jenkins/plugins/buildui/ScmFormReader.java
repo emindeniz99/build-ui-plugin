@@ -14,6 +14,8 @@ import jenkins.scm.api.SCMRevision;
 import jenkins.scm.api.SCMSource;
 import org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition;
 import org.jenkinsci.plugins.workflow.job.WorkflowJob;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
  * Reads a formFrom folder through the SCM API's {@link SCMFileSystem}: on the
@@ -25,6 +27,7 @@ import org.jenkinsci.plugins.workflow.job.WorkflowJob;
  * and the SCM API.
  */
 @Extension(optional = true)
+@Restricted(NoExternalUse.class)
 public class ScmFormReader implements FormFrom.Reader {
 
     @Override

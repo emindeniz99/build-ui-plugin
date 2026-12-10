@@ -13,12 +13,15 @@ import hudson.util.ListBoxModel;
 import java.net.URI;
 import jenkins.model.Jenkins;
 import org.jenkinsci.plugins.plaincredentials.StringCredentials;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
 import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.verb.POST;
 
 /** One ArgoCD server an admin lets forms read application status from. */
+@Restricted(NoExternalUse.class)
 public class ArgoCdServer extends AbstractDescribableImpl<ArgoCdServer> {
 
     private final String name;
@@ -60,6 +63,7 @@ public class ArgoCdServer extends AbstractDescribableImpl<ArgoCdServer> {
     }
 
     @Extension
+    @Restricted(NoExternalUse.class)
     public static class DescriptorImpl extends Descriptor<ArgoCdServer> {
 
         @NonNull

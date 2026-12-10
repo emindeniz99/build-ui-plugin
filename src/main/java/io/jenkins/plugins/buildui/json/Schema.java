@@ -16,6 +16,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import io.jenkins.plugins.buildui.Contract;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
  * A deliberately small JSON Schema (draft 2020-12) subset that runs on the
@@ -25,6 +27,7 @@ import io.jenkins.plugins.buildui.Contract;
  * keyword fails when the schema is configured, so an author never believes a
  * rule is enforced when it is not.
  */
+@Restricted(NoExternalUse.class)
 public final class Schema {
 
     static final int MAX_PATTERN_LENGTH = Contract.MAX_PATTERN_LENGTH;

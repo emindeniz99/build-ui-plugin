@@ -1,6 +1,7 @@
 package io.jenkins.plugins.buildui;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.ExtensionList;
 import hudson.ExtensionPoint;
 
@@ -11,10 +12,28 @@ import hudson.ExtensionPoint;
  */
 public abstract class DataProvider implements ExtensionPoint {
 
-    /** The ID a module passes to {@code ui.query}. */
+    /**
+     * The ID a module passes to {@code ui.query}. It is part of the query URL
+     * ({@code /build-ui/query/<id>}), so keep it to letters, digits, {@code _}
+     * and {@code -}, and keep it stable: forms name it.
+     */
+    @NonNull
     public abstract String getId();
 
-    public abstract JsonNode query(JsonNode args);
+    /**
+     * Answers one query as the user who opened the form. Jenkins has checked
+     * Overall/Read only; check here whatever else the answer needs, such as
+     * Item/Read on a job the arguments name.
+     *
+     * @param args what the form passed, parsed within the plugin's JSON limits;
+     *     an empty object when it passed nothing
+     * @return the answer, written to the browser as JSON; use a JSON null node
+     *     for "nothing", never Java {@code null}
+     * @throws IllegalArgumentException for arguments the provider refuses; the
+     *     form gets HTTP 400 with the message, so keep URLs and secrets out of it
+     */
+    @NonNull
+    public abstract JsonNode query(@NonNull JsonNode args);
 
     /** A provider's ID beats a configured source's, so a source can never take over a provider. */
     static DataProvider find(String id) {

@@ -1268,9 +1268,12 @@ classes and the rest may change in any release. `HttpJson` and
 not an extension point: the first provider that implements it answers every
 `x-git-ref` check, so a plugin that implements it takes those checks over.
 
-Proposal, not built: mark the internal public classes
-`@Restricted(NoExternalUse.class)`, so that Jenkins's access-modifier
-checker fails another plugin's build when it uses them.
+Built (2026-12-10): every public type outside the table carries
+`@Restricted(NoExternalUse.class)`, so Jenkins's access-modifier checker
+fails another plugin's build when it uses one. `FormFrom` itself carries
+none, because `Reader` and `Files` nest in it; its other members are
+package-private. `ApiSurfaceTest` fails when a new public type is neither
+in the table nor marked (Tested).
 
 Not an extension point (decided 2026-12-03): runtimes. `contract.json` fixes
 the list, and each runtime is part of the contract: the checker knows its

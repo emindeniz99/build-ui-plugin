@@ -13,6 +13,8 @@ import org.jenkinsci.plugins.workflow.steps.StepContext;
 import org.jenkinsci.plugins.workflow.steps.StepDescriptor;
 import org.jenkinsci.plugins.workflow.steps.StepExecution;
 import org.jenkinsci.plugins.workflow.steps.SynchronousStepExecution;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
 
@@ -21,6 +23,7 @@ import org.kohsuke.stapler.DataBoundSetter;
  * build's page, drawn by the same {@code mount()} contract as the form. The
  * module reads {@code ui.value}, the JSON in {@code data}.
  */
+@Restricted(NoExternalUse.class)
 public class UiPanelStep extends Step {
 
     private final String title;
@@ -126,6 +129,7 @@ public class UiPanelStep extends Step {
     }
 
     @Extension
+    @Restricted(NoExternalUse.class)
     public static class DescriptorImpl extends StepDescriptor {
         @Override
         public String getFunctionName() {

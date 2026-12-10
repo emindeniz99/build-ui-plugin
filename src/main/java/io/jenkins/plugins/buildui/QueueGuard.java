@@ -11,6 +11,8 @@ import hudson.model.Queue;
 import hudson.model.StringParameterValue;
 import java.util.List;
 import java.util.logging.Logger;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
  * Last line of defence: refuses to queue a build whose UI parameter value
@@ -24,6 +26,7 @@ import java.util.logging.Logger;
  * value is only checked to be JSON.
  */
 @Extension
+@Restricted(NoExternalUse.class)
 public class QueueGuard extends Queue.QueueDecisionHandler {
 
     private static final Logger LOGGER = Logger.getLogger(QueueGuard.class.getName());

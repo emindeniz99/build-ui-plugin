@@ -2,11 +2,14 @@ package io.jenkins.plugins.buildui;
 
 import java.util.List;
 import java.util.logging.Logger;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
  * Runtime IDs the plugin ships. An ID names a major version, so a patch
  * update keeps it and existing Jenkinsfiles keep working.
  */
+@Restricted(NoExternalUse.class)
 public final class Runtimes {
 
     public static final String NONE = "none";

@@ -77,7 +77,8 @@ history.
   controller.
 - Other plugins can add providers and a `formFrom` reader, and serve
   libraries that forms on the page import:
-  [`docs/extending.md`](./docs/extending.md).
+  [`docs/extending.md`](./docs/extending.md). Every public class outside
+  that API is marked internal, so a plugin that uses one fails its own build.
 
 #### Safety and quality
 

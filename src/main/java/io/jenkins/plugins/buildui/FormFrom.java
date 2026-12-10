@@ -1,6 +1,7 @@
 package io.jenkins.plugins.buildui;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
+import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.ExtensionList;
 import hudson.ExtensionPoint;
@@ -22,6 +23,8 @@ import java.util.concurrent.TimeoutException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
  * {@code uiParameter(formFrom: 'forms/deploy')}: the form's files live in the
@@ -56,8 +59,21 @@ public final class FormFrom {
 
     /** Reads a formFrom folder of a job's repository; {@link ScmFormReader} implements it when Pipeline and the SCM API are installed. */
     public interface Reader extends ExtensionPoint {
-        /** Reads {@code path} at the branch head; throws {@link IllegalArgumentException} with a reason a user can act on. */
-        Files read(Job<?, ?> job, String path) throws IOException, InterruptedException;
+        /**
+         * Reads the folder {@code path} at the head of the branch {@code job}
+         * builds. It runs as SYSTEM on a pool thread, and only the first
+         * reader in the extension list is asked: a reader that does not serve
+         * {@code job} calls the next one itself (docs/extending.md).
+         *
+         * @param path relative to the repository root, already checked: segments
+         *     of letters, digits, {@code .}, {@code _} and {@code -}, no {@code ..}
+         * @return the folder's files; a file that does not exist is null in the record
+         * @throws IllegalArgumentException with a reason for the viewer. Start it
+         *     with {@code formFrom}; any other message is logged and hidden,
+         *     because SCM code quotes URLs with tokens
+         */
+        @NonNull
+        Files read(@NonNull Job<?, ?> job, @NonNull String path) throws IOException, InterruptedException;
     }
 
     private record Cached(long at, @CheckForNull FormCode code, @CheckForNull String error) {}
@@ -211,6 +227,7 @@ public final class FormFrom {
      * Jenkins reports a folder's move for every item inside it too.
      */
     @Extension
+    @Restricted(NoExternalUse.class)
     public static final class Renames extends ItemListener {
         @Override
         public void onLocationChanged(Item item, String oldFullName, String newFullName) {

@@ -14,12 +14,15 @@ import com.fasterxml.jackson.databind.cfg.JsonNodeFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import java.io.IOException;
 import java.util.Iterator;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
  * Parses untrusted JSON (build values, schemas) with hard limits, so a
  * caller of the REST API cannot make the controller parse a huge or deeply
  * nested document.
  */
+@Restricted(NoExternalUse.class)
 public final class Json {
 
     public static final int MAX_CHARS = 256 * 1024;

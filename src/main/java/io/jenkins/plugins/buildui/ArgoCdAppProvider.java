@@ -17,6 +17,8 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import jenkins.model.Jenkins;
 import org.jenkinsci.plugins.plaincredentials.StringCredentials;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
  * {@code ui.query('argoCdApp', { app: 'web', server: 'default' })}: health,
@@ -26,6 +28,7 @@ import org.jenkinsci.plugins.plaincredentials.StringCredentials;
  * token never leaves the controller.
  */
 @Extension
+@Restricted(NoExternalUse.class)
 public class ArgoCdAppProvider extends DataProvider {
 
     /** Kubernetes object names: lowercase letters, digits, '-' and '.'. */

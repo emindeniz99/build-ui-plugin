@@ -6,12 +6,15 @@ import java.util.List;
 import jenkins.model.GlobalConfiguration;
 import net.sf.json.JSONObject;
 import org.jenkinsci.Symbol;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.DataBoundSetter;
 import org.kohsuke.stapler.StaplerRequest2;
 
 /** Settings under Manage Jenkins » System » Build UI. */
 @Extension
 @Symbol("buildUi")
+@Restricted(NoExternalUse.class)
 public class BuildUiConfiguration extends GlobalConfiguration {
 
     private List<ArgoCdServer> argoCdServers = new ArrayList<>();

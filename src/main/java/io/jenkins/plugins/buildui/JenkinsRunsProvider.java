@@ -12,6 +12,8 @@ import hudson.model.Result;
 import hudson.model.Run;
 import io.jenkins.plugins.buildui.json.Json;
 import jenkins.model.Jenkins;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
  * {@code ui.query('jenkinsRuns', { job: 'folder/name', limit: 20, parameter: 'NAME' })}:
@@ -23,6 +25,7 @@ import jenkins.model.Jenkins;
  * parsed build descriptions.
  */
 @Extension
+@Restricted(NoExternalUse.class)
 public class JenkinsRunsProvider extends DataProvider {
 
     static final int MAX_LIMIT = 100;

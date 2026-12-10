@@ -11,6 +11,8 @@ import java.util.Map;
 import org.jenkinsci.plugins.scriptsecurity.scripts.ApprovalContext;
 import org.jenkinsci.plugins.scriptsecurity.scripts.Language;
 import org.jenkinsci.plugins.scriptsecurity.scripts.ScriptApproval;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
  * Optional approval of form code, off by default. When an admin turns on
@@ -19,6 +21,7 @@ import org.jenkinsci.plugins.scriptsecurity.scripts.ScriptApproval;
  * Manage Jenkins » In-process Script Approval. Until then the page shows the
  * JSON textarea, which the controller still validates.
  */
+@Restricted(NoExternalUse.class)
 public final class FormApproval {
 
     private FormApproval() {}
@@ -107,6 +110,7 @@ public final class FormApproval {
     }
 
     @Extension
+    @Restricted(NoExternalUse.class)
     public static final class FormLanguage extends Language {
         @NonNull
         @Override

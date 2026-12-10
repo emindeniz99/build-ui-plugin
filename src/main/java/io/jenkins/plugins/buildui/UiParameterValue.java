@@ -5,12 +5,15 @@ import hudson.model.Run;
 import hudson.model.StringParameterValue;
 import io.jenkins.plugins.buildui.json.Json;
 import java.util.logging.Logger;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
  * The JSON string a {@link UiParameterDefinition} produced. It is a
  * {@link StringParameterValue}, so {@code params.NAME} and downstream
  * {@code build} steps see a plain string.
  */
+@Restricted(NoExternalUse.class)
 public class UiParameterValue extends StringParameterValue {
 
     private static final long serialVersionUID = 1L;

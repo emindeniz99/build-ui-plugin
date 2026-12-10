@@ -48,6 +48,8 @@ import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import jenkins.model.Jenkins;
 import org.jenkinsci.plugins.plaincredentials.StringCredentials;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
 import org.kohsuke.stapler.QueryParameter;
@@ -61,6 +63,7 @@ import org.kohsuke.stapler.verb.POST;
  * pattern and is percent-encoded in the URL or JSON-escaped inside a body
  * string, and the credential stays on the controller. See design section 17.
  */
+@Restricted(NoExternalUse.class)
 public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
 
     static final Pattern ID = Pattern.compile("[A-Za-z][A-Za-z0-9_-]{0,63}");
@@ -73,6 +76,7 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
     private static final ObjectMapper BODY = JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
 
     /** Sources are reads; POST is there for query APIs such as GraphQL. */
+    @Restricted(NoExternalUse.class)
     public enum Method {
         GET,
         POST
@@ -613,6 +617,7 @@ public class HttpDataSource extends AbstractDescribableImpl<HttpDataSource> {
     }
 
     @Extension
+    @Restricted(NoExternalUse.class)
     public static class DescriptorImpl extends Descriptor<HttpDataSource> {
 
         @NonNull

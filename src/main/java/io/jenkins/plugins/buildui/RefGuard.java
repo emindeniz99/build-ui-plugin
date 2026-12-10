@@ -18,6 +18,8 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
  * Checks the {@code x-git-ref} values of every queued build before it starts,
@@ -29,6 +31,7 @@ import java.util.logging.Logger;
  * repository that cannot be read, cancels the item before it starts.
  */
 @Extension
+@Restricted(NoExternalUse.class)
 public class RefGuard extends QueueTaskDispatcher {
 
     private static final Logger LOGGER = Logger.getLogger(RefGuard.class.getName());
@@ -102,6 +105,7 @@ public class RefGuard extends QueueTaskDispatcher {
     }
 
     @Extension
+    @Restricted(NoExternalUse.class)
     public static final class Cleanup extends QueueListener {
         @Override
         public void onLeft(Queue.LeftItem item) {

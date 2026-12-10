@@ -26,6 +26,8 @@ import java.util.logging.Logger;
 import jenkins.model.Jenkins;
 import net.sf.json.JSONObject;
 import org.jenkinsci.Symbol;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.AncestorInPath;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
@@ -39,6 +41,7 @@ import org.kohsuke.stapler.verb.POST;
  * browser-native ES module. The value is one JSON document, validated on the
  * controller against {@link #getSchema()} on every path that creates it.
  */
+@Restricted(NoExternalUse.class)
 public class UiParameterDefinition extends SimpleParameterDefinition {
 
     private static final long serialVersionUID = 1L;
@@ -634,6 +637,7 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
 
     @Extension
     @Symbol("uiParameter")
+    @Restricted(NoExternalUse.class)
     public static class DescriptorImpl extends ParameterDescriptor {
 
         @NonNull

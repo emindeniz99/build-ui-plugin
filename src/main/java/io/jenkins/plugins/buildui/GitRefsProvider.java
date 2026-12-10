@@ -32,6 +32,8 @@ import jenkins.triggers.SCMTriggerItem;
 import org.eclipse.jgit.lib.ObjectId;
 import org.jenkinsci.plugins.gitclient.Git;
 import org.jenkinsci.plugins.gitclient.GitClient;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
  * {@code ui.query('gitRefs', { job, repository, branches, tags, search, sort, offset, limit })}:
@@ -51,6 +53,7 @@ import org.jenkinsci.plugins.gitclient.GitClient;
  * form knows whether {@code offset + limit} leaves more to fetch.
  */
 @Extension(optional = true)
+@Restricted(NoExternalUse.class)
 public class GitRefsProvider extends DataProvider implements RefLookup {
 
     static final long CACHE_MILLIS = 30_000;

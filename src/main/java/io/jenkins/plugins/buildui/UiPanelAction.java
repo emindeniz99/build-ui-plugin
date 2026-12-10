@@ -2,8 +2,11 @@ package io.jenkins.plugins.buildui;
 
 import hudson.model.InvisibleAction;
 import hudson.model.Job;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /** A panel on a build's page; {@code summary.jelly} renders it with the shared host. */
+@Restricted(NoExternalUse.class)
 public class UiPanelAction extends InvisibleAction {
 
     private final String title;

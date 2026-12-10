@@ -10,12 +10,15 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
  * What the plugin accepts from a Jenkinsfile: runtime IDs and the JSON Schema
  * keyword subset. The list lives in {@code contract.json} so the browser-free
  * checker in {@code js/scripts/check.mjs} reads the same one.
  */
+@Restricted(NoExternalUse.class)
 public final class Contract {
 
     private static final JsonNode CONTRACT = load();

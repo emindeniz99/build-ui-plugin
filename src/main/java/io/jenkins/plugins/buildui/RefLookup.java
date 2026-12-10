@@ -3,6 +3,8 @@ package io.jenkins.plugins.buildui;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.ExtensionList;
 import hudson.model.Job;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
  * Answers whether a branch or tag exists in a job's repositories, for the
@@ -10,6 +12,7 @@ import hudson.model.Job;
  * when the Git plugin is installed; this interface keeps Git classes out of
  * the parameter code.
  */
+@Restricted(NoExternalUse.class)
 public interface RefLookup {
 
     /**

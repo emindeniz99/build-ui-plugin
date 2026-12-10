@@ -8,6 +8,8 @@ import hudson.Extension;
 import hudson.ExtensionList;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
  * {@code ui.query('dataSources')}: the IDs a form can query and the names of
@@ -15,6 +17,7 @@ import java.util.Set;
  * configured and stays quiet elsewhere.
  */
 @Extension
+@Restricted(NoExternalUse.class)
 public class DataSourcesProvider extends DataProvider {
 
     @Override

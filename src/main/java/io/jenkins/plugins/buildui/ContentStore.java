@@ -6,16 +6,20 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.kohsuke.accmod.Restricted;
+import org.kohsuke.accmod.restrictions.NoExternalUse;
 
 /**
  * Holds the module, CSS and HTML text of every rendered form, keyed by the
  * SHA-256 of its bytes. The hash in a URL is only a cache key: the endpoint
  * serves bytes that a parameter definition registered, nothing else.
  */
+@Restricted(NoExternalUse.class)
 public final class ContentStore {
 
     static final int CAPACITY = 2000;
 
+    @Restricted(NoExternalUse.class)
     public record Content(byte[] bytes, String contentType) {}
 
     private static final Map<String, Content> ENTRIES = new LinkedHashMap<>(64, 0.75f, true) {
