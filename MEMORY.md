@@ -12,29 +12,34 @@ yet). Owner answers of 2026-12-11: keep `requireApproval` off; keep
 `alpine3`/`vue3` as experimental; ship 0.1.0 on 2.541.1 from GitHub
 Releases, raise the baseline once when filing for jenkinsci.
 
-2026-12-11: the whole round-3 work order is on main. C1 (a Pipeline that
-reads a default failing its schema fails, naming the fix), C2
-(`readUiParameter` step), C3 to C8, F1 (sticky Build bar: the focusin
-listener sits on the shadow root; focus moving inside it never reaches
-the host), F3 to F7, the tools leftovers, `work/docs2`, and the README
-cut to about 200 lines (reference moved to `docs/reference.md`,
-`docs/data-providers.md`, `docs/tools.md`; How to run and Release to
-CONTRIBUTING.md). Research and plans: `docs/research/2026-12-10-role-review/`.
-On branch `work/r4-submit`, not merged (2026-12-11): a value entered in
-the JSON field is kept for a refused submit, and a kept text that is not
-JSON comes back as typed in the JSON field (design.md section 2, rule 7).
+2026-12-11: rounds 3 and 4 are on main. Round 4, decided with the
+owner's leave and reversible (see Decisions): a JSON-field value is kept
+for a refused submit; F4 fixed (host fetches a module before importing
+it); C7 bounds stay apart; the unknown-keyword message is the checker's;
+README links are absolute; recipes and examples use `readUiParameter`.
 
-Open, for the owner to decide:
-- F4: in Firefox and WebKit a module that never arrives holds the page's
-  `load`, so Build starts nothing until it arrives or fails (design.md
-  section 2, rule 6). Fix would load form code after `load`, later for all.
-- C7: queue checks and forms each bound hung Git threads at about 160,
-  about 320 together (design.md section 17).
-- The controller's message for an unknown schema keyword (`Schema.java`)
-  lists only validation keywords; the checker now names annotations too.
-- Links from README into docs/ are relative; C19 asked for absolute ones
-  in case plugins.jenkins.io does not resolve them (untested).
-- The other cookbook recipes and three examples still use `readJSON`.
+Next, from the 2026-12-11 review (not fixed yet):
+- Bug: a form whose `mount` returns after the JSON button can still
+  `setValue` over the JSON field, and a `ui.watch` started then never
+  stops (host.js `makeUi`/`watch` ignore an already aborted signal).
+- Bug: `examples/release.Jenkinsfile` says Jenkins refuses a ref that is
+  only missing from its 50-entry `v*` list; use the answer's `total`.
+- "Go back to the form: it keeps what you entered" shows where the host
+  keeps nothing (JSON-only parameter, root without a job; design.md 2.7).
+- The refusal notice shows on every form of the job (session keeps only
+  the job name); the busy-submit guard also blocks an input step's Abort.
+- C1's message offers "start the build with a value", impossible in
+  build #1; docs/reference.md:226 still says a kept value goes on reload.
+
+Next, for a first 0.1.0 user (audit 2026-12-11): Install in README,
+admin.md and tools.md still says no release exists (download, sha256,
+Deploy Plugin); list the required plugins' minimum versions (an offline
+upload fails without them); release notes body; name Node 24 for
+check/preview; Git listing errors give no cause (a missing credential is
+not named); `gitRefs` without the Git plugin answers "unknown data
+provider"; "did you mean" for a schema typo; help files on the
+parameter's config page; a config.xml without `<runtime>` warns at every
+start.
 
 CI builds 2.541.1 (Java 17) and 2.580.3 (Java 21 and 25), runs the
 browser suite in three engines and the secured suite in Chromium.
@@ -94,15 +99,14 @@ settings only the owner can change are listed in CONTRIBUTING » Release.
 - 2026-12-10: refused and cancelled builds show on the job's page from memory (`Refusals`: 5 per job, 500 jobs, Item/Read, gone after a restart); the checker's warning names the job page
 - 2026-12-10: a second browser suite, `js/e2e-secured` (`pnpm --dir js e2e:secured`), runs against a Jenkins with security on that JCasC sets up from `js/e2e-secured/jenkins.yaml`: local users, project matrix from `matrix-auth` (test scope, version from the BOM on both lines). The main suite keeps its Jenkins without security, where approval, a 403 and *Visible to* cannot fail (design.md section 3, CONTRIBUTING)
 - 2026-12-10: an input step answered on a page that names no job (another plugin's URL) refuses an `x-git-ref` or `formFrom` value: no repository to ask and no queue item for RefGuard; a job's own parameter on such a request (the CLI) is still checked in the queue
+- 2026-12-11 (owner's leave, reversible): unknown schema keyword: the controller's message is the checker's (validation keywords, then annotations, conditional hint) — one wording in both tools (design.md 5)
+- 2026-12-11 (owner's leave, reversible): README links into the repo by absolute github.com URL on main; docs/*.md stay relative; check.test.mjs checks them — plugins.jenkins.io may not resolve relative links (untested); cost: a release's README points at main (design.md 1)
+- 2026-12-11 (owner's leave, reversible): recipes and examples read the value with readUiParameter; "With readJSON" stays as the alternative — copied code needs no other plugin (design.md 5)
+- 2026-12-11 (owner's leave, reversible): F4 — host.js fetches a form's module before importing it, so a module that never arrives no longer holds load (and Build) in Firefox/WebKit; WebKit reports a second download (design.md 2, rule 6)
+- 2026-12-11 (owner's leave, reversible): C7 — the forms' and queue checks' Git listing counts stay apart (about 320 hung threads at worst, about 60 MB measured for the second 160); one shared count lets one side's hang turn the other away (design.md 17)
 
 ## Learnings
 
-- 2026-12-03: JCasC replaces every `${...}` in its YAML, `jobs:` scripts included; an unknown one becomes "" with only a WARNING, so a form module there needs `^${`. Its env secret source reads a system property before the env var, so tests set secrets with System.setProperty
-- 2026-12-03: HtmlUnit throws on GET `job/X/build`, which Jenkins answers with 405 and the form; read it with `withThrowExceptionOnFailingStatusCode(false)`
-- 2026-12-03: in a Job DSL script, a closure variable called `name` hides `name(...)`: "No signature of method: java.lang.String.call()"
-- 2026-12-03: JenkinsRule sets `jenkins.model.Jenkins.SHOW_STACK_TRACE=true`, so a 500 page in a test carries the exception's message, which a default Jenkins hides; `Jenkins.shouldShowStackTrace()` reads the property on each request, so a test can switch it
-- 2026-12-03: `@TestExtension` always registers at ordinal 0, and equal ordinals sort by class name (`ExtensionComponent.compareTo`), so `ExtendingTest$StoreReader` comes before `ScmFormReader` without removing it. check.mjs reports `import` statements and `import('literal')`, not `import()` of a URL built at run time
-- 2026-12-03: the JVM's default TrustManagerFactory reads `javax.net.ssl.trustStore` again on each init, so ClientCertificateTest points it at a keytool-made store per test and restores it. A client certificate the server refuses reaches Java's HttpClient (JDK 21.0.13, TLS 1.3) as an IOException ("header parser received no bytes"), not an SSLHandshakeException
 - 2026-12-03: credentials 1511's CertificateCredentialsImpl constructor refuses a wrong password ("KeyStore is not valid.") but accepts a store with certificates only; HttpDataSource refuses such a store itself
 - 2026-12-09: `/build-ui/frame` framed by URL, or copied into a srcdoc without `sandbox`, ran boot.js on Jenkins's origin and took html from the parent (report-only CSP stops nothing). boot.js now starts only when `self.origin === 'null'`; e2e `sandbox.spec.mjs` failed both ways before the fix
 - 2026-12-09: JDK exception messages quote what they refuse: `HttpRequest.Builder.header` the value (a token saved with a trailing line break), `URI.create` the URL with its user info. An error bound for the browser is rebuilt without the message or the cause
@@ -115,9 +119,10 @@ settings only the owner can change are listed in CONTRIBUTING » Release.
 - 2026-12-10: `hpi:run` starts Jenkins as a child process inside its home, so `CASC_JENKINS_CONFIG` and `-DJENKINS_HOME` need full paths; with `-DJENKINS_HOME=target/x` Jenkins ran in `target/x/target/x` with no plugins and security off. Jenkins 2.541.1 answers a login POST without the login page's crumb with a redirect to `loginError`, so the secured suite signs in on the page and uses that browser's session for its API calls. Playwright reports no request for the sandbox frame's `boot.js`, only for the module
 - 2026-12-10: the gitRefs listing cache is static and lives 30 s, so two JenkinsRule tests in one class that list the same repository for jobs of the same name share it: the second test finds its tag without a call. Give each test its own job name
 - 2026-12-10: an input step with parameters prints "Input requested", not its message; wait for it by ID through `InputAction.getExecutions()`
+- 2026-12-11: WebKit (Playwright) reports a dynamic import that follows a `fetch()` of the same immutable URL with full transferSize; Chromium and Firefox report 0
 - 2026-12-11: in host.js, a listener registered with the form's `signal` goes when the JSON button gives up the form (`toJson` calls unmount); the sessionStorage listener had to leave the signal, guarded by `el.isConnected`
 
 ## Done
 
 - 2026-12-10: role review landed (role-review note); locally on 2.541.1: `mvn verify` 299 Java tests (1 skipped), SpotBugs clean after one fix, 84 Node tests; browser suites left to CI
-- 2026-12-11: JSON-field value kept for a refused submit (`work/r4-submit`): the new host.spec test failed in all three engines on both lines without the fix (CI 48759856075) and passed with it (CI 48760995163, every job green); locally on 2.541.1 `mvn verify` 316 Java tests (1 skipped, InjectedTest), SpotBugs clean, 88 Node tests; host.js 6038 of 6144 gzip bytes
+- 2026-12-11: round 4 merged (work/r4-submit, work/r4-schema-docs, work/r4-f4-c7): each new test failed first in CI; CI green on each branch and on the merge; locally on 2.541.1 `mvn verify` and 89 Node tests; host.js at its 6.0 KB budget
