@@ -108,6 +108,12 @@ Jenkins checks every value against the job's schema before a build starts.
   panel"; `UiParameterTest.theFormPageIsToldOfARefusedSubmitUntilASubmitIsAccepted`].
   A value over 256 KiB is not kept [`js/e2e/host.spec.mjs`, "the page keeps
   a submitted value per job and parameter, and none over 256 KiB"].
+- A value you entered in the JSON field comes back too. When it is JSON,
+  the form starts from it, and the JSON field holds it if you open that
+  again. When it is not JSON, no form can show it, so the JSON field opens
+  at once with your text as you typed it [`js/e2e/host.spec.mjs`, "a value
+  entered in the JSON field after 5 s comes back after a refused submit, as
+  it was typed"].
 - For an `input` step the error page sits under the paused build
   [`UiParameterTest.anInputStepRefusalInABrowserIsAPageUnderThePausedBuild`].
   Answer the step on the build's own page. A page of another plugin that

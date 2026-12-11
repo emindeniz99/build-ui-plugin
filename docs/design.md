@@ -113,7 +113,9 @@ Lifecycle rules:
    no way to build (R3-UX-1; Tested, `e2e/host.spec.mjs`: a module that
    never arrives in the frame, a `mount` that never returns in the page).
    The button stays when the load ends later, as it does next to a
-   simpler form. A panel gets neither: it has nothing to submit.
+   simpler form. A panel gets neither: it has nothing to submit. A value
+   entered in the JSON field is kept for a refused submit like a form's
+   (rule 7).
    Limit (Measured in CI run 48732365490, cause inferred): in Firefox and
    WebKit a module that never arrives in the page holds the page's `load`
    event, and core's `behavior.js` wires Jenkins's forms (crumb, JSON
@@ -136,7 +138,20 @@ Lifecycle rules:
      it removes the entry. Before, the entry went at the first load, and
      one reload after Back showed the default (round-3 UX review,
      R3-UX-4). A sandboxed form gets it as its starting value, like a
-     default; the frame has no part in it.
+     default; the frame has no part in it. An entry that is not JSON was
+     typed into the JSON field (a form writes only JSON there), and no
+     form can start from it, so the host puts the text back as it was and
+     opens the JSON field at once, as the JSON button does, without
+     loading the form's code. Before, such a text was dropped and the form
+     started from its default.
+   - The submit listener that keeps the entry is not tied to the form's
+     `AbortSignal`: the JSON button (rule 6) aborts that signal to give up
+     the form, and took the listener with it, so a value entered in the
+     JSON field and refused came back as the default while the 400 page
+     said Back keeps it. The listener now stops only when the root has
+     left the page (Tested, `e2e/host.spec.mjs`, "a value entered in the
+     JSON field after 5 s comes back after a refused submit", on the page
+     and in the frame; it failed before the change in CI run 48759856075).
    - Before it loads any code, on every page where it starts (a form, an
      input step, a build page with panels), the host removes every
      `build-ui:` entry of another job than the root's; a root without a
