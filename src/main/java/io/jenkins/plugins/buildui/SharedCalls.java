@@ -39,6 +39,9 @@ import org.springframework.security.core.Authentication;
  *       told {@link Busy} at once;</li>
  *   <li>forms start at most {@code maxRunning} calls a
  *       {@link #maxCallMillis period}, a quarter of them per user;</li>
+ *   <li>Jenkins itself (a queue check) starts at most {@code maxRunning}
+ *       calls a period too, counted apart from forms, half of them per
+ *       server; the next one is told {@link TryLater} at once;</li>
  *   <li>a call older than {@link #maxCallMillis} is given up: the next asker
  *       starts another, so a server that is back answers although the old
  *       connection still hangs;</li>
@@ -77,12 +80,28 @@ final class SharedCalls<T> {
 
     static final String BUSY = "Jenkins is busy loading data for other forms. Try again in a few seconds.";
     private static final String PAUSED = "An administrator paused requests to other servers.";
+    static final String QUEUE_FULL = "Queued builds already started as many calls as Jenkins allows; asking again later.";
 
     /** Told at once to a form's request that is over a limit: an answer for "503, try again", not for "your input is wrong". */
     static final class Busy extends IllegalArgumentException {
         private static final long serialVersionUID = 1L;
 
         Busy(String message) {
+            super(message);
+        }
+    }
+
+    /**
+     * Told at once to Jenkins itself (a queue check) when the calls it started
+     * this period are at their limit. Nothing was asked, so nothing is known
+     * about the value: the caller asks again later. Not an
+     * {@link IllegalArgumentException}, so that no caller takes it for a
+     * reason to refuse the value.
+     */
+    static final class TryLater extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        TryLater(String message) {
             super(message);
         }
     }
@@ -102,8 +121,9 @@ final class SharedCalls<T> {
 
     /**
      * Who asks. A form's request is limited and has one deadline for all the
-     * calls it makes; Jenkins itself (a queue check on a pool thread) is not
-     * limited and waits as long as a call may take.
+     * calls it makes; Jenkins itself (a queue check on a pool thread) has
+     * limits of its own on the calls it starts, takes no place among waiting
+     * requests and waits as long as a call may take.
      */
     record Asker(boolean form, String user, long deadline) {
 
@@ -130,13 +150,15 @@ final class SharedCalls<T> {
         final long since;
         /** Null when Jenkins itself started it, "" for a form's request without a user name. */
         final String startedBy;
+        final String what;
         final CompletableFuture<T> future = new CompletableFuture<>();
         boolean givenUp;
         boolean late;
 
-        Running(long since, String startedBy) {
+        Running(long since, String startedBy, String what) {
             this.since = since;
             this.startedBy = startedBy;
+            this.what = what;
         }
     }
 
@@ -150,6 +172,8 @@ final class SharedCalls<T> {
     private final Map<String, Running<T>> running = new HashMap<>();
     /** Calls that forms started, not ended and not older than {@link #maxCallMillis}. */
     private final List<Running<T>> fromForms = new ArrayList<>();
+    /** Calls that Jenkins itself started, not ended and not older than {@link #maxCallMillis}. */
+    private final List<Running<T>> fromJenkins = new ArrayList<>();
     private final Map<String, Failure> failures = new LinkedHashMap<>() {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, Failure> eldest) {
@@ -164,7 +188,7 @@ final class SharedCalls<T> {
         }
     };
 
-    /** @param maxRunning calls that forms may start in one {@link #maxCallMillis period} */
+    /** @param maxRunning calls that forms may start in one {@link #maxCallMillis period}, and Jenkins itself as many */
     SharedCalls(int maxRunning) {
         this(task -> Computer.threadPoolForRemoting.execute(() -> {
             try (ACLContext ignored = ACL.as2(ACL.SYSTEM2)) {
@@ -185,6 +209,7 @@ final class SharedCalls<T> {
      * message of a caller that gave up waiting and in the log.
      *
      * @throws Busy when a form's request is over a limit
+     * @throws TryLater when Jenkins itself is over its limit
      */
     T get(String key, String what, Supplier<T> call) {
         return get(key, what, Asker.current(), call);
@@ -224,12 +249,12 @@ final class SharedCalls<T> {
                 String startedBy = asker.form() ? (asker.user() == null ? "" : asker.user()) : null;
                 if (asker.form()) {
                     admit(asker, now);
+                } else {
+                    admitJenkins(what, now);
                 }
-                Running<T> started = new Running<>(now, startedBy);
+                Running<T> started = new Running<>(now, startedBy, what);
                 running.put(key, started);
-                if (asker.form()) {
-                    fromForms.add(started);
-                }
+                (asker.form() ? fromForms : fromJenkins).add(started);
                 executor.execute(() -> run(key, what, started, call));
                 mine = started;
             }
@@ -268,6 +293,20 @@ final class SharedCalls<T> {
         long mine = asker.user() == null ? 0 : fromForms.stream().filter(r -> asker.user().equals(r.startedBy)).count();
         if (fromForms.size() >= maxRunning || mine >= Math.max(1, maxRunning / 4)) {
             throw new Busy(BUSY);
+        }
+    }
+
+    /**
+     * Whether Jenkins itself may start one more call. Its own count, so that
+     * forms do not hold back a queued build and queued builds do not turn
+     * forms away; half per server, so that the builds of one server that
+     * hangs leave places for the others. Holds the lock.
+     */
+    private void admitJenkins(String what, long now) {
+        fromJenkins.removeIf(r -> now - r.since >= maxCallMillis);
+        long same = fromJenkins.stream().filter(r -> what.equals(r.what)).count();
+        if (fromJenkins.size() >= maxRunning || same >= Math.max(1, maxRunning / 2)) {
+            throw new TryLater(QUEUE_FULL);
         }
     }
 
@@ -332,6 +371,7 @@ final class SharedCalls<T> {
         synchronized (this) {
             running.remove(key, mine);
             fromForms.remove(mine);
+            fromJenkins.remove(mine);
             // A call that was given up says nothing about the server now.
             if (!mine.givenUp && failure instanceof IllegalArgumentException reason) {
                 // Insertion order decides what goes first, so a key that fails again moves to the end.

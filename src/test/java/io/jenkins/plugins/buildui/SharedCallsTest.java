@@ -39,7 +39,7 @@ class SharedCallsTest {
         SharedCalls.maxWaiting = waiting;
     }
 
-    /** A queue check: Jenkins itself, not limited. */
+    /** A queue check: Jenkins itself, with limits of its own. */
     private static final SharedCalls.Asker JENKINS = new SharedCalls.Asker(false, null, Long.MAX_VALUE);
 
     /** A form's request by {@code user} (null without a login) that waits at most {@code millis}. */
@@ -158,10 +158,10 @@ class SharedCallsTest {
     }
 
     @Test
-    void formsStartOnlySoManyCallsButAQueueCheckIsNeverTurnedAway() throws Exception {
+    void formsStartOnlySoManyCallsButAQueueCheckIsNotTurnedAwayByThem() throws Exception {
         // Each new job, remote and credential is a new key, and a call that hangs keeps a pool thread:
         // without a bound one author with a dead remote could take threads until Jenkins had none.
-        // RefGuard cancels a queued build when its check fails, so "busy" must never reach it.
+        // Someone else's forms must not hold back a queued build: queue checks count their calls apart.
         CountDownLatch hung = new CountDownLatch(1);
         try {
             for (String key : List.of("a", "b")) {
@@ -181,6 +181,50 @@ class SharedCallsTest {
         } finally {
             hung.countDown();
         }
+    }
+
+    @Test
+    void queueChecksStartOnlySoManyCallsTooAndOneServerHalfOfThem() throws Exception {
+        // A queue check was outside every limit. 300 timer builds of branch jobs on a Git server that hangs
+        // started 300 listings, and each kept a pool thread for git-client's ten minutes; a Build click over
+        // the forms' limit became one more. One server's builds must also leave places for the others.
+        SharedCalls<String> four = new SharedCalls<>(pool, 4);
+        CountDownLatch hung = new CountDownLatch(1);
+        List<Future<String>> held = new ArrayList<>();
+        try {
+            for (String key : List.of("a1", "a2")) {
+                held.add(pool.submit(() -> four.get(key, "listing a", JENKINS, () -> {
+                    await(hung);
+                    return "late";
+                })));
+            }
+            while (four.running() < 2) {
+                Thread.sleep(5);
+            }
+            long start = System.nanoTime();
+            SharedCalls.TryLater later = assertThrows(SharedCalls.TryLater.class, () -> four.get("a3", "listing a", JENKINS, () -> "never asked"),
+                    "a third call for the server that already holds half");
+            assertEquals(SharedCalls.QUEUE_FULL, later.getMessage());
+            assertTrue((System.nanoTime() - start) / 1_000_000 < 1_000, "a queue check over the limit must be told at once, not after a wait");
+
+            for (String key : List.of("b1", "c1")) {
+                held.add(pool.submit(() -> four.get(key, "listing " + key, JENKINS, () -> {
+                    await(hung);
+                    return "late";
+                })));
+            }
+            while (four.running() < 4) {
+                Thread.sleep(5);
+            }
+            assertThrows(SharedCalls.TryLater.class, () -> four.get("d1", "listing d", JENKINS, () -> "never asked"), "every place is taken");
+            assertEquals("fast", four.get("e1", "listing e", form(null, 5_000), () -> "fast"), "queued builds must not turn forms away");
+        } finally {
+            hung.countDown();
+            for (Future<String> check : held) {
+                check.get(10, TimeUnit.SECONDS);
+            }
+        }
+        assertEquals("checked", four.get("d1", "listing d", JENKINS, () -> "checked"), "a call that ended gives its place back");
     }
 
     @Test
