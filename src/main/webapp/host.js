@@ -195,6 +195,17 @@ async function mountOne(el) {
     const t = e.composedPath()[0];
     if (e.key?.length === 1 && t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) e.stopPropagation();
   });
+  // Firefox and WebKit can leave a field that takes keyboard focus under Jenkins's sticky Build bar, scroll-margin
+  // or not. Scroll it clear before the browser's own scroll, which then finds it in view. Not a sandbox frame (one
+  // tall element), not a mouse press (a scroll under the pointer can lose the click). On the shadow root: focus that
+  // moves inside it fires no focusin on the host, which stays focused.
+  shadow.addEventListener('focusin', (e) => {
+    const t = e.composedPath()[0];
+    const bar = document.getElementById('bottom-sticker');
+    if (!bar || t.tagName === 'IFRAME' || !t.matches(':focus-visible')) return;
+    const over = t.getBoundingClientRect().bottom + 16 - bar.getBoundingClientRect().top;
+    if (over > 0) scrollBy({ top: over, behavior: 'instant' });
+  });
   let cleanup = null;
   const unmount = () => {
     if (signal.aborted) return;
