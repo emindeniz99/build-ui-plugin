@@ -19,6 +19,11 @@ history.
 - A parameter with a `schema` and no `module` and no `html` needs no
   `runtime` line: `schema-form` draws it. The checker and the preview follow
   the same rule; the checker warns when a `runtime` line has no effect.
+- `schema-form` marks each property in its object's `required` list:
+  "(required)" after the label, and `required` and `aria-required` on the
+  input; a checkbox group or a nested object says it in its legend. A
+  boolean is not marked, because its box always sends `true` or `false`.
+  The marks do not stop a submit; the controller still checks the value.
 - Works in Pipeline and freestyle jobs, in `input` steps
   (`input parameters: [uiParameter(...)]`), and as panels on the build page
   (`uiPanel` step).
