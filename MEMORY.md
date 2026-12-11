@@ -124,6 +124,7 @@ settings only the owner can change are listed in CONTRIBUTING » Release.
 - 2026-12-11: WebKit (Playwright) reports a dynamic import that follows a `fetch()` of the same immutable URL with full transferSize; Chromium and Firefox report 0
 - 2026-12-11: in host.js, a listener registered with the form's `signal` goes when the JSON button gives up the form (`toJson` calls unmount); the sessionStorage listener had to leave the signal, guarded by `el.isConnected`
 - 2026-12-11: CI browser jobs can fail in the 10-minute `playwright install --with-deps` step (slow apt) before any test runs; rerun the failed jobs. In JenkinsRule, remove a DataProvider by `instanceof` in `ExtensionList.lookup(DataProvider.class)`; `lookupSingleton` gave an instance `remove()` did not find
+- 2026-12-11: security.yml (gitleaks, zizmor) runs only on main and pull requests: dispatch it on a branch before pushing main. gitleaks generic-api-key matched a plugin version suffix (`.vdc613f1d8012`) in a test; false positives go in `.gitleaksignore` by fingerprint
 
 ## Done
 
