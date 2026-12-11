@@ -281,9 +281,12 @@ history.
   what is selected and where the keyboard focus is in forced colours
   (Windows High Contrast) too.
 - The release example keeps a branch or tag that its list lacks, marked
-  "(not in the list)", and while one is chosen it says under the select that
-  Jenkins refuses a ref the repository does not have; its review then
-  promises no build.
+  "(not in the list)". Its lists hold the newest 50 refs, and only `v*`
+  tags, so for such a value it asks `gitRefs` for that name with `search`.
+  Only when the repository does not have it does the form say under the
+  select that Jenkins refuses it, and its review then promises no build.
+  When the answer cannot say, the form says that Jenkins checks the ref when
+  you build.
 
 #### Runtimes that need eval (experimental, optional)
 

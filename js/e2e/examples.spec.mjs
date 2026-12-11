@@ -115,6 +115,51 @@ test('release: refs come from the job\'s repository, newest version first, and x
   expect(await bad.text()).toContain("/baseTag: 'v9.9.9' is not a tag of release's repository");
 });
 
+// The form lists 50 v* tags, and Jenkins accepts any tag the repository has. A default older than the
+// newest 50 used to be called a tag Jenkins refuses, and the review promised no build, while Jenkins built it.
+test('release: a ref older than the newest 50 is not called missing, and one the repository lacks is', async ({ page, request }) => {
+  const repo = mkdtempSync(path.join(tmpdir(), 'build-ui-release-'));
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' });
+  git('init', '-q', '-b', 'main');
+  writeFileSync(path.join(repo, 'Jenkinsfile'), example('release.Jenkinsfile'));
+  git('add', 'Jenkinsfile');
+  git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'release pipeline');
+  // v1.0.0, the form's default, is the oldest of 60, so the list of the newest 50 lacks it.
+  for (let minor = 0; minor < 60; minor++) git('tag', `v1.${minor}.0`);
+
+  await scmPipelineJob(request, 'release-many', pathToFileURL(repo).href);
+  await build(request, 'release-many');
+  const problems = await watch(page);
+  await page.goto('job/release-many/build?delay=0sec');
+  const baseTag = page.locator('select[name="baseTag"]');
+  await expect(baseTag).toBeEnabled();
+  await expect(baseTag.locator('option')).toHaveCount(51);
+  await expect(baseTag.locator('option:checked')).toHaveText('v1.0.0 (not in the list)');
+  // The repository has it, so nothing says Jenkins refuses it, and the review says what the build does.
+  await expect(page.locator('.caption')).toHaveText('Builds main and tags it v1.0.1.');
+  await expect(page.locator('.hint.bad')).toHaveCount(0);
+  await expect(baseTag).not.toHaveAttribute('aria-describedby');
+  const log = await submit(page, request, 'release-many');
+  expect(log).toContain('RELEASE={"branch":"main","baseTag":"v1.0.0","bump":"patch"}');
+
+  // Without v1.0.0 in the repository the form says that Jenkins refuses it, and Jenkins does.
+  git('tag', '-d', 'v1.0.0');
+  // gitRefs keeps a repository's refs for 30 s per job; a job of another name asks the repository again.
+  await scmPipelineJob(request, 'release-lacking', pathToFileURL(repo).href);
+  await build(request, 'release-lacking');
+  await page.goto('job/release-lacking/build?delay=0sec');
+  const refusal = 'Jenkins refuses a tag the repository does not have. Pick one from the list.';
+  await expect(page.locator('#baseTag-gone')).toHaveText(refusal);
+  await expect(baseTag).toHaveAccessibleDescription(refusal);
+  await expect(page.locator('.review')).not.toContainText('Builds');
+  expect(problems, problems.join('\n')).toEqual([]);
+  const bad = await buildWithParameters(request, 'release-lacking', {
+    RELEASE: JSON.stringify({ branch: 'main', baseTag: 'v1.0.0', bump: 'patch' }),
+  });
+  expect(bad.status()).toBe(400);
+  expect(await bad.text()).toContain("/baseTag: 'v1.0.0' is not a tag of release-lacking's repository");
+});
+
 test('deploy-console: the job\'s own deploys drive the cards, the production check and the plan', async ({ page, request }) => {
   const job = 'deploy-console';
   await pipelineJob(request, job, example('deploy-console.Jenkinsfile'));

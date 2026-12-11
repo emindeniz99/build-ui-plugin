@@ -1,6 +1,6 @@
 // Cut a release: pick the branch to build and the tag to count the next version
 // from, see the tag the build will create, or type a special version instead.
-// The controller rejects a branch or tag that does not exist (x-git-ref).
+// The controller rejects a branch or tag that the repository does not have (x-git-ref).
 // Colors, borders and radii come from Jenkins's theme variables.
 pipeline {
   agent any
@@ -92,6 +92,8 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
     const [c, setC] = useState(ui.value)
     const [refs, setRefs] = useState(null)
     const [error, setError] = useState(null)
+    // Whether the repository has a ref the lists lack: 'yes', 'no' or 'unknown', by "branches name" or "tags name".
+    const [found, setFound] = useState({})
     useEffect(() => {
       ui.query('gitRefs', { job: ui.job, tags: 'v*', sort: 'version-desc', limit: 50 })
         .then(setRefs, (e) => setError(e.message))
@@ -102,18 +104,39 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
       setC(next)
       ui.setValue(next)
     }
+    // Each list holds at most 50 refs, and only v* tags, while Jenkins accepts any branch or tag the
+    // repository has. So a value the list lacks is not missing yet: the form asks for that name alone.
+    const lacks = (list, value) => !!refs && !!value && !refs[list].some((r) => r.name === value)
+    useEffect(() => {
+      const asking = new AbortController()
+      for (const [list, value] of [['branches', c.branch], ['tags', c.baseTag]]) {
+        const key = list + ' ' + value
+        if (!lacks(list, value) || key in found) continue
+        // search is a substring, so the answer can hold other names; total says whether it holds them all.
+        ui.query('gitRefs', { job: ui.job, search: value, limit: 1000 }, { signal: asking.signal }).then(
+          (a) => setFound((f) => ({ ...f, [key]: a[list].some((r) => r.name === value) ? 'yes'
+            : a.total[list] > a[list].length ? 'unknown' : 'no' })),
+          () => asking.signal.aborted || setFound((f) => ({ ...f, [key]: 'unknown' })))
+      }
+      return () => asking.abort()
+    }, [refs, c.branch, c.baseTag])
+    // 'listed', or what the repository said about a value the list lacks (undefined while it is asked).
+    const state = (list, value) => lacks(list, value) ? found[list + ' ' + value] : 'listed'
+    const states = { branch: state('branches', c.branch), baseTag: state('tags', c.baseTag) }
     // Unknown is not none: without the lists each select says so and keeps the value it has.
     // A value the list does not have stays in the select, so it never shows one ref and sends another.
     const options = (list, value) => !refs ? html`<option value=${value}>${error ? 'Could not load' : 'Loading…'}</option>`
       : [list.some((r) => r.name === value) || html`<option key="" value=${value}>${value} (not in the list)</option>`,
         ...list.map((r) => html`<option key=${r.name}>${r.name}</option>`)]
-    // While a select holds a ref the list does not have, it says what Jenkins will do, and the review promises nothing.
-    const gone = {
-      branch: !!refs && !refs.branches.some((r) => r.name === c.branch),
-      baseTag: !!refs && !refs.tags.some((r) => r.name === c.baseTag),
-    }
-    const refusal = (name, kind) => gone[name]
-      && html`<p class="hint bad" id=${name + '-gone'}>Jenkins refuses a ${kind} the repository does not have. Pick one from the list.</p>`
+    // Under a select whose value the list lacks: what Jenkins will do with it, only as far as the repository said.
+    const noteId = (name) => states[name] === 'no' ? name + '-gone' : states[name] === 'unknown' ? name + '-unchecked' : null
+    const note = (name, kind) => states[name] === 'no'
+      ? html`<p class="hint bad" id=${noteId(name)}>Jenkins refuses a ${kind} the repository does not have. Pick one from the list.</p>`
+      : states[name] === 'unknown'
+        ? html`<p class="hint" id=${noteId(name)}>This ${kind} is not in the list. Jenkins checks it when you build.</p>`
+        : null
+    // The review promises a build only while neither ref is missing or still being asked about.
+    const promised = Object.values(states).every((s) => s === 'listed' || s === 'yes' || s === 'unknown')
     const target = c.override || next(c.baseTag, c.bump)
     const badOverride = c.override && !VERSION.test(c.override)
 
@@ -125,17 +148,17 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
         <div class="pair">
           <div class="field">
             <label class="field">Branch to build
-              <select name="branch" value=${c.branch} disabled=${!refs} aria-describedby=${gone.branch ? 'branch-gone' : null}
+              <select name="branch" value=${c.branch} disabled=${!refs} aria-describedby=${noteId('branch')}
                 onChange=${(e) => set({ branch: e.currentTarget.value })}>
                 ${options(refs?.branches, c.branch)}</select></label>
-            ${refusal('branch', 'branch')}
+            ${note('branch', 'branch')}
           </div>
           <div class="field">
             <label class="field">Count from tag
-              <select name="baseTag" value=${c.baseTag} disabled=${!refs} aria-describedby=${gone.baseTag ? 'baseTag-gone' : null}
+              <select name="baseTag" value=${c.baseTag} disabled=${!refs} aria-describedby=${noteId('baseTag')}
                 onChange=${(e) => set({ baseTag: e.currentTarget.value })}>
                 ${options(refs?.tags, c.baseTag)}</select></label>
-            ${refusal('baseTag', 'tag')}
+            ${note('baseTag', 'tag')}
           </div>
         </div>
       </fieldset>
@@ -165,7 +188,7 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
           ${!c.override && html`<span class="from">${c.baseTag}</span><span class="arrow" aria-hidden="true">→</span>`}
           <output name="next-tag" class="to">${target || '–'}</output>
         </div>
-        ${!gone.branch && !gone.baseTag && html`<p class="caption">${target
+        ${promised && html`<p class="caption">${target
           ? html`Builds <b class="mono">${c.branch}</b> and tags it <b class="mono">${target}</b>.`
           : html`<b class="mono">${c.baseTag}</b> is not vX.Y.Z, so no version can be counted from it. Type a special version.`}</p>`}
       </section>

@@ -1437,6 +1437,14 @@ version), read in its source and run in the test.
   `x-git-ref`, or when it is not a string of 1 to 100 characters.
 - Where Git Parameter behaves differently on purpose, `gitRefs` keeps its
   own behaviour and the parity test asserts the difference (below).
+- A list cut by `limit`, or narrowed by a glob, is no proof that a ref is
+  missing: `x-git-ref` accepts any branch or tag of the job's remotes. A
+  form that marks a value its list lacks asks for that name with `search`
+  and no glob, and calls it missing only when no name in the answer is that
+  name and `total` shows the answer whole. `examples/release.Jenkinsfile`
+  does so; before 2026-12-11 it told a person that Jenkins refuses a tag
+  that was only older than its newest 50 `v*` tags (Tested,
+  `e2e/examples.spec.mjs`, 60 tags; the preview tests pin a missing tag).
 
 ### Mechanism
 
