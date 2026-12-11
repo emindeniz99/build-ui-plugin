@@ -32,9 +32,18 @@ public final class Runtimes {
         return id;
     }
 
-    /** For IDs read from disk, which skipped {@link #check}: an unknown one becomes {@link #PREACT}. */
+    /**
+     * For IDs read from disk, which skipped {@link #check}: an unknown one
+     * becomes {@link #PREACT} with a warning. A missing one (no
+     * {@code <runtime>} in a config.xml written by hand or by an older tool)
+     * means the default, as a missing field does in a Jenkinsfile, and is
+     * not worth a line in the log at every start.
+     */
     static String orDefault(String id, String owner) {
-        if (id != null && ALL.contains(id)) {
+        if (id == null) {
+            return PREACT;
+        }
+        if (ALL.contains(id)) {
             return id;
         }
         LOGGER.warning(() -> "Unknown build-ui runtime '" + id + "' in " + owner + "; using " + PREACT);

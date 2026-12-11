@@ -19,6 +19,7 @@ import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.logging.Level;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.xml.transform.Source;
@@ -36,6 +37,7 @@ import org.jenkinsci.plugins.workflow.support.steps.input.InputAction;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.LogRecorder;
 import org.jvnet.hudson.test.junit.jupiter.JenkinsSessionExtension;
 
 /** The parameter outside the declarative-pipeline happy path: freestyle jobs, restarts, history. */
@@ -114,6 +116,33 @@ class SurfacesTest {
             assertFalse(html.contains("evil"), "the stored path reached the page");
             assertTrue(html.contains("data-runtime=\"preact11-htm3\""), "form missing");
         });
+    }
+
+    @Test
+    void aConfigXmlWithoutARuntimeMeansTheDefaultWithoutAWarning() throws Throwable {
+        // A config.xml written by hand, by a script or by an older tool may have no <runtime>. That is the
+        // default, as a Jenkinsfile without the field is, but it logged "Unknown build-ui runtime 'null'"
+        // at every load of the job. An ID that is really unknown still warns.
+        try (LogRecorder log = new LogRecorder().record(Runtimes.class, Level.WARNING).capture(10)) {
+            sessions.then(j -> {
+                FreeStyleProject p = j.createFreeStyleProject("free");
+                p.addProperty(new ParametersDefinitionProperty(new UiParameterDefinition("CFG")));
+                String xml = p.getConfigFile().asString();
+                assertTrue(xml.contains("<runtime>preact11-htm3</runtime>"), xml);
+                p.updateByXml((Source) new StreamSource(new StringReader(xml.replace("<runtime>preact11-htm3</runtime>", ""))));
+                UiParameterDefinition loaded = (UiParameterDefinition) p.getProperty(ParametersDefinitionProperty.class).getParameterDefinition("CFG");
+                assertEquals(Runtimes.PREACT, loaded.getRuntime());
+            });
+            sessions.then(j -> {
+                UiParameterDefinition loaded = (UiParameterDefinition) j.jenkins.getItemByFullName("free", FreeStyleProject.class)
+                        .getProperty(ParametersDefinitionProperty.class).getParameterDefinition("CFG");
+                assertEquals(Runtimes.PREACT, loaded.getRuntime());
+            });
+            assertEquals(java.util.List.of(), log.getMessages());
+
+            assertEquals(Runtimes.PREACT, Runtimes.orDefault("preact12", "parameter X"));
+            assertEquals(java.util.List.of("Unknown build-ui runtime 'preact12' in parameter X; using preact11-htm3"), log.getMessages());
+        }
     }
 
     @Test

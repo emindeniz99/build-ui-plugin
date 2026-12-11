@@ -576,7 +576,10 @@ did not mount and the test failed; with the fixed file served to Chromium
 - The runtime ID is checked on every path that sets it: the setter, and
   `readResolve` for `config.xml` (REST, CLI) and `build.xml`, which bypass
   the setter. An unknown ID becomes `preact11-htm3` with a warning in the
-  log. `host.js` builds the import URL from the ID, so an unchecked ID could
+  log. A missing one (a `config.xml` without `<runtime>`) becomes the
+  default without one, as a Jenkinsfile without the field does; before,
+  each load of such a job logged "Unknown build-ui runtime 'null'"
+  (Tested: `SurfacesTest`). `host.js` builds the import URL from the ID, so an unchecked ID could
   load any same-origin script, and a form without code needs no approval.
 - `params.BUILD_CONFIG` is a compact JSON string. Values over 32 KiB are not
   exported as an environment variable.

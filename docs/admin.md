@@ -442,7 +442,7 @@ log recorder for that name at level `FINE` under *Manage Jenkins* »
 | `...FormFrom` | WARNING, with stack trace | `Could not read formFrom '<path>' of <job>` | Reading a form folder failed for a reason the browser is not told |
 | `...FormFrom` | FINE | `Read formFrom '<path>' of <job> at <revision>` and the reason of an ordinary failure | Each uncached read |
 | `...FormFrom` | FINE | `formFrom '<path>' of <job> is still at <revision>` | A cache entry ran out and the branch head had not moved, so the files were not read |
-| `...Runtimes` | WARNING | `Unknown build-ui runtime '<id>' in <owner>; using preact11-htm3` | A stored job or build names a runtime that does not exist |
+| `...Runtimes` | WARNING | `Unknown build-ui runtime '<id>' in <owner>; using preact11-htm3` | A stored job or build names a runtime that does not exist. One with no `<runtime>` at all gets the default and no line |
 | `...UiParameterDefinition` | WARNING | `Parameter <name>: <reason>` | A stored job holds a `formFrom` path the plugin refuses |
 | `...UiParameterDefinition` | FINE | `Default of <name> is not JSON: <reason>` | A stored default cannot be parsed |
 | `...UiParameterValue` | FINE | `Not exporting <name> (<n> chars) as an environment variable of <build>` | A value is over 32 KiB |
