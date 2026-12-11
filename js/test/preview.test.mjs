@@ -252,7 +252,7 @@ test('a fixture keyword the preview does not read is refused with the place and 
 });
 
 test('an answer for a shipped provider that lacks a field Jenkins always sends gets a warning', async () => {
-  // The examples' own fixture had no gitRefs "total": a form that pages with it (README » Data providers)
+  // The examples' own fixture had no gitRefs "total": a form that pages with it (docs/data-providers.md)
   // worked on Jenkins and threw in the preview, where the author looks first.
   const ref = { name: 'main', sha: '3f2a9c1', repository: 'https://git.example.com/app.git' };
   const run = { number: 7, displayName: '#7', description: null, result: null, building: true, timestamp: 0, duration: 0, url: 'job/preview/7/' };

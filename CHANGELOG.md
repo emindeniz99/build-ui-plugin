@@ -118,7 +118,7 @@ history.
   limits that check to matching remotes. Remote URLs reach the browser
   without a user or token. Needs the Git plugin and Build
   permission. A test compares its lists with Git Parameter's for
-  equivalent settings; the README lists where they differ.
+  equivalent settings; docs/data-providers.md lists where they differ.
 - Works next to Git Parameter and Active Choices on one form, and after a
   job is renamed or moved into a folder (tested).
 - `argoCdApp` (experimental: it may change or be removed in a later

@@ -364,7 +364,7 @@ class DataSourcesTest {
 
     /**
      * "Has a fields line 1 that is not 'name = value'" named the line but not what a line looks like, and a pointer
-     * is not any value. The message gives the form the field's help and the README use.
+     * is not any value. The message gives the form the field's help and docs/data-providers.md use.
      */
     @Test
     void theSettingsSayWhichLineIsWrongAndWhatALineLooksLike() {

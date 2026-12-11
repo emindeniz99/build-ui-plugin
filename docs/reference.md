@@ -3,7 +3,8 @@
 What a form can use: the fields of `uiParameter`, a form in one HTML text or
 in the repository, Jenkins as code, the module contract, the runtimes,
 panels, the `input` step, approval, the sandbox, validation and styling. The
-README's [Use it](../README.md#use-it) shows a first form.
+README's [Use it](../README.md#use-it) shows a first form, and
+[Data providers](./data-providers.md) lists what `ui.query` can read.
 
 ## One HTML text for the whole form
 

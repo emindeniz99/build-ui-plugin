@@ -377,8 +377,8 @@ What the recipe covers:
   can type the name, so a build can still start. The controller still checks
   the name against the repository.
 - `search` runs on the controller and `limit` caps the list, so a repository
-  with thousands of branches does not fill the page. The README section "Data
-  providers" lists the other arguments, among them `tags`, `repository`,
+  with thousands of branches does not fill the page. [Data providers](./data-providers.md#gitrefs)
+  lists the other arguments, among them `tags`, `repository`,
   `sort` and `offset`.
 - For tags, read `answer.tags` and write `"x-git-ref": "tag"`.
 
