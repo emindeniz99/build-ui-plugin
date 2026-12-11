@@ -191,6 +191,8 @@ async function mountOne(el) {
       try { if (textarea.value.length <= 262144) sessionStorage.setItem(key, textarea.value); } catch { /* no storage */ }
     }, { signal });
   }
+  // Build pressed while the form loads would send a value nobody has seen.
+  textarea.form?.addEventListener('submit', (e) => el.ariaBusy && e.preventDefault(), { signal });
   // Characters typed in a field stay out of the page's shortcuts (design.md 2, rule 8).
   el.addEventListener('keydown', (e) => {
     const t = e.composedPath()[0];

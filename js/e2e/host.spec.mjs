@@ -69,10 +69,19 @@ for (const sandbox of [false, true]) {
     await expect(line).toBeVisible();
     await expect(root).toHaveAttribute('aria-busy', 'true');
     await expect(textarea).toBeHidden();
+    // Build pressed now would start a build with a default nobody has seen: the page holds the submit.
+    await page.evaluate(() => document.querySelector('form[name="parameters"]')
+      .addEventListener('submit', (e) => { window.heldSubmit = e.defaultPrevented; }));
+    await page.getByRole('button', { name: 'Build', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => window.heldSubmit)).toBe(true);
+    await expect(line).toBeVisible();
     release();
     await expect(page.locator('.build-ui-root[data-mounted="true"]')).toBeVisible();
     await expect(line).toHaveCount(0);
     await expect(root).not.toHaveAttribute('aria-busy');
+    // Loaded, Build goes through.
+    await page.getByRole('button', { name: 'Build', exact: true }).click();
+    await waitForBuild(request, name, 2);
 
     // The module does not arrive: the JSON field is the way to start the build, so it must come back.
     await page.unroute(moduleURL);

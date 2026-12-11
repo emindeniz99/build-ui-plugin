@@ -99,6 +99,10 @@ Lifecycle rules:
    When loading fails the textarea comes back with the error (rule 4). The
    textarea is hidden by script, so a page whose `host.js` never runs keeps
    it (Tested, `e2e/host.spec.mjs`, on the page and in the frame).
+   While any form on the page is busy, the host holds the submit of the
+   form around it: before, Build pressed under "Loading the form…" started
+   a build with the default nobody had seen (round-3 UX review, R3-UX-2;
+   Tested, `e2e/host.spec.mjs`, on the page and in the frame).
 7. A refused submit does not cost the user what they entered (Tested,
    `e2e/host.spec.mjs` on the page and in the frame, `UiParameterTest`).
    Measured before: Back from the 400 page reloaded the form with its

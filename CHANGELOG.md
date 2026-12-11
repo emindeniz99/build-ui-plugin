@@ -53,7 +53,8 @@ history.
 - While a form loads, the page says "Loading the form…" where the form
   will be, in a sandboxed frame too. Before, it showed the raw JSON field,
   or nothing for a sandboxed form. The JSON field comes back when a form
-  cannot load.
+  cannot load. Build does nothing until the form has loaded, so it cannot
+  start a build with a default nobody has seen.
 - A panel that cannot load shows its data as indented JSON text under the
   error. Before, the data sat on one line in a small read-only field.
 - `ui.setValue(undefined)` throws a `TypeError`, and the form shows the
