@@ -94,9 +94,27 @@ pipeline {
   parameters {
     uiParameter(
       name: 'BUILD_CONFIG',
-      schema: '{"type":"object","required":["branch"],"properties":{"branch":{"type":"string","minLength":1}}}',
-      defaultJson: '{"branch":"main"}',
-      module: '''
+      schema: '{"type":"object","required":["branch"],"properties":{"branch":{"type":"string","title":"Branch","minLength":1}}}',
+      defaultJson: '{"branch":"main"}')
+  }
+  stages {
+    stage('Build') {
+      steps { echo "config: ${params.BUILD_CONFIG}" }
+    }
+  }
+}
+```
+
+A parameter with a `schema` and no code gets a form drawn from the schema
+([`schema-form`](#runtimes)). For a form of your own, add a `module`. This
+parameter draws the same field with Preact; put it in place of the one above:
+
+```groovy
+uiParameter(
+  name: 'BUILD_CONFIG',
+  schema: '{"type":"object","required":["branch"],"properties":{"branch":{"type":"string","minLength":1}}}',
+  defaultJson: '{"branch":"main"}',
+  module: '''
 export default function mount({ root, ui, runtime: { html, render, useState } }) {
   function App() {
     const [c, setC] = useState(ui.value)
@@ -106,13 +124,6 @@ export default function mount({ root, ui, runtime: { html, render, useState } })
   render(html`<${App} />`, root)
   return () => render(null, root)
 }''')
-  }
-  stages {
-    stage('Build') {
-      steps { echo "config: ${params.BUILD_CONFIG}" }
-    }
-  }
-}
 ```
 
 `params.BUILD_CONFIG` is a JSON string. Parse it with `readJSON text: params.BUILD_CONFIG`
