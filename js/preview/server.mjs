@@ -46,6 +46,14 @@ const blank = (s) => s == null || s.trim() === '';
  */
 const printable = (text) => String(text).replace(/[\u0000-\u001f\u007f-\u009f]/g, '?');
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+/**
+ * The target as the page's heading names it: relative to the directory the command ran from when it is under that
+ * directory, else in full. A path that climbs out with ../../ names neither the file nor where it is.
+ */
+function shownPath(target) {
+  const rel = path.relative(process.env.INIT_CWD ?? process.cwd(), target);
+  return rel === '' || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel) ? target : rel;
+}
 
 /** The parts the controller derives from a form's fields (FormCode.of): the html split, CSS joined after css. */
 function formCode({ module, html, css, schema, defaultJson }, files) {
@@ -537,7 +545,7 @@ export async function startPreview({ target, param, data, port = 4380, root, run
         }
         // The data file may have changed since the start; the page lists what the terminal listed then.
         try { dataWarnings = fixtureWarnings(readFixtures(data), dataName); } catch (e) { dataWarnings = [`${dataName}: error: ${e.message}`]; }
-        html(res, page({ title: path.relative(process.env.INIT_CWD ?? process.cwd(), target) || target, ...current, problems: [...current.problems, ...dataWarnings] }, store));
+        html(res, page({ title: shownPath(target), ...current, problems: [...current.problems, ...dataWarnings] }, store));
       } else if (req.method === 'GET' && p.startsWith('/build-ui/query/')) {
         let args;
         try {

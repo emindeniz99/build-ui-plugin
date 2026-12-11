@@ -584,6 +584,23 @@ test('a change to the Jenkinsfile, a formFrom file or the data file tells open p
   }
 });
 
+test('the heading names the target from where the command ran, or in full when it is not under there', async () => {
+  // A Jenkinsfile in another folder was headed "../../tmp/..." (round-3 author review, AUTHOR-9).
+  const dir = tempDir({ Jenkinsfile: `uiParameter(name: 'C', schema: '{"type":"object"}')\n` });
+  const before = process.env.INIT_CWD;
+  process.env.INIT_CWD = examples;
+  const heading = (target) => withPreview({ target }, async ({ url }) => /<h1>Preview: ([^<]*)<\/h1>/.exec(await (await fetch(url)).text())[1]);
+  try {
+    assert.equal(await heading(path.join(dir, 'Jenkinsfile')), path.join(dir, 'Jenkinsfile'));
+    assert.equal(await heading(path.join(examples, 'reference.Jenkinsfile')), 'reference.Jenkinsfile');
+    assert.equal(await heading(path.join(examples, 'form-from/Jenkinsfile')), path.join('form-from', 'Jenkinsfile'));
+  } finally {
+    if (before === undefined) delete process.env.INIT_CWD;
+    else process.env.INIT_CWD = before;
+    rmSync(dir, { recursive: true });
+  }
+});
+
 test('the CLI refuses a missing target and a parameter that does not exist, with the reason', async () => {
   const { spawnSync } = await import('node:child_process');
   const cli = (...args) => spawnSync(process.execPath, [at('../preview/server.mjs'), ...args], { encoding: 'utf8', env: { ...process.env, INIT_CWD: examples } });
