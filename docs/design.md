@@ -480,7 +480,14 @@ did not mount and the test failed; with the fixed file served to Chromium
   page for the user and a queue item blocked for good. Numbers parse
   as exact decimals (a double turned `1e400` into Infinity), and `enum`,
   `const` and `uniqueItems` compare them by value. No `$ref`; any keyword
-  outside the subset fails when the job is configured.
+  outside the subset fails when the job is configured. Its message lists
+  the validation keywords, then the annotations with `title` and
+  `description` first, and for a conditional keyword such as `if` says
+  what to do instead, in the checker's words (decided 2026-12-11 with the
+  owner's leave, reversible: Jenkins and the checker should refuse a
+  keyword alike, and the annotations are what the schema accepts too;
+  Tested: `SchemaTest`, `js/test/check.test.mjs`). Before, the controller
+  listed the validation keywords only, sorted.
 - `schema` and `defaultJson` must parse when the job is configured. The
   default is checked against the schema when a build uses it, and by the form
   check on the freestyle configuration page; `QueueGuard` refuses a build

@@ -12,6 +12,10 @@ history.
   module with HTML and CSS. The value is one JSON string in `params.NAME`,
   validated on the controller against a JSON Schema subset on every path: the
   form, `buildWithParameters`, the Pipeline `build` step and the build queue.
+- A schema keyword outside the subset fails when the job is configured,
+  with the checker's message: the supported keywords, then the annotations
+  with `title` and `description` first, and for a conditional keyword such
+  as `if` what to do instead.
 - A Pipeline build that reads `params` while one of its uiParameters has no
   value and a default that fails the schema fails, with a message that names
   the parameter, the errors and where to fix the default. This covers the
