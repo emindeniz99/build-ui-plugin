@@ -1,5 +1,5 @@
 // @ts-check
-// A form module typed with build-ui.d.ts, as the README shows it.
+// A form module typed with build-ui.d.ts, as docs/tools.md shows it.
 
 /** @typedef {{ branch: string, tag?: string }} Config */
 

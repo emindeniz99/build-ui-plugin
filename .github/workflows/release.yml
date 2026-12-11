@@ -48,7 +48,7 @@ jobs:
         run: |
           mvn -B -ntp versions:set -DnewVersion="$VERSION" -DgenerateBackupPoms=false
           mvn -B -ntp verify
-      # check, preview and typecheck for form authors (README, "In your own
+      # check, preview and typecheck for form authors (docs/tools.md, "In your own
       # repository"). pack-tools.mjs needs Node and git only: no pnpm, no
       # installed package and no network. A cache restored here could end
       # up in the published archive, so setup-node gets none.

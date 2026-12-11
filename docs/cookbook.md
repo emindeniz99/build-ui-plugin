@@ -25,8 +25,8 @@ pnpm --dir js preview path/to/Jenkinsfile --data examples/preview-data.json
 ```
 
 `--data` names the file that answers `ui.query` and `ui.watch` in the preview.
-The README sections "Check a Jenkinsfile before you push it" and "Preview a form
-locally" describe both tools.
+[Check a Jenkinsfile before you push it](./tools.md#check-a-jenkinsfile-before-you-push-it) and
+[Preview a form locally](./tools.md#preview-a-form-locally) describe both tools.
 
 ## Dependent options (cascade)
 

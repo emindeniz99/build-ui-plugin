@@ -116,8 +116,9 @@ A way to move a job:
 
 1. Write the schema for the value your Pipeline needs.
 2. Write the form, or start with `runtime: 'schema-form'` and no code.
-   Check and preview it locally (README, "Check a Jenkinsfile before you
-   push it" and "Preview a form locally").
+   Check and preview it locally ([Check a Jenkinsfile before you
+   push it](./tools.md#check-a-jenkinsfile-before-you-push-it) and
+   [Preview a form locally](./tools.md#preview-a-form-locally)).
 3. Change the Pipeline to read the JSON value.
 4. Change every caller: scripts, upstream jobs, timers that relied on
    defaults.

@@ -278,10 +278,10 @@ test('an answer for a shipped provider that lacks a field Jenkins always sends g
   // What the repository shows as a data file must not warn itself.
   const data = path.join(examples, 'preview-data.json');
   assert.deepEqual(fixtureWarnings(JSON.parse(readFileSync(data, 'utf8')), 'preview-data.json'), []);
-  const readme = readFileSync(at('../../README.md'), 'utf8');
-  const blocks = [...readme.slice(readme.indexOf('### Preview a form locally')).matchAll(/```json\n([\s\S]*?)```/g)];
-  assert.ok(blocks.length >= 2, 'the README shows data files');
-  for (const [, block] of blocks) assert.deepEqual(fixtureWarnings(JSON.parse(block), 'README'), [], block);
+  const tools = readFileSync(at('../../docs/tools.md'), 'utf8');
+  const blocks = [...tools.slice(tools.indexOf('## Preview a form locally')).matchAll(/```json\n([\s\S]*?)```/g)];
+  assert.ok(blocks.length >= 2, 'docs/tools.md shows data files');
+  for (const [, block] of blocks) assert.deepEqual(fixtureWarnings(JSON.parse(block), 'docs/tools.md'), [], block);
 
   // The terminal gets the warning when the preview starts, and the page lists it with the checker's findings.
   const dir = tempDir({

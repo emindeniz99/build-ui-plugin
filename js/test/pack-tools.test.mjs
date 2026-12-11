@@ -2,8 +2,8 @@
 // a repository that is not this one. What the archive gets wrong breaks there
 // and nowhere here: a file left off the pack list, a package its package.json
 // does not name, a path resolved against the wrong folder. So these tests
-// unpack the real archive outside this repository and run the commands the
-// README documents.
+// unpack the real archive outside this repository and run the commands that
+// docs/tools.md documents.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';

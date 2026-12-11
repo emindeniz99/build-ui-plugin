@@ -83,7 +83,7 @@ jobs:
       # The shell expands the glob here in .; the checker
       # resolves the paths against INIT_CWD, the directory pnpm ran from.
       - run: pnpm --dir js check examples/*.Jenkinsfile
-      # The release's tools archive, installed the way README "In your own
+      # The release's tools archive, installed the way docs/tools.md "In your own
       # repository" tells an author: npm ci on the package-lock.json that
       # pack-tools.mjs writes from js/pnpm-lock.yaml. js/test/pack-tools.test.mjs
       # links the packages instead, so without this step a lockfile change

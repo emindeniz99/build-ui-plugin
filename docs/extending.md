@@ -212,7 +212,7 @@ if (providers.includes('lastSuccess')) {
 }
 ```
 
-In the [local preview](../README.md#preview-a-form-locally), the data file
+In the [local preview](./tools.md#preview-a-form-locally), the data file
 answers any provider ID, yours included:
 
 ```json

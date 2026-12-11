@@ -28,7 +28,7 @@ test('every example Jenkinsfile and the groovy blocks of the README and the docs
   const formFromRoot = fileURLToPath(new URL('../../examples/form-from', import.meta.url));
   assert.deepEqual(await checkSource(read('../../examples/form-from/Jenkinsfile'), { root: formFromRoot }), []);
   // The README's reference sections moved under docs/; their blocks stay checked there.
-  for (const page of ['README.md', 'docs/reference.md']) {
+  for (const page of ['README.md', 'docs/reference.md', 'docs/tools.md']) {
     const blocks = [...read(`../../${page}`).matchAll(/```groovy\n([\s\S]*?)```/g)];
     assert.ok(blocks.length > 0, `${page} shows no groovy block`);
     for (const [, block] of blocks) assert.deepEqual(errors(await checkSource(block)), [], `${page}: ${block.slice(0, 80)}`);
