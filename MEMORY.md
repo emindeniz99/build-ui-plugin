@@ -36,11 +36,14 @@ State of the round-3 work, all from main d37408e and pushed:
 - Nothing built yet for the two owner decisions, the controller fixes or
   the form fixes. Their research and plans are in
   `docs/research/2026-12-10-role-review/round3-controller-plan.md` and
-  `round3-form-plan.md` (F1 there fixes the red sticky-bar test).
+  `round3-form-plan.md`. Built since: F2 (Firefox AbortError, on main
+  c9b2de6) and F1 (sticky Build bar, branch `work/sticky-bar` c835b11,
+  CI dispatched, not merged: merge it when its Firefox and WebKit legs
+  pass, else rework F1).
 
-Merge each branch with `--no-ff`, run `mvn verify` and the browser suites,
-then push main. CI on
-main d37408e is red only in the sticky-bar test (Firefox, WebKit), one
+`work/r3-notes` and `work/r3-tools` are merged. Merge the rest with
+`--no-ff`, run `mvn verify` and the browser suites, then push main. CI on
+main d37408e was red in the sticky-bar test (Firefox, WebKit), one
 intermittent Firefox AbortError, and release-please (owner setting). CI builds 2.541.1 (Java 17) and 2.580.3
 (Java 21 and 25), runs the browser suite in three engines and the secured
 suite in Chromium. The JS tooling needs Node 24 (exact patch in
