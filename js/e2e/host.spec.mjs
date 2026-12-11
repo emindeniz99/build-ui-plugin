@@ -160,8 +160,10 @@ for (const sandbox of [false, true]) {
     await expect(input).toHaveValue('far too long');
     // The reason stays in view next to the form, outside its root (and its frame).
     await expect(page.locator('.build-ui-refused')).toContainText("Invalid value for parameter 'CFG': /name: must have at most 5 characters");
-    // Kept only until it was put back.
-    expect(await kept()).toEqual([]);
+    // Kept while the controller says it refused this form, so a reload does not lose it either.
+    expect(await kept()).toEqual([`build-ui:${name}:CFG`]);
+    await page.reload();
+    await expect(input).toHaveValue('far too long');
 
     // Refused again, and back by the links this time: breadcrumb, then Build with Parameters.
     await input.fill('still too long');
@@ -205,6 +207,37 @@ test('the page keeps a submitted value per job and parameter, and none over 256 
   expect(await keptFor(small)).toEqual({ 'build-ui:kept:CFG': small.length });
   expect(await keptFor(JSON.stringify({ pad: 'x'.repeat(262144 - 10) }))).toEqual({ 'build-ui:kept:CFG': 262144 });
   expect(await keptFor(JSON.stringify({ pad: 'x'.repeat(262144 - 9) }))).toEqual({});
+});
+
+test('a page removes what other jobs\' forms kept before any code loads, on a form and on a panel', async ({ page, request }) => {
+  // A value refused for one job waits in the tab's sessionStorage. The code of another job's form or panel,
+  // opened later in that tab, runs on the same origin and must not read it, nor must whoever signs in next.
+  const module = "export default function mount({ root }) { root.textContent = Object.keys(sessionStorage).filter((k) => k.startsWith('build-ui:')).sort().join(' ') || 'none' }";
+  await pipelineJob(request, 'swept', `
+    pipeline { agent none
+      parameters { uiParameter(name: 'CFG', runtime: 'none', module: '''${module}''') }
+      stages { stage('s') { steps { uiPanel title: 'Keys', data: '{}', runtime: 'none', module: '''${module}''' } } } }`);
+  const n = await build(request, 'swept');
+  const keys = page.locator('.build-ui-root[data-mounted="true"]').locator('.build-ui-container');
+  const fill = () => page.evaluate(() => {
+    sessionStorage.setItem('build-ui:someone-else:CFG', '{"secret":1}');
+    sessionStorage.setItem('build-ui:swept:CFG', '{"mine":1}');
+    sessionStorage.setItem('not-ours', 'x');
+  });
+  const left = () => page.evaluate(() => Object.keys(sessionStorage).sort());
+
+  // A build page with a panel: the other job's entry is gone before the panel's code runs; this job's stays.
+  await page.goto(`job/swept/${n}/`);
+  await fill();
+  await page.reload();
+  await expect(keys).toHaveText('build-ui:swept:CFG');
+  expect(await left()).toEqual(['build-ui:swept:CFG', 'not-ours']);
+
+  // The job's form, not refused: its own entry goes too.
+  await fill();
+  await page.goto('job/swept/build?delay=0sec');
+  await expect(keys).toHaveText('none');
+  expect(await left()).toEqual(['not-ours']);
 });
 
 test('a panel that fails shows its data as indented text, not in a small field nobody can edit', async ({ page, request }) => {

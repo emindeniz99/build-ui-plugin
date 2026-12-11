@@ -72,10 +72,12 @@ history.
   Before, it read `/: is missing required property 'env'`. Jenkins, the
   checker and the preview word it the same.
 - After a refused submit, the form opens again with what the user had
-  entered, from the Back button or from the job's page, in a sandboxed frame
-  too, with the reason for the refusal above it. Before, it opened with the
-  default. The page keeps the submitted JSON in the browser's
-  `sessionStorage` until the form next loads.
+  entered, from the Back button or from the job's page, and again after a
+  reload, in a sandboxed frame too, with the reason for the refusal above
+  it. Before, it opened with the default. The page keeps the submitted JSON
+  in the browser's `sessionStorage` until the form loads without a
+  refusal, and every page with a form or panel removes what other jobs'
+  forms kept there before any form or panel code runs.
 - Forms also mount in the in-page Build dialog of Jenkins's "New job page"
   experiment, where Jenkins loads a page's scripts as classic scripts.
 - Single-file forms and panels: `html` may hold the whole form or panel.

@@ -108,10 +108,21 @@ Lifecycle rules:
    - `host.js` keeps the textarea's JSON in `sessionStorage` at every
      submit of the form, under `build-ui:<job>:<parameter>`, unless it is
      longer than 256 KiB of characters, the most the controller accepts.
-     When a form loads, the host removes the entry, and puts it back into
-     the textarea through `JSON.parse` only if the root has
-     `data-refused="true"`. A sandboxed form gets it as its starting
-     value, like a default; the frame has no part in it.
+     When a form loads and its root has `data-refused="true"`, the host
+     puts the entry back into the textarea through `JSON.parse` and keeps
+     it, so a reload of the refused form brings it back again; otherwise
+     it removes the entry. Before, the entry went at the first load, and
+     one reload after Back showed the default (round-3 UX review,
+     R3-UX-4). A sandboxed form gets it as its starting value, like a
+     default; the frame has no part in it.
+   - Before it loads any code, on every page where it starts (a form, an
+     input step, a build page with panels), the host removes every
+     `build-ui:` entry of another job than the root's; a root without a
+     job removes them all (Tested, `e2e/host.spec.mjs`). Before, a value
+     typed for one job stayed readable in the tab by the code of another
+     job's form or panel opened later, and by whoever signed in next in
+     that tab (round-3 security review, R3-SEC-3). A sandboxed form cannot
+     read `sessionStorage` at all.
    - The controller remembers a refusal in the HTTP session: the job's
      full name, set when `InvalidValueException` answers a browser, removed
      when a value submitted from a form is accepted. `index.jelly` renders
@@ -126,13 +137,18 @@ Lifecycle rules:
      R3-AUTHOR-3). With two `uiParameter`s on one form, each shows the
      reason, which names the parameter.
    So an accepted value stays in the tab's `sessionStorage` until the form
-   loads again in that tab or the tab closes, and is never put back. The
-   panel's rule was "store on a refused submit only"; storing earlier and
-   restoring only on the controller's word is the nearest the page can do.
+   loads again in that tab, a page of another job loads there, or the tab
+   closes, and is never put back. A refused value stays as long as the
+   session marks the job refused: it goes when the form loads after an
+   accepted submit or in another session (the next sign-in), when a page of
+   another job loads, or when the tab closes. The review panel's rule was
+   "store on a refused submit only"; storing earlier and restoring only on
+   the controller's word is the nearest the page can do.
    Not covered: two tabs that submit the same job's form in one session
    (the flag is one per session); a root without a job, as in core's lazy
    Build dialog; a parameter that shows only the JSON textarea, where
-   `host.js` does not run.
+   `host.js` does not run; the code of a panel of the same job, which can
+   still read that job's entry.
 8. Characters typed in a field of the form stay in the form. Outside the
    shadow root a key event's target is the form's element, not the field,
    so page shortcuts that skip typing in fields (Jenkins's "/" focuses

@@ -173,14 +173,18 @@ async function mountOne(el) {
   shadow.append(loading);
   el.setAttribute('aria-busy', 'true');
   showTextarea(textarea, false);
-  // What the user entered survives a submit the controller refuses: kept here at every submit, put back when the
-  // controller says it refused this job's form (data-refused), removed whenever the form loads.
-  const key = `build-ui:${el.dataset.job}:${el.dataset.name}`;
+  // What the user entered survives a submit the controller refuses (design.md 2, rule 7). Before any code loads,
+  // drop what other jobs' forms kept.
+  const own = `build-ui:${el.dataset.job}:`;
+  const key = own + el.dataset.name;
+  try {
+    for (const k of Object.keys(sessionStorage)) if (k.startsWith('build-ui:') && !k.startsWith(own)) sessionStorage.removeItem(k);
+  } catch { /* no storage */ }
   if (el.dataset.job && textarea.form) {
     try {
       const kept = sessionStorage.getItem(key);
-      sessionStorage.removeItem(key);
-      if (kept && el.dataset.refused === 'true') textarea.value = JSON.stringify(JSON.parse(kept), null, 2);
+      if (el.dataset.refused != 'true') sessionStorage.removeItem(key);
+      else if (kept) textarea.value = JSON.stringify(JSON.parse(kept), null, 2);
     } catch { /* no storage, or not JSON: the form starts from its default */ }
     textarea.form.addEventListener('submit', () => {
       // 256 KiB of characters, the most the controller takes.
