@@ -114,13 +114,31 @@ Lifecycle rules:
    never arrives in the frame, a `mount` that never returns in the page).
    The button stays when the load ends later, as it does next to a
    simpler form. A panel gets neither: it has nothing to submit.
-   Limit (Measured in CI run 48732365490, cause inferred): in Firefox and
-   WebKit a module that never arrives in the page holds the page's `load`
-   event, and core's `behavior.js` wires Jenkins's forms (crumb, JSON
-   field) only on `load`. There the button shows the textarea, but Build
-   sends no crumb and starts no build until the module arrives or fails;
-   Chromium built. Loading form code only after `load` would avoid it, at
-   the cost of a later form on every page; not built.
+   In Firefox and WebKit an `import()` still in flight in the page holds
+   the page's `load` event, and core's `behavior.js` wires Jenkins's forms
+   (crumb, JSON field) only on `load`. Until 2026-12-11 a module that
+   never arrived therefore left the button showing the textarea while
+   Build sent no crumb and started no build until the module arrived or
+   failed; Chromium built (Measured in CI run 48732365490, cause
+   inferred). Decision, 2026-12-11: the host fetches the form's module
+   first and imports it only when the fetch has answered. A `fetch()`
+   does not hold `load`, and the content endpoint serves the module
+   `private, max-age=31536000, immutable`, so the import is answered from
+   the browser's cache: the form starts loading as early as before and
+   needs no second download (Assumption: the cache read costs no
+   noticeable time; not measured). Where the browser's cache is off, the
+   module is downloaded twice. Tested: `e2e/host.spec.mjs`, "a form still
+   loading after 5 s ... in the page, when its module stalls", asserts
+   that `load` fires and Build sends the JSON; without the change it
+   failed in Firefox and WebKit on both Jenkins lines, at that `load`
+   (CI run 48760325425). Rejected: loading form code only after `load`,
+   which would make every form on every page wait for everything else the
+   page loads; a timer after which the host wires the form itself, which
+   would copy what core's `behavior.js` does on `load`. Limit: a runtime
+   bundle that never arrives (`runtimes/<id>.js`, imported once per page
+   for all forms of that runtime) still holds `load` in those engines. It
+   is a file of the plugin served like `host.js`, which has arrived by
+   then; not seen, not changed.
 7. A refused submit does not cost the user what they entered (Tested,
    `e2e/host.spec.mjs` on the page and in the frame, `UiParameterTest`).
    Measured before: Back from the 400 page reloaded the form with its
@@ -722,7 +740,7 @@ LTS line. Every raise goes in `CHANGELOG.md`.
 Size budgets (gzip): host 6 KB, sandbox boot script 2.5 KB, `preact11-htm3`
 8 KB, `schema-form` 9 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 68 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 5.5, 2.4, 6.7, 7.6, 23.4, 19.5 and 66.7 KB
+taken in the commit that raises it. Today: 5.9, 2.4, 6.7, 7.6, 23.4, 19.5 and 66.7 KB
 (Vue 3.5.46 and Alpine 3.17.6). The host
 budget went from 3 to 4 KB with the sandbox, whose frame setup and message
 handling added 1 KB to `host.js`, and to 4.5 KB with `jenkins-look.css`,
@@ -733,6 +751,8 @@ went to 6 KB (6144 bytes) on 2026-12-10, a decision of that day's review:
 the function that lets Jenkins core load `host.js` as a classic script
 (section 4) took it to 4692 bytes, and the room left is for what a person
 sees while a form loads, fails or comes back after a refused value.
+On 2026-12-11 `host.js` was 6019 bytes, after the fetch before the
+module import (section 2, rule 6).
 
 ## 12. Alpine and Vue runtimes (Tested)
 

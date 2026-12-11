@@ -248,7 +248,9 @@ async function mountOne(el) {
       loadRuntime(runtimeId),
       cssKey ? fetchText(cssKey, signal) : null,
       htmlKey ? fetchText(htmlKey, signal) : null,
-      moduleKey ? import(contentURL + moduleKey) : null,
+      // Firefox and WebKit hold the page's load, where Jenkins wires Build, for an import in flight. A fetch
+      // holds nothing, and the import after it comes from the cache (design.md 2, rule 6).
+      moduleKey ? fetchText(moduleKey).then(() => import(contentURL + moduleKey)) : null,
       lookCss,
     ]);
     // Removed while loading: mount would get a signal that has already fired.
