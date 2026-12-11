@@ -15,7 +15,8 @@ history.
 - A schema keyword outside the subset fails when the job is configured,
   with the checker's message: the supported keywords, then the annotations
   with `title` and `description` first, and for a conditional keyword such
-  as `if` what to do instead.
+  as `if` what to do instead. A likely typo gets "did you mean" instead
+  (`requried`, `minlength`), and one save names every unknown keyword.
 - A Pipeline build that reads `params` while one of its uiParameters has no
   value and a default that fails the schema fails, with a message that names
   the parameter, the errors and where to fix the default. This covers the
@@ -49,6 +50,9 @@ history.
   cancelled in the queue, with the time, the reason and what started them,
   for everyone who may read the job. The list is kept in memory until
   Jenkins restarts.
+- Each field of `uiParameter` on the job configuration page, and each
+  argument of `uiPanel` in Pipeline Syntax, has a help text that ends with
+  a link to its section of the form reference.
 - Job DSL and Configuration as Code: a seed script or JCasC's `jobs:`
   section defines a `uiParameter` with the same fields
   (`parameters { uiParameter { name('X'); ... } }`), and the job has its form
@@ -131,7 +135,11 @@ history.
   `limit` with a `total` count for paging. The `x-git-ref` schema keyword
   makes the controller reject refs that do not exist, and `x-git-repository`
   limits that check to matching remotes. Remote URLs reach the browser
-  without a user or token. Needs the Git plugin and Build
+  without a user or token. A remote that cannot be listed says why in
+  plain words: authentication failed, unknown host, could not connect or
+  not a Git repository, and names the remote's credential ID when the
+  credential is missing or not usable by the job's builds. Needs the Git
+  plugin, and says so when it is missing, and Build
   permission. A test compares its lists with Git Parameter's for
   equivalent settings; docs/data-providers.md lists where they differ.
 - Works next to Git Parameter and Active Choices on one form, and after a
@@ -198,9 +206,10 @@ history.
   refuses an `x-git-ref` or `formFrom` value, because no repository and no
   queue could check it there; the build's own page checks it as before.
 - The controller log says when a data source, an ArgoCD server or a Git
-  remote starts to fail (one WARNING) and when it works again (one INFO).
-  A log recorder for `io.jenkins.plugins.buildui` at `FINE` shows the cause
-  of each failed call; a URL in it has no user name, password or query.
+  remote starts to fail (one WARNING, with the chain of causes) and when it
+  works again (one INFO). A log recorder for `io.jenkins.plugins.buildui`
+  at `FINE` shows the causes of each failed call; a URL in either line has
+  no user name, password or query.
   One INFO names the job and the form whose code waits for approval. A
   build the queue refuses or cancels is one WARNING line, even when a
   property name in its value holds a line break.

@@ -1,0 +1,11 @@
+<div>
+  <p>
+    Markup put into the form before <code>mount</code> runs. It may hold the
+    whole form: one <code>&lt;script type="module"&gt;</code> and any
+    <code>&lt;style&gt;</code> elements, which Jenkins splits out and serves
+    as the module and the CSS. Inline event handlers such as
+    <code>onclick=</code> and scripts without <code>type="module"</code> are
+    refused, because Jenkins's Content Security Policy blocks them.
+  </p>
+  <p>See <a href="https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/reference.md#one-html-text-for-the-whole-form">One HTML text for the whole form</a> in the form reference.</p>
+</div>

@@ -537,7 +537,9 @@ controller log keeps the reasons.
   `minItems`, `maxItems`, `uniqueItems`, `minLength`, `maxLength`, `pattern`,
   `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, plus
   annotations and `x-` extensions. Any other keyword, `$ref` included, fails
-  when the job is configured.
+  when the job is configured. The message names every such keyword, and a
+  likely typo gets its fix: `keyword 'requried' is not supported (did you
+  mean 'required'?)`. The checker ([tools](./tools.md)) reports the same.
 - `pattern` is a Java regular expression. All patterns in one document
   share a 50 ms budget; past it the value is rejected. So is a value too
   long for a pattern that recurses once per character (`^(a|b)*$` on

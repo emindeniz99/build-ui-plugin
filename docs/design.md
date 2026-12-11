@@ -567,7 +567,17 @@ did not mount and the test failed; with the fixed file served to Chromium
   owner's leave, reversible: Jenkins and the checker should refuse a
   keyword alike, and the annotations are what the schema accepts too;
   Tested: `SchemaTest`, `js/test/check.test.mjs`). Before, the controller
-  listed the validation keywords only, sorted.
+  listed the validation keywords only, sorted. A keyword within a small edit
+  distance of a supported keyword or annotation, ignoring case and
+  counting two swapped letters as one edit (1 edit for up to five
+  characters, 2 for longer), gets "(did you mean 'required'?)" instead of
+  the list; conditional keywords never get a guess. Both tools use the same
+  rule (`Schema.suggest`, `suggestKeyword` in check.mjs) and word a single
+  keyword alike. The controller names every unknown keyword it meets before
+  another problem, up to 10, with the list once at the end when one of them
+  has no guess; the checker reports each at its own line (round 5, Tested:
+  `SchemaTest`, `js/test/check.test.mjs`). Before, "requried" got the whole
+  list, and the controller stopped at the first unknown keyword.
 - `schema` and `defaultJson` must parse when the job is configured. The
   default is checked against the schema when a build uses it, and by the form
   check on the freestyle configuration page; `QueueGuard` refuses a build
@@ -606,7 +616,10 @@ did not mount and the test failed; with the fixed file served to Chromium
 - The runtime ID is checked on every path that sets it: the setter, and
   `readResolve` for `config.xml` (REST, CLI) and `build.xml`, which bypass
   the setter. An unknown ID becomes `preact11-htm3` with a warning in the
-  log. `host.js` builds the import URL from the ID, so an unchecked ID could
+  log. A missing one (a `config.xml` without `<runtime>`) becomes the
+  default without one, as a Jenkinsfile without the field does; before,
+  each load of such a job logged "Unknown build-ui runtime 'null'"
+  (Tested: `SurfacesTest`). `host.js` builds the import URL from the ID, so an unchecked ID could
   load any same-origin script, and a form without code needs no approval.
 - `params.BUILD_CONFIG` is a compact JSON string. Values over 32 KiB are not
   exported as an environment variable.
@@ -1519,7 +1532,30 @@ version), read in its source and run in the test.
    schema node as `x-git-ref` and passes it to `RefLookup.hasRef`, on the
    request thread for the form and `buildWithParameters` and in `RefGuard`
    for queued builds (section 5).
-4. `Globs` matches without `java.util.regex`. It walks the glob and keeps
+4. A listing that fails throws `could not list refs of <URL>: <reason>`,
+   the URL without its user part. `GitRefsProvider.reason` builds the
+   reason from the chain of causes: `UnknownHostException`, a refused or
+   timed-out connection and JGit's `NoRemoteRepositoryException` by class,
+   authentication by the words of JGit's message, which is read and never
+   copied, because it can quote the URL with its token; anything else
+   gives the class of the innermost cause. Before, every failure read
+   `(GitException)`, the class git-client wraps them all in (Tested:
+   `GitRefsProviderTest`, against a local HTTP server that answers 401 and
+   404, a closed port and an `.invalid` host).
+   When the remote has a credential ID and `credentials` finds nothing
+   (deleted, or not usable by the builds' identity), the listing runs
+   without a credential, as `GitSCM` does at checkout with a warning, and a
+   failure adds "the job's credential '<id>' for this remote is missing or
+   not usable by this build". The ID is configuration, not a secret; before,
+   such a remote failed like any other (Tested).
+5. Without the Git plugin Jenkins does not load `GitRefsProvider`
+   (`@Extension(optional = true)`), and `/build-ui/query/gitRefs` answers
+   404 with "gitRefs needs the Git plugin", the words `x-git-ref` uses,
+   instead of "unknown data provider 'gitRefs'", which read like a typo
+   (Tested: `GitRefsProviderTest`, which takes the provider out of the
+   extension list, because JenkinsRule loads every plugin on the test
+   classpath).
+6. `Globs` matches without `java.util.regex`. It walks the glob and keeps
    only the last `*` to retry from, so a match costs at most glob length
    times name length steps.
 
@@ -1877,8 +1913,14 @@ configured source make:
   what fails by the name of the work and the server ("asking data source
   'pods'", "listing refs of <URL without its user part>"). The first
   failure logs one WARNING, "... started to fail: <the browser's
-  message>"; a request that gave up after 20 s on a call that hangs counts
-  as one ("no answer after 20 s"), unless the request spent its time on an
+  message>", followed by its chain of causes as at FINE (since round 5:
+  before, the WARNING held only the browser's message, which for a Git
+  remote read "(GitException)", and the cause was at FINE, which nobody
+  has on when an outage starts; Tested: `SharedCallsTest`). A failure
+  whose JDK message would quote a secret, a header value that HTTP cannot
+  send, is rebuilt without its cause in `HttpJson`, so neither line gets
+  it. A request that gave up after 20 s on a call that hangs counts as one
+  ("no answer after 20 s"), unless the request spent its time on an
   earlier call. One INFO, "... works again", follows the first answer that
   comes at least 10 s after the last failure, so one argument that fails
   among others that work does not fill the log. Every failed call is at

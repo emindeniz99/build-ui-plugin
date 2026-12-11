@@ -194,6 +194,33 @@ const CONDITIONAL = ['if', 'then', 'else', 'oneOf', 'anyOf', 'allOf', 'not', 'de
 const SUPPORTED = `supported: ${contract.schemaValidations.join(', ')}; annotations: title and description`
   + ` (a field's label and help in schema-form), ${contract.schemaAnnotations.filter((k) => k !== 'title' && k !== 'description').join(', ')}`;
 
+// Edit distance where two adjacent letters swapped count as one edit (optimal string alignment), as Schema.distance.
+function keywordDistance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 0; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+
+// The supported keyword or annotation an unknown one was most likely meant to be, or undefined: the nearest ignoring
+// case, within 1 edit for up to five characters and 2 for longer; validation keywords win a tie. Schema.suggest is
+// the same rule, so both tools guess alike.
+export function suggestKeyword(keyword) {
+  const key = keyword.toLowerCase();
+  let best;
+  let bestDistance = (key.length <= 5 ? 1 : 2) + 1;
+  for (const candidate of [...contract.schemaValidations, ...contract.schemaAnnotations]) {
+    const d = keywordDistance(key, candidate.toLowerCase());
+    if (d < bestDistance) [best, bestDistance] = [candidate, d];
+  }
+  return best;
+}
+
 // Mirrors Schema.check in the controller, which rejects these when the job is configured.
 // reportAt(level, message, path) also gets the keys from the root to the keyword at fault, for keyOffsets().
 export function checkSchema(schema, at, reportAt, path = []) {
@@ -218,6 +245,12 @@ export function checkSchema(schema, at, reportAt, path = []) {
     }
     if (contract.schemaAnnotations.includes(key) || key.startsWith('x-')) continue;
     if (!contract.schemaValidations.includes(key)) {
+      // A likely typo gets its fix instead of the list of keywords, which hid it (Schema.compile words it alike).
+      const near = CONDITIONAL.includes(key) ? undefined : suggestKeyword(key);
+      if (near) {
+        report('error', `${where}: keyword '${key}' is not supported (did you mean '${near}'?)`);
+        continue;
+      }
       report('error', `${where}: keyword '${key}' is not supported; ${SUPPORTED}`
         + (CONDITIONAL.includes(key) ? '. The subset has no conditional keyword: leave the dependent property out of the value until it is valid,'
           + ' so that required refuses the value, or check it in the Pipeline' : ''));

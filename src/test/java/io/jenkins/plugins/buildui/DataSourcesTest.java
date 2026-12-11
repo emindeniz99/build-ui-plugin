@@ -236,9 +236,11 @@ class DataSourcesTest {
             assertEquals("{\"error\":\"data source 'gone' answered HTTP 404\"}", body(query("gone", "{\"x\":\"a\"}")));
 
             List<String> lines = log.getRecords().stream().map(r -> r.getLevel() + " " + r.getMessage()).toList();
-            assertEquals(List.of("WARNING asking data source 'down' started to fail: could not reach data source 'down' (ConnectException)."
-                    + " Its next failures are logged at FINE until it works again."),
-                    lines.stream().filter(line -> !line.startsWith("FINE")).toList());
+            List<String> warnings = lines.stream().filter(line -> !line.startsWith("FINE")).toList();
+            assertEquals(1, warnings.size(), warnings.toString());
+            assertTrue(warnings.get(0).startsWith("WARNING asking data source 'down' started to fail: could not reach data source 'down'"
+                    + " (ConnectException); java.util.concurrent.ExecutionException: java.net.ConnectException"), warnings.get(0));
+            assertTrue(warnings.get(0).endsWith(". Its next failures are logged at FINE until it works again."), warnings.get(0));
             String all = String.join("\n", lines);
             assertTrue(all.contains("FINE asking data source 'down' failed: could not reach data source 'down' (ConnectException);"
                     + " java.util.concurrent.ExecutionException: java.net.ConnectException"), all);

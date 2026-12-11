@@ -56,6 +56,7 @@ What a query to `/build-ui/query/<id>` answers [`BuildUiAction`,
 | 403 | `{"error": "<reason>"}` | Jenkins refused for a missing permission. The reason names it, so the form can show what to ask for |
 | 403 | Jenkins's own page | The person has no Overall/Read |
 | 404 | `{"error": "unknown data provider '<id>'"}` | No provider or source has this ID, or the source is hidden from this person (*Visible to*) |
+| 404 | `{"error": "gitRefs needs the Git plugin"}` | `gitRefs` without the Git plugin |
 | 500 | Jenkins's error page | A provider threw an error that is none of the above |
 | 503 | `{"error": "<sentence>"}` | Over a limit, or calls are paused. See "Limits" and "In an incident" |
 
@@ -431,7 +432,7 @@ log recorder for that name at level `FINE` under *Manage Jenkins* »
 |---|---|---|---|
 | `...QueueGuard` | WARNING | `Not scheduling <job>: parameter <name>: <reasons>` | A build was refused because its value, or the default, fails the schema |
 | `...RefGuard` | WARNING | `Cancelling a queued build of <job>: <reasons>` | A queued build was cancelled after the check against the repository |
-| `...SharedCalls` | WARNING | `<work> started to fail: <reason>. Its next failures are logged at FINE until it works again.` `<work>` is `listing refs of <URL without user or token>`, `asking data source '<id>'` or `asking ArgoCD server '<name>'`. `<reason>` is what the form shows, or `no answer after 20 s` (`60 s` for the check of a queued build) | A data source, an ArgoCD server or a Git remote failed and had worked before. Once per outage |
+| `...SharedCalls` | WARNING | `<work> started to fail: <reason>; <class>: <message>; .... Its next failures are logged at FINE until it works again.` `<work>` is `listing refs of <URL without user or token>`, `asking data source '<id>'` or `asking ArgoCD server '<name>'`. `<reason>` is what the form shows, or `no answer after 20 s` (`60 s` for the check of a queued build). The chain of causes follows it, as in the FINE line below | A data source, an ArgoCD server or a Git remote failed and had worked before. Once per outage |
 | `...SharedCalls` | INFO | `<work> works again` | The first answer that comes at least 10 s after the last failure |
 | `...SharedCalls` | FINE | `<work> failed: <reason>; <class>: <message>; ...`, the chain of causes. A URL in it has no user name, password or query | Each failed call |
 | `...SharedCalls` | FINE | `<work> was told: <reason>` | The server answered about one request: HTTP 404 from ArgoCD, or 4xx from a data source other than 401, 403, 407 and 429. Not counted as a failure |
@@ -441,7 +442,7 @@ log recorder for that name at level `FINE` under *Manage Jenkins* »
 | `...FormFrom` | WARNING, with stack trace | `Could not read formFrom '<path>' of <job>` | Reading a form folder failed for a reason the browser is not told |
 | `...FormFrom` | FINE | `Read formFrom '<path>' of <job> at <revision>` and the reason of an ordinary failure | Each uncached read |
 | `...FormFrom` | FINE | `formFrom '<path>' of <job> is still at <revision>` | A cache entry ran out and the branch head had not moved, so the files were not read |
-| `...Runtimes` | WARNING | `Unknown build-ui runtime '<id>' in <owner>; using preact11-htm3` | A stored job or build names a runtime that does not exist |
+| `...Runtimes` | WARNING | `Unknown build-ui runtime '<id>' in <owner>; using preact11-htm3` | A stored job or build names a runtime that does not exist. One with no `<runtime>` at all gets the default and no line |
 | `...UiParameterDefinition` | WARNING | `Parameter <name>: <reason>` | A stored job holds a `formFrom` path the plugin refuses |
 | `...UiParameterDefinition` | FINE | `Default of <name> is not JSON: <reason>` | A stored default cannot be parsed |
 | `...UiParameterValue` | FINE | `Not exporting <name> (<n> chars) as an environment variable of <build>` | A value is over 32 KiB |

@@ -21,6 +21,10 @@ import hudson.plugins.git.GitSCM;
 import hudson.plugins.git.UserRemoteConfig;
 import hudson.scm.SCM;
 import hudson.security.ACL;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -36,6 +40,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import jenkins.model.Jenkins;
 import jenkins.triggers.SCMTriggerItem;
+import org.eclipse.jgit.errors.NoRemoteRepositoryException;
 import org.eclipse.jgit.lib.ObjectId;
 import org.jenkinsci.plugins.gitclient.Git;
 import org.jenkinsci.plugins.gitclient.GitClient;
@@ -272,11 +277,16 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
     /** Runs on a pool thread, as SYSTEM. */
     private static Map<String, String> list(String key, Job<?, ?> job, UserRemoteConfig remote) {
         String url = remote.getUrl();
+        String id = remote.getCredentialsId();
+        boolean missing = false;
         try {
             GitClient client = Git.with(TaskListener.NULL, new EnvVars()).using("jgit").getClient();
             StandardCredentials credentials = credentials(job, remote);
             if (credentials != null) {
                 client.addDefaultCredentials(credentials);
+            } else if (id != null && !id.isEmpty()) {
+                // As a checkout does, list without it: a public remote still answers.
+                missing = true;
             }
             Map<String, String> refs = new TreeMap<>();
             // Branches and tags only: a host's pull request and change refs can outnumber them many times.
@@ -289,9 +299,58 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
             Thread.currentThread().interrupt();
             throw new IllegalArgumentException("interrupted while listing " + withoutUserInfo(url), e);
         } catch (Exception e) {
-            // The message goes to the browser: keep it to the URL without its user and password, never credential details.
-            throw new IllegalArgumentException("could not list refs of " + withoutUserInfo(url) + " (" + e.getClass().getSimpleName() + ")", e);
+            // The message goes to the browser: the URL without its user and password, and words built here. The
+            // messages of JGit and the JDK can quote the URL with its token, so none of their text goes along.
+            throw new IllegalArgumentException("could not list refs of " + withoutUserInfo(url) + reason(e)
+                    + (missing ? "; the job's credential '" + id + "' for this remote is missing or not usable by this build" : ""), e);
         }
+    }
+
+    /**
+     * Why a listing failed, in plain words that hold nothing of the
+     * exceptions' text: {@code ": authentication failed"},
+     * {@code ": unknown host"}, {@code ": could not connect"},
+     * {@code ": not a Git repository"}, or else the class of the innermost
+     * cause in parentheses. The exceptions' messages are read to classify
+     * them, never copied.
+     */
+    static String reason(Throwable failure) {
+        Throwable innermost = failure;
+        StringBuilder said = new StringBuilder();
+        for (Throwable t = failure; t != null; t = t.getCause()) {
+            innermost = t;
+            if (t instanceof UnknownHostException) {
+                return ": unknown host";
+            }
+            if (t instanceof ConnectException || t instanceof NoRouteToHostException || t instanceof SocketTimeoutException) {
+                return ": could not connect";
+            }
+            if (t instanceof NoRemoteRepositoryException) {
+                return ": not a Git repository";
+            }
+            if (t.getMessage() != null) {
+                said.append(' ').append(t.getMessage().toLowerCase(Locale.ROOT));
+            }
+            if (t.getCause() == t) {
+                break;
+            }
+        }
+        String text = said.toString();
+        if (text.contains("not authorized") || text.contains("authentication") || text.contains("auth fail")
+                || text.contains("401 unauthorized") || text.contains("permission denied (publickey")) {
+            return ": authentication failed";
+        }
+        if (text.contains("unknown host") || text.contains("unknownhost") || text.contains("could not resolve host")) {
+            return ": unknown host";
+        }
+        if (text.contains("connection refused") || text.contains("connect timed out") || text.contains("no route to host")
+                || text.contains("network is unreachable") || text.contains("connection timed out")) {
+            return ": could not connect";
+        }
+        if (text.contains("not found") || text.contains("not a git repository") || text.contains("does not appear to be a git repository")) {
+            return ": not a Git repository";
+        }
+        return " (" + innermost.getClass().getSimpleName() + ")";
     }
 
     private static final Pattern USER_INFO = Pattern.compile("^([A-Za-z][A-Za-z0-9+.-]*://)[^/?#]*@");

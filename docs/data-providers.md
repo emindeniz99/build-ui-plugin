@@ -48,7 +48,24 @@ Git plugin allows local checkouts
 user or token (`https://user:token@host/repo.git`) reaches the browser as
 `https://host/repo.git`, in answers and in errors. It needs Build permission on
 the job, works once the job has checked out at least once, caches each
-repository's refs for 30 seconds, and needs the Git plugin.
+repository's refs for 30 seconds, and needs the Git plugin: without it, a
+query answers 404 with `gitRefs needs the Git plugin`.
+
+When a remote cannot be listed, the query fails with the remote's URL and the
+reason in Jenkins's own words, never the text of a Git or Java error, which
+can quote a token: `could not list refs of https://git.example.com/app.git:
+authentication failed`. The reasons are `authentication failed`, `unknown
+host`, `could not connect` and `not a Git repository`; a host may also give
+the last for a private repository the credential cannot see. Any other
+failure names the class of its innermost cause, such as
+`(SSLHandshakeException)`. A submitted `x-git-ref` value that cannot be
+checked is refused with the same message.
+
+A remote whose credential ID Jenkins cannot find, or whose credential the
+identity the job's builds run as may not use, is listed without one, as a
+checkout does, so a public remote still answers. When that listing fails,
+the message ends with `; the job's credential '<id>' for this remote is
+missing or not usable by this build`. It names the ID, never the secret.
 
 | Argument | Default | Meaning |
 |---|---|---|
@@ -205,9 +222,10 @@ item can query:
 environment, out of the browser.
 
 When a data source, an ArgoCD server or a Git remote starts to fail, the
-controller log gets one WARNING with the message the form shows, and one
-INFO when it works again. For the cause of each failed call, such as which
-certificate Jenkins refused, add a log recorder for
+controller log gets one WARNING with the message the form shows and the
+chain of causes behind it, and one INFO when it works again. For the causes
+of each later failed call, such as which certificate Jenkins refused, add a
+log recorder for
 `io.jenkins.plugins.buildui` at `FINE` under *Manage Jenkins* » *System
 Log*. A URL in the log has no user name, password or query. An answer about
 one request, such as HTTP 404 for a name the server does not have, is at

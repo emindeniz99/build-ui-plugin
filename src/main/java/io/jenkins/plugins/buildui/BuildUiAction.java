@@ -120,7 +120,7 @@ public class BuildUiAction implements RootAction {
             DataProvider provider = DataProvider.find(id);
             if (provider == null) {
                 status = HttpServletResponse.SC_NOT_FOUND;
-                result = error("unknown data provider '" + id + "'");
+                result = error(unknown(id));
             } else if (ANSWERING.incrementAndGet() > maxQueries) {
                 ANSWERING.decrementAndGet();
                 status = HttpServletResponse.SC_SERVICE_UNAVAILABLE;
@@ -149,6 +149,15 @@ public class BuildUiAction implements RootAction {
         rsp.setContentType("application/json;charset=UTF-8");
         rsp.setHeader("Cache-Control", "no-store");
         rsp.getOutputStream().write(Json.write(result).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Why no provider answers {@code id}. {@link GitRefsProvider} loads only
+     * with the Git plugin, so without it {@code gitRefs} says what is missing,
+     * as {@code x-git-ref} does, instead of looking like a typo.
+     */
+    static String unknown(String id) {
+        return id.equals("gitRefs") ? "gitRefs needs the Git plugin" : "unknown data provider '" + id + "'";
     }
 
     private static JsonNode error(String message) {
