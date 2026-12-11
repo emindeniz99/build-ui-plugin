@@ -230,6 +230,10 @@ history.
   never that there is nothing. They fit a screen 320 px wide, and they show
   what is selected and where the keyboard focus is in forced colours
   (Windows High Contrast) too.
+- The release example keeps a branch or tag that its list lacks, marked
+  "(not in the list)", and while one is chosen it says under the select that
+  Jenkins refuses a ref the repository does not have; its review then
+  promises no build.
 
 #### Runtimes that need eval (experimental, optional)
 
