@@ -349,14 +349,17 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
       return () => older.abort()
     }, [search])
     const choose = (next) => { setBranch(next); ui.setValue({ branch: next }) }
-    // Keep the current branch in the list, also when the search does not match it.
-    const names = [...new Set([branch, ...(refs.names || [])])].filter(Boolean)
+    // A branch the list does not have stays in the select, so it never shows one branch and
+    // sends another. Once the list is there, the select marks it.
+    const names = refs.names || []
+    const missing = branch && !names.includes(branch)
     return html`<div class="source">
       <label>Find a branch
         <input name="search" type="search" value=${search} onInput=${(e) => setSearch(e.currentTarget.value)} />
       </label>
       <label>Branch
         <select name="branch" onChange=${(e) => choose(e.currentTarget.value)}>
+          ${missing ? html`<option value=${branch} selected>${refs.names ? `${branch} (not in the list)` : branch}</option>` : null}
           ${names.map((name) => html`<option selected=${name === branch}>${name}</option>`)}
         </select>
       </label>
@@ -376,6 +379,11 @@ What the recipe covers:
 - Loading and failure have their own text. When the query fails, the person
   can type the name, so a build can still start. The controller still checks
   the name against the repository.
+- A branch the list does not have, such as one deleted since the default
+  was written or one the search leaves out, stays in the select marked
+  "(not in the list)", as in `examples/release.Jenkinsfile`. The select never
+  shows one branch and sends another, and the controller refuses a branch
+  the repository does not have.
 - `search` runs on the controller and `limit` caps the list, so a repository
   with thousands of branches does not fill the page. [Data providers](./data-providers.md#gitrefs)
   lists the other arguments, among them `tags`, `repository`,
