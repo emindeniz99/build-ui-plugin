@@ -97,7 +97,8 @@ public class RefGuard extends QueueTaskDispatcher {
             unexpected = e.getClass().getSimpleName();
         }
         if (!errors.isEmpty()) {
-            LOGGER.warning(() -> "Cancelling a queued build of " + job.getFullName() + ": " + String.join("; ", errors));
+            // One line: a reason can quote a property name of the value, and a line break there would forge a log entry.
+            LOGGER.warning(() -> SharedCalls.oneLine("Cancelling a queued build of " + job.getFullName() + ": " + String.join("; ", errors)));
             // The job's page gets the errors the checks worded. The message of an exception nobody
             // expected may quote a URL with its token, so of that one the page gets the class.
             String shown = unexpected == null ? String.join("; ", errors)

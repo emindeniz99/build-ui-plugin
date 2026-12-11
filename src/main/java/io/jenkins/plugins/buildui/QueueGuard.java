@@ -64,7 +64,8 @@ public class QueueGuard extends Queue.QueueDecisionHandler {
                         ? ui.errorsFor(s.getValue())
                         : List.of("value is not a JSON string but " + value.getClass().getSimpleName());
                 if (!errors.isEmpty()) {
-                    LOGGER.warning(() -> "Not scheduling " + job.getFullName() + ": parameter " + value.getName() + ": " + String.join("; ", errors));
+                    // One line: a reason can quote a property name of the value, and a line break there would forge a log entry.
+                    LOGGER.warning(() -> SharedCalls.oneLine("Not scheduling " + job.getFullName() + ": parameter " + value.getName() + ": " + String.join("; ", errors)));
                     Refusals.record(job, value.getName() + ": " + String.join("; ", errors), actions);
                     return false;
                 }

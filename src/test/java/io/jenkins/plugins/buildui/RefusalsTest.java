@@ -18,12 +18,15 @@ import hudson.security.ACL;
 import hudson.security.ACLContext;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
 import jenkins.model.Jenkins;
 import org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition;
 import org.jenkinsci.plugins.workflow.job.WorkflowJob;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.LogRecorder;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
@@ -125,6 +128,36 @@ class RefusalsTest {
         assertTrue(shown.get(1).getReason().contains("line break"), shown.get(1).getReason());
         for (Refusals.Refusal r : shown) {
             assertFalse(r.getReason().contains("\n"), r.getReason());
+        }
+    }
+
+    @Test
+    void aRefusalIsOneLineInTheLogWhateverTheValuesPropertyNamesHold() throws Exception {
+        // The reason names the property that failed, and whoever starts a build picks the names. A line
+        // break in one started a line of its own in the controller log, which could pass for another entry.
+        FreeStyleProject free = job("free", ALL_TEXT);
+        ExtensionList<FormFrom.Reader> readers = ExtensionList.lookup(FormFrom.Reader.class);
+        readers.removeAll(new ArrayList<>(readers));
+        readers.add((job, path) -> new FormFrom.Files("r1", null, null, null, ALL_TEXT, "{}"));
+        WorkflowJob piped = j.createProject(WorkflowJob.class, "piped");
+        piped.setDefinition(new CpsFlowDefinition("echo 'ran'", true));
+        UiParameterDefinition d = new UiParameterDefinition("CFG");
+        d.setFormFrom("forms/cfg");
+        piped.addProperty(new ParametersDefinitionProperty(d));
+        String value = "{\"line\\nbreak\\r\\nWARNING forged\":1}";
+
+        try (LogRecorder log = new LogRecorder().record(QueueGuard.class, Level.WARNING).record(RefGuard.class, Level.WARNING).capture(10)) {
+            refuse(free, value);
+            // QueueGuard only checks that a formFrom value is JSON; RefGuard checks it against the committed schema.
+            piped.scheduleBuild2(0, new CauseAction(new Cause.UserIdCause()), new ParametersAction(new StringParameterValue("CFG", value)));
+            j.waitUntilNoActivity();
+            assertNull(piped.getLastBuild(), "a value the committed schema refuses ran");
+            assertEquals(List.of("Not scheduling free: parameter CFG: /line break WARNING forged: expected string, got number",
+                            "Cancelling a queued build of piped: CFG: /line break WARNING forged: expected string, got number"),
+                    log.getRecords().stream()
+                            .sorted(java.util.Comparator.comparingLong(LogRecord::getSequenceNumber))
+                            .map(LogRecord::getMessage)
+                            .toList());
         }
     }
 
