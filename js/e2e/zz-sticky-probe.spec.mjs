@@ -4,7 +4,7 @@ import { test } from '@playwright/test';
 import { pipelineJob, build } from './jenkins.mjs';
 
 test('probe sticky bar', async ({ page, request, browserName }) => {
-  const fields = 12;
+  const fields = 7;
   const properties = Object.fromEntries(Array.from({ length: fields }, (_, i) => [`f${i + 1}`, { type: 'string', title: `Field ${i + 1}` }]));
   await pipelineJob(request, 'focus-probe', `
     pipeline { agent none
@@ -25,8 +25,15 @@ test('probe sticky bar', async ({ page, request, browserName }) => {
       let fv = null; try { fv = t.matches(':focus-visible'); } catch (x) { fv = String(x); }
       window.__log.push({ phase, type: e.type, tag: t.tagName, label: t.id || t.name, fv, y: scrollY, top: Math.round(r.top), bottom: Math.round(r.bottom), barTop: b && Math.round(b.top) });
     };
-    document.addEventListener('focusin', rec('doc-capture'), true);
-    window.addEventListener('focusin', rec('win-bubble'));
+    const safe = (f) => (e) => { try { f(e); } catch (x) { window.__log.push({ err: String(x) }); } };
+    const tag = (phase) => (e) => window.__log.push({ phase, type: e.type, composed: e.composed, bubbles: e.bubbles, path: e.composedPath().length, tgt: e.target && e.target.tagName });
+    for (const type of ['focus', 'focusin', 'keydown']) {
+      window.addEventListener(type, safe(tag('win-capture')), true);
+      host.addEventListener(type, safe(tag('host')));
+      host.shadowRoot.addEventListener(type, safe(tag('shadow')), true);
+    }
+    document.addEventListener('focusin', safe(rec('doc-capture')), true);
+    window.addEventListener('focusin', safe(rec('win-bubble')));
     addEventListener('scroll', () => window.__log.push({ phase: 'scroll', y: scrollY }));
     return {
       bar: !!bar, barPos: cs && cs.position, barBottom: cs && cs.bottom, barRect: bar && JSON.stringify(bar.getBoundingClientRect()),
