@@ -20,8 +20,9 @@ history.
   value and a default that fails the schema fails, with a message that names
   the parameter, the errors and where to fix the default. This covers the
   first build of a Pipeline job, which runs before the job has the parameter
-  and so before the queue can check it. The REST API still lists such a
-  default.
+  and so before the queue can check it. That build cannot be given a value,
+  so the message offers a value only for later builds, and only when the
+  job defines the parameter. The REST API still lists such a default.
 - `readUiParameter('NAME')`, a Pipeline step, returns the value as plain
   maps, lists, strings, numbers, booleans and null, which the Pipeline
   sandbox allows with no script approval and no Pipeline Utility Steps. A
@@ -76,8 +77,9 @@ history.
   Jenkins's layout, under the job or the paused build, still with HTTP 400.
   Before, it got one line of plain text on an empty page. Scripts and
   other clients that do not ask for `text/html` keep the plain text. After
-  a refused form, the page says "Go back to the form: it keeps what you
-  entered."
+  a refused form whose page keeps the value, the page says "Go back to the
+  form: it keeps what you entered."; it does not say so for a parameter
+  shown only as the JSON field, or for a form drawn without a job.
 - A missing required property is named at its own place in the value, by
   the title its field is labelled with where the schema gives one:
   `/reason: Reason for the deploy is required`, or `/env: is required`.
@@ -86,7 +88,9 @@ history.
 - After a refused submit, the form opens again with what the user had
   entered, from the Back button or from the job's page, and again after a
   reload, in a sandboxed frame too, with the reason for the refusal above
-  it. Before, it opened with the default. A value entered in the JSON field
+  the parameter it was for. The reason shows only on the form that was
+  refused: Build with Parameters, or that input step. Before, it opened with
+  the default. A value entered in the JSON field
   comes back as well, and a text there that is not JSON comes back as typed
   in the JSON field. The page keeps the submitted value in the browser's
   `sessionStorage` until the form loads without a refusal, and every page
@@ -285,9 +289,12 @@ history.
   what is selected and where the keyboard focus is in forced colours
   (Windows High Contrast) too.
 - The release example keeps a branch or tag that its list lacks, marked
-  "(not in the list)", and while one is chosen it says under the select that
-  Jenkins refuses a ref the repository does not have; its review then
-  promises no build.
+  "(not in the list)". Its lists hold the newest 50 refs, and only `v*`
+  tags, so for such a value it asks `gitRefs` for that name with `search`.
+  Only when the repository does not have it does the form say under the
+  select that Jenkins refuses it, and its review then promises no build.
+  When the answer cannot say, the form says that Jenkins checks the ref when
+  you build.
 
 #### Runtimes that need eval (experimental, optional)
 

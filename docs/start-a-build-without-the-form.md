@@ -49,9 +49,11 @@ Three things hold on every path:
   parameter until that build has run, so it runs with `defaultJson`, and
   nothing checks that default before the build starts. If the Pipeline
   reads `params` and the default fails the schema, the build fails with a
-  message that names the parameter, the errors and the fix. From the
-  second build on, every value is checked before the build starts, the
-  default too.
+  message that names the parameter and the errors. A build that is running
+  cannot be given a value, so for that build the only fix is a default that
+  passes the schema; the message says so, and says that later builds can
+  start with a value instead. From the second build on, every value is
+  checked before the build starts, the default too.
 
 ## `curl` and `buildWithParameters`
 

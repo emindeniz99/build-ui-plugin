@@ -224,7 +224,10 @@ properties: give each field a fallback. Whatever the form shows on screen,
 pass it to `ui.setValue` as well, because Jenkins submits what `setValue`
 got last, not what the fields show. The page keeps the submitted JSON in
 the browser's `sessionStorage` for this, per job and parameter and up to
-256 KiB, and removes it the next time the form loads.
+256 KiB. While Jenkins marks the form refused, every load of it, a reload
+included, puts the value back; once a submit of that form is accepted, the
+next load removes it. A page of another job's form or panel removes it as
+well, and so does closing the tab.
 If `mount` throws, the page shows the error and a JSON textarea, so a build can
 still start. If your module renders custom elements, wait for them with
 `customElements.whenDefined` before you render.

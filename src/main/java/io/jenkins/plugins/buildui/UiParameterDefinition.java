@@ -19,7 +19,6 @@ import io.jenkins.plugins.buildui.json.Json;
 import io.jenkins.plugins.buildui.json.Schema;
 import hudson.security.ACL;
 import hudson.security.ACLContext;
-import jakarta.servlet.http.HttpSession;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -521,46 +520,65 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         return new UiParameterValue(getName(), Json.write(Json.parse(value, "value")), getDescription());
     }
 
+    /**
+     * The field of a parameter's form fields that says whether its page keeps the submitted value for a refused
+     * submit: true where index.jelly loaded host.js for it with a job to keep it under (design.md section 2, rule 7).
+     */
+    static final String KEPT_FIELD = "kept";
+
     @Override
     public ParameterValue createValue(StaplerRequest2 req, JSONObject jo) {
         Object value = jo.get("value");
-        if (value == null) {
-            throw new InvalidValueException("No value for parameter '" + getName() + "'");
+        // host.js keeps at most 256 KiB of characters, the most a value may have.
+        boolean kept = "true".equals(jo.optString(KEPT_FIELD)) && value != null && value.toString().length() <= Json.MAX_CHARS;
+        ParameterValue created;
+        try {
+            if (value == null) {
+                throw new InvalidValueException("No value for parameter '" + getName() + "'");
+            }
+            created = createValue(value.toString());
+        } catch (InvalidValueException e) {
+            throw e.fromForm(getName(), kept);
         }
-        ParameterValue created = createValue(value.toString());
-        // Accepted, so the page has nothing to put back (isRefused). A later parameter of the form may still be refused.
-        HttpSession session = req.getSession(false);
-        if (session != null) {
-            session.removeAttribute(InvalidValueException.REFUSED);
-            session.removeAttribute(InvalidValueException.REFUSED_REASON);
+        // Accepted, so this form's page has nothing to put back (isRefused); another form's refusal stays. A later
+        // parameter of the form may still be refused, and marks the form again.
+        InvalidValueException.Refusal refusal = InvalidValueException.Refusal.of(req);
+        Job<?, ?> job = req.findAncestorObject(Job.class);
+        if (refusal != null && job != null && refusal.job().equals(job.getFullName())
+                && refusal.form().equals(InvalidValueException.formPath(req))) {
+            req.getSession().removeAttribute(InvalidValueException.REFUSED);
         }
         return created;
     }
 
     /**
-     * True from when this session's browser had a value of this job's form refused until a form it submits is
-     * accepted. host.js then puts back what the user had entered, which it keeps in sessionStorage at every submit.
+     * True from when this session's browser had a value of this form refused until a submit of this form is
+     * accepted: the form of this job, and of this page of it (Build with Parameters, or an input step of a build).
+     * host.js then puts back what the user had entered, which it keeps in sessionStorage at every submit. Every
+     * uiParameter of the refused form is marked, so each gets its value back.
      */
     public boolean isRefused() {
-        StaplerRequest2 req = Stapler.getCurrentRequest2();
-        Job<?, ?> job = requestJob();
-        HttpSession session = req == null ? null : req.getSession(false);
-        return job != null && session != null && job.getFullName().equals(session.getAttribute(InvalidValueException.REFUSED));
+        return refusal() != null;
     }
 
     /**
-     * While {@link #isRefused()}, why the controller refused that submit, as its error page said it; else null. The
-     * form's page shows it next to the form it puts back, so whoever pressed Back still sees what to change.
+     * While {@link #isRefused()} and the refused value was this parameter's, why the controller refused it, as its
+     * error page said it; else null. The form's page shows it above this parameter, so whoever pressed Back still
+     * sees what to change, and no other parameter or form claims the reason.
      */
     @CheckForNull
     public String getRefusedReason() {
-        if (!isRefused()) {
-            return null;
-        }
+        InvalidValueException.Refusal refusal = refusal();
+        return refusal != null && refusal.parameter().equals(getName()) ? refusal.reason() : null;
+    }
+
+    /** The refusal of the form this request draws, or null. */
+    @CheckForNull
+    private static InvalidValueException.Refusal refusal() {
         StaplerRequest2 req = Stapler.getCurrentRequest2();
-        HttpSession session = req == null ? null : req.getSession(false);
-        Object reason = session == null ? null : session.getAttribute(InvalidValueException.REFUSED_REASON);
-        return reason instanceof String s ? s : null;
+        InvalidValueException.Refusal refusal = InvalidValueException.Refusal.of(req);
+        Job<?, ?> job = requestJob();
+        return refusal != null && job != null && refusal.isOf(job, InvalidValueException.formPath(req)) ? refusal : null;
     }
 
     /**
@@ -631,19 +649,33 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
                 errors = List.of(e.getMessage());
             }
             if (!errors.isEmpty()) {
-                throw new InvalidValueException(badDefault(errors));
+                throw new InvalidValueException(badDefault(errors, job != null ? job : requestOrOwnerJob()));
             }
         }
         return new UiParameterValue(getName(), normalized(json), getDescription());
     }
 
-    /** What a build that read a default failing the schema is told: the parameter, the errors, and the fix. */
-    String badDefault(List<String> errors) {
+    /**
+     * What a build that read a default failing the schema is told: the parameter, the errors, and the fix. A running
+     * build cannot be given a value, so the default is its only fix; a value is offered only for later builds, and
+     * only when {@code job} defines the parameter, so that a build of it can carry one.
+     */
+    String badDefault(List<String> errors, @CheckForNull Job<?, ?> job) {
+        ParametersDefinitionProperty property = job == null ? null : job.getProperty(ParametersDefinitionProperty.class);
+        boolean defined = property != null && property.getParameterDefinition(getName()) instanceof UiParameterDefinition;
         return "Parameter '" + getName() + "' has no value in this build, and its default fails the schema: "
                 + String.join("; ", errors) + ". Change "
                 + (formFrom == null ? "defaultJson in the Jenkinsfile" : "default.json in '" + formFrom + "'")
-                + " so that it passes the schema, or start the build with a value for " + getName()
-                + ". A Pipeline that reads params reads the default of every parameter the build has no value for.";
+                + " so that it passes the schema; this build cannot be given a value any more."
+                + (defined ? " Later builds can instead start with a value for " + getName() + "." : "")
+                + " A Pipeline that reads params reads the default of every parameter the build has no value for.";
+    }
+
+    /** The request's job, or else the job that holds this definition. */
+    @CheckForNull
+    private Job<?, ?> requestOrOwnerJob() {
+        Job<?, ?> job = requestJob();
+        return job != null ? job : ownerJob();
     }
 
     private FormCode formCode(@CheckForNull Job<?, ?> job) {
