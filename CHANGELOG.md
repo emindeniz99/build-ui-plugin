@@ -123,7 +123,9 @@ history.
   `limit` with a `total` count for paging. The `x-git-ref` schema keyword
   makes the controller reject refs that do not exist, and `x-git-repository`
   limits that check to matching remotes. Remote URLs reach the browser
-  without a user or token. Needs the Git plugin and Build
+  without a user or token. A remote that cannot be listed says why in
+  plain words: authentication failed, unknown host, could not connect or
+  not a Git repository. Needs the Git plugin and Build
   permission. A test compares its lists with Git Parameter's for
   equivalent settings; docs/data-providers.md lists where they differ.
 - Works next to Git Parameter and Active Choices on one form, and after a

@@ -14,6 +14,7 @@ import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
 import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.sun.net.httpserver.HttpServer;
 import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.model.Item;
@@ -31,6 +32,7 @@ import hudson.plugins.git.GitSCM;
 import hudson.plugins.git.UserRemoteConfig;
 import java.io.IOException;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
@@ -802,6 +804,65 @@ class GitRefsProviderTest {
         String message = error.getWebResponse().getContentAsString();
         assertTrue(message.contains("could not list refs of http://127.0.0.1:1/app.git"), message);
         assertFalse(message.contains("s3cr3t"), message);
+    }
+
+    /** A Git server stand-in: 401 under /private/, 404 elsewhere. Close it after use. */
+    private static HttpServer gitServer() throws IOException {
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/private/", exchange -> {
+            exchange.getResponseHeaders().add("WWW-Authenticate", "Basic realm=\"git\"");
+            exchange.sendResponseHeaders(401, -1);
+            exchange.close();
+        });
+        server.createContext("/", exchange -> {
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+        });
+        server.start();
+        return server;
+    }
+
+    private static String errorOf(JenkinsRule j, String job) throws Exception {
+        Page page = rawQuery(j, "{\"job\":\"" + job + "\"}");
+        assertEquals(400, page.getWebResponse().getStatusCode(), job);
+        return JsonMapper.builder().build().readTree(page.getWebResponse().getContentAsString()).get("error").asText();
+    }
+
+    @Test
+    void aRemoteThatCannotBeListedSaysWhyInPlainWords(JenkinsRule j) throws Exception {
+        // The message said only "(GitException)", the class git-client wraps every failure in, so neither the
+        // person at the form nor the admin who reads the WARNING line learnt what to fix.
+        HttpServer server = gitServer();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            Map<String, String> remotes = new java.util.LinkedHashMap<>();
+            remotes.put("auth", base + "/private/shop.git");
+            remotes.put("nothing", base + "/shop.git");
+            remotes.put("refused", "http://127.0.0.1:1/shop.git");
+            remotes.put("unknown", "https://git.example.invalid/shop.git");
+            Map<String, String> reasons = Map.of("auth", "authentication failed", "nothing", "not a Git repository",
+                    "refused", "could not connect", "unknown", "unknown host");
+            for (Map.Entry<String, String> remote : remotes.entrySet()) {
+                j.createFreeStyleProject(remote.getKey()).setScm(new GitSCM(remote.getValue()));
+                assertEquals("could not list refs of " + remote.getValue() + ": " + reasons.get(remote.getKey()),
+                        errorOf(j, remote.getKey()));
+            }
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void theReasonIsBuiltFromTheCausesClassesAndNeverCopiesTheirText() {
+        // JGit's and the JDK's messages can quote the URL with its token; only words built here reach the browser.
+        String token = "https://deploy:s3cr3t@git.example.invalid/shop.git";
+        assertEquals(": unknown host", GitRefsProvider.reason(new IOException("x", new java.net.UnknownHostException(token))));
+        assertEquals(": could not connect", GitRefsProvider.reason(new IOException(token, new java.net.ConnectException("Connection refused"))));
+        assertEquals(": not a Git repository", GitRefsProvider.reason(new org.eclipse.jgit.errors.NoRemoteRepositoryException(
+                new org.eclipse.jgit.transport.URIish(), "not found.")));
+        assertEquals(": authentication failed", GitRefsProvider.reason(new IOException(token + ": not authorized")));
+        assertEquals(": authentication failed", GitRefsProvider.reason(new IOException(token + ": Auth fail")));
+        assertEquals(" (SSLHandshakeException)", GitRefsProvider.reason(new IOException(token, new javax.net.ssl.SSLHandshakeException(token))));
     }
 
     @Test

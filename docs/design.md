@@ -1460,7 +1460,17 @@ version), read in its source and run in the test.
    schema node as `x-git-ref` and passes it to `RefLookup.hasRef`, on the
    request thread for the form and `buildWithParameters` and in `RefGuard`
    for queued builds (section 5).
-4. `Globs` matches without `java.util.regex`. It walks the glob and keeps
+4. A listing that fails throws `could not list refs of <URL>: <reason>`,
+   the URL without its user part. `GitRefsProvider.reason` builds the
+   reason from the chain of causes: `UnknownHostException`, a refused or
+   timed-out connection and JGit's `NoRemoteRepositoryException` by class,
+   authentication by the words of JGit's message, which is read and never
+   copied, because it can quote the URL with its token; anything else
+   gives the class of the innermost cause. Before, every failure read
+   `(GitException)`, the class git-client wraps them all in (Tested:
+   `GitRefsProviderTest`, against a local HTTP server that answers 401 and
+   404, a closed port and an `.invalid` host).
+5. `Globs` matches without `java.util.regex`. It walks the glob and keeps
    only the last `*` to retry from, so a match costs at most glob length
    times name length steps.
 

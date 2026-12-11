@@ -159,7 +159,7 @@ To see your form while a query runs and after one fails, add `"$delay"` or
 {
   "gitRefs": { "$cases": [
     { "args": { "tags": "v*" }, "$delay": 1500, "answer": { "branches": [], "tags": [], "total": { "branches": 0, "tags": 0 } } },
-    { "$error": "could not list refs of https://git.example.com/app.git (TransportException)" }
+    { "$error": "could not list refs of https://git.example.com/app.git: authentication failed" }
   ] },
   "dataSources": { "$delay": 300, "providers": ["gitRefs"], "argoCdServers": [] }
 }

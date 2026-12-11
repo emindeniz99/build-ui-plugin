@@ -50,6 +50,16 @@ user or token (`https://user:token@host/repo.git`) reaches the browser as
 the job, works once the job has checked out at least once, caches each
 repository's refs for 30 seconds, and needs the Git plugin.
 
+When a remote cannot be listed, the query fails with the remote's URL and the
+reason in Jenkins's own words, never the text of a Git or Java error, which
+can quote a token: `could not list refs of https://git.example.com/app.git:
+authentication failed`. The reasons are `authentication failed`, `unknown
+host`, `could not connect` and `not a Git repository`; a host may also give
+the last for a private repository the credential cannot see. Any other
+failure names the class of its innermost cause, such as
+`(SSLHandshakeException)`. A submitted `x-git-ref` value that cannot be
+checked is refused with the same message.
+
 | Argument | Default | Meaning |
 |---|---|---|
 | `job` | required | Full name of the job, usually `ui.job` |
