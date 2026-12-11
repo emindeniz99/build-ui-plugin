@@ -20,8 +20,9 @@ history.
   value and a default that fails the schema fails, with a message that names
   the parameter, the errors and where to fix the default. This covers the
   first build of a Pipeline job, which runs before the job has the parameter
-  and so before the queue can check it. The REST API still lists such a
-  default.
+  and so before the queue can check it. That build cannot be given a value,
+  so the message offers a value only for later builds, and only when the
+  job defines the parameter. The REST API still lists such a default.
 - `readUiParameter('NAME')`, a Pipeline step, returns the value as plain
   maps, lists, strings, numbers, booleans and null, which the Pipeline
   sandbox allows with no script approval and no Pipeline Utility Steps. A

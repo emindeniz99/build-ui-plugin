@@ -631,19 +631,33 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
                 errors = List.of(e.getMessage());
             }
             if (!errors.isEmpty()) {
-                throw new InvalidValueException(badDefault(errors));
+                throw new InvalidValueException(badDefault(errors, job != null ? job : requestOrOwnerJob()));
             }
         }
         return new UiParameterValue(getName(), normalized(json), getDescription());
     }
 
-    /** What a build that read a default failing the schema is told: the parameter, the errors, and the fix. */
-    String badDefault(List<String> errors) {
+    /**
+     * What a build that read a default failing the schema is told: the parameter, the errors, and the fix. A running
+     * build cannot be given a value, so the default is its only fix; a value is offered only for later builds, and
+     * only when {@code job} defines the parameter, so that a build of it can carry one.
+     */
+    String badDefault(List<String> errors, @CheckForNull Job<?, ?> job) {
+        ParametersDefinitionProperty property = job == null ? null : job.getProperty(ParametersDefinitionProperty.class);
+        boolean defined = property != null && property.getParameterDefinition(getName()) instanceof UiParameterDefinition;
         return "Parameter '" + getName() + "' has no value in this build, and its default fails the schema: "
                 + String.join("; ", errors) + ". Change "
                 + (formFrom == null ? "defaultJson in the Jenkinsfile" : "default.json in '" + formFrom + "'")
-                + " so that it passes the schema, or start the build with a value for " + getName()
-                + ". A Pipeline that reads params reads the default of every parameter the build has no value for.";
+                + " so that it passes the schema; this build cannot be given a value any more."
+                + (defined ? " Later builds can instead start with a value for " + getName() + "." : "")
+                + " A Pipeline that reads params reads the default of every parameter the build has no value for.";
+    }
+
+    /** The request's job, or else the job that holds this definition. */
+    @CheckForNull
+    private Job<?, ?> requestOrOwnerJob() {
+        Job<?, ?> job = requestJob();
+        return job != null ? job : ownerJob();
     }
 
     private FormCode formCode(@CheckForNull Job<?, ?> job) {

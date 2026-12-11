@@ -1,10 +1,12 @@
 package io.jenkins.plugins.buildui;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.model.ParametersAction;
 import hudson.model.Result;
 import hudson.model.StringParameterValue;
+import java.util.List;
 import org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition;
 import org.jenkinsci.plugins.workflow.job.WorkflowJob;
 import org.jenkinsci.plugins.workflow.job.WorkflowRun;
@@ -23,8 +25,8 @@ class DefaultInBuildTest {
 
     static final String SCHEMA = "{\"type\":\"object\",\"required\":[\"env\"],\"properties\":{\"env\":{\"type\":\"string\"}}}";
     static final String REASON = "Parameter 'CFG' has no value in this build, and its default fails the schema:"
-            + " /env: is required. Change defaultJson in the Jenkinsfile so that it passes the schema,"
-            + " or start the build with a value for CFG.";
+            + " /env: is required. Change defaultJson in the Jenkinsfile so that it passes the schema;"
+            + " this build cannot be given a value any more. Later builds can instead start with a value for CFG.";
 
     private JenkinsRule j;
 
@@ -70,6 +72,23 @@ class DefaultInBuildTest {
         job.setDefinition(new CpsFlowDefinition("properties([parameters([uiParameter(name: 'CFG', schema: '" + SCHEMA
                 + "', defaultJson: '{\"env\":\"dev\"}')])])\necho \"CFG=${params.CFG}\"\n", true));
         j.assertLogContains("CFG={\"env\":\"dev\"}", j.buildAndAssertSuccess(job));
+    }
+
+    /**
+     * The build that read the default is running and can no longer get a value, so the message offers one only for
+     * later builds, and only where the job defines the parameter: before, it told the first build to start with a
+     * value, which no build that has started can do.
+     */
+    @Test
+    void aValueIsOfferedOnlyForLaterBuildsOfAJobThatDefinesTheParameter() throws Exception {
+        UiParameterDefinition loose = new UiParameterDefinition("CFG");
+        loose.setSchema(SCHEMA);
+        String withoutJob = loose.badDefault(List.of("/env: is required"), null);
+        assertTrue(withoutJob.contains("this build cannot be given a value any more."), withoutJob);
+        assertFalse(withoutJob.contains("with a value"), withoutJob);
+        WorkflowJob other = j.createProject(WorkflowJob.class, "without-cfg");
+        assertFalse(loose.badDefault(List.of("/env: is required"), other).contains("with a value"));
+        // The first build's job defines the parameter by the time params reads it (REASON, in the test above).
     }
 
     /** {@link UiParameterDefinition#readByPipelineParams()} names workflow-cps's class by its name; this fails if it moves. */
