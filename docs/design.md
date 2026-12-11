@@ -115,7 +115,12 @@ Lifecycle rules:
    While any form on the page is busy, the host holds the submit of the
    form around it: before, Build pressed under "Loading the form…" started
    a build with the default nobody had seen (round-3 UX review, R3-UX-2;
-   Tested, `e2e/host.spec.mjs`, on the page and in the frame). A form
+   Tested, `e2e/host.spec.mjs`, on the page and in the frame). A submit by
+   a button named `abort` goes through: pipeline-input-step puts its Abort
+   (`<f:submit name="abort">`) in the form with Proceed, and Abort sends no
+   value, so holding it only kept someone from stopping the build until the
+   form had loaded (2026-12-11 review; Tested, `e2e/host.spec.mjs`, on the
+   page and in the frame). A form
    still busy after 5 s, because its code has not arrived or its `mount`
    has not returned, gets a button "Enter the value as JSON instead" after
    it, the control the page draws next to a simpler form (section 3), and

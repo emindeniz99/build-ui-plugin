@@ -58,7 +58,8 @@ history.
   will be, in a sandboxed frame too. Before, it showed the raw JSON field,
   or nothing for a sandboxed form. The JSON field comes back when a form
   cannot load. Build does nothing until the form has loaded, so it cannot
-  start a build with a default nobody has seen. A form still loading after
+  start a build with a default nobody has seen; an input step's Abort still
+  works meanwhile. A form still loading after
   5 s gets a button that gives up the form for the JSON field, which Build
   then sends, also in Firefox and Safari while the form's code has not
   arrived. A form whose `mount` returns after that button can no longer
