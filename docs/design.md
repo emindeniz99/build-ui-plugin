@@ -133,6 +133,22 @@ Lifecycle rules:
    (the flag is one per session); a root without a job, as in core's lazy
    Build dialog; a parameter that shows only the JSON textarea, where
    `host.js` does not run.
+8. Characters typed in a field of the form stay in the form. Outside the
+   shadow root a key event's target is the form's element, not the field,
+   so page shortcuts that skip typing in fields (Jenkins's "/" focuses
+   search) fired while someone typed "feature/x". The host stops a key that
+   types one character ("/", Ctrl+K) when it comes from an input, textarea,
+   select or editable element; Escape, arrows and Enter still reach the
+   module's listeners and the page (Tested, `e2e/build-ui.spec.mjs`).
+9. A field that takes keyboard focus scrolls clear of Jenkins's sticky
+   Build bar (`#bottom-sticker`). Firefox and WebKit can leave it under the
+   bar, `scroll-margin-block` or not, so the host scrolls it clear on
+   `focusin`, before the browser's own scroll, which then finds it in view.
+   It listens on the shadow root, because focus that moves inside it fires
+   no `focusin` on the host, which stays focused. It skips a sandboxed
+   frame (one tall element) and a focus that does not match
+   `:focus-visible` (a scroll under the pointer can lose a mouse click)
+   (Tested, `e2e/accessibility.spec.mjs`, in three engines).
 
 Authoring rule (Tested): `js/scripts/check.mjs` reports `import` statements in
 job code as errors. That is a dependency policy, not a security control; code

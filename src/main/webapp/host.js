@@ -187,18 +187,12 @@ async function mountOne(el) {
       try { if (textarea.value.length <= 262144) sessionStorage.setItem(key, textarea.value); } catch { /* no storage */ }
     }, { signal });
   }
-  // Outside the shadow root a key event's target is this host, not the field, so
-  // page shortcuts that skip typing in fields (Jenkins's "/" focuses search) would
-  // fire while someone types "feature/x". Character keys typed in a field ("/",
-  // Ctrl+K) stay in the form; Escape, arrows and Enter reach the module's listeners.
+  // Characters typed in a field stay out of the page's shortcuts (design.md 2, rule 8).
   el.addEventListener('keydown', (e) => {
     const t = e.composedPath()[0];
     if (e.key?.length === 1 && t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) e.stopPropagation();
   });
-  // Firefox and WebKit can leave a field that takes keyboard focus under Jenkins's sticky Build bar, scroll-margin
-  // or not. Scroll it clear before the browser's own scroll, which then finds it in view. Not a sandbox frame (one
-  // tall element), not a mouse press (a scroll under the pointer can lose the click). On the shadow root: focus that
-  // moves inside it fires no focusin on the host, which stays focused.
+  // A field that takes keyboard focus scrolls clear of the sticky Build bar (design.md 2, rule 9).
   shadow.addEventListener('focusin', (e) => {
     const t = e.composedPath()[0];
     const bar = document.getElementById('bottom-sticker');
