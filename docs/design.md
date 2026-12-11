@@ -375,7 +375,9 @@ did not mount and the test failed; with the fixed file served to Chromium
   most 20 s for it (section 17, Calls to other servers).
   For every queued build, `RefGuard` (a `QueueTaskDispatcher`) keeps the
   item blocked while a pool thread lists the refs, then lets it run or
-  cancels it. A cancelled build never starts and takes no build number; the
+  cancels it. When queued builds already list as many repositories as
+  section 17 allows, the item stays blocked and is checked again later; it
+  is not cancelled. A cancelled build never starts and takes no build number; the
   reason is in the controller log and on the job's page (below), and a
   waiting `build` step fails.
 - A `formFrom` schema lives in the repository, so it follows the same rule
@@ -651,7 +653,7 @@ LTS line. Every raise goes in `CHANGELOG.md`.
 Size budgets (gzip): host 6 KB, sandbox boot script 2.5 KB, `preact11-htm3`
 8 KB, `schema-form` 9 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 68 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 5.5, 2.4, 6.7, 7.4, 23.4, 19.5 and 66.7 KB
+taken in the commit that raises it. Today: 5.5, 2.4, 6.7, 7.6, 23.4, 19.5 and 66.7 KB
 (Vue 3.5.46 and Alpine 3.17.6). The host
 budget went from 3 to 4 KB with the sandbox, whose frame setup and message
 handling added 1 KB to `host.js`, and to 4.5 KB with `jenkins-look.css`,
@@ -1578,14 +1580,14 @@ configured source make:
   timer still could (measured by hand on 2.541.1, 2026-12-10). Decision,
   2026-12-10: on the job's own `build` and `buildWithParameters` the
   request skips a ref check it may not make, because `RefGuard` checks
-  every queued value without those limits. The request counts as one of
-  those two only when its last ancestor is the job and its URL ends in
-  `/build` or `/buildWithParameters`, with or without a trailing slash,
-  read as `onlyLooks()` reads it. Every other request keeps refusing: an
-  `input` step has no queue item, and an endpoint of another plugin is not
-  known to queue, also a `do` method on a job class of another plugin,
-  whose last ancestor is the job as well (round-3 security review, Q1)
-  (Tested:
+  every queued value without the forms' limits (it has its own, below).
+  The request counts as one of those two only when its last ancestor is
+  the job and its URL ends in `/build` or `/buildWithParameters`, with or
+  without a trailing slash, read as `onlyLooks()` reads it. Every other
+  request keeps refusing: an `input` step has no queue item, and an
+  endpoint of another plugin is not known to queue, also a `do` method on
+  a job class of another plugin, whose last ancestor is the job as well
+  (round-3 security review, Q1) (Tested:
   `GitRefsProviderTest.aBuildStartedWhileCallsArePausedIsCheckedInTheQueueAndNotRefused`,
   `anInputStepRefusesATagItCannotCheckWhileCallsArePaused`,
   `anotherEndpointOnTheJobRefusesATagItCannotCheckWhileCallsArePaused`;
@@ -1611,9 +1613,53 @@ configured source make:
   next asker starts another, and the old call's late failure is not
   remembered, so a server that is back answers. Forms start at most 16
   listings a minute, a quarter of them per signed-in user, which bounds
-  the hung threads at 160. And a queue check is never turned away by a
-  limit, because `RefGuard` cancels the build when its check fails; it
-  waits at most 60 s, then cancels with the reason (before: 10 minutes).
+  the hung threads at 160. And queue checks start at most 16 listings a
+  minute of their own, half of them for one repository, which bounds their
+  hung threads at another 160. A check that did list waits at most 60 s,
+  then cancels the build with the reason (before: 10 minutes).
+- Queue checks and their bound. Until 2026-12-11 a queue check was
+  outside every limit and outside the pause, and a Build click over a
+  limit or during a pause became one; a listing given up at 60 s was
+  started again by the next queued build of that job, so one busy job
+  could hold 10 threads and the queue had no bound at all (role review
+  round 3, R3-DEVOPS-3; counted by reading the code, the hang itself not
+  run). Decision, 2026-12-11: `SharedCalls` counts the calls that
+  Jenkins itself starts (no Stapler request on the thread, which is how
+  `RefGuard` asks) apart from the forms' calls, with the same number,
+  `GitRefsProvider.MAX_LISTINGS` = 16. A call counts until it ends or is
+  60 s old, as a form's does, and one `what` (one repository URL for
+  Git) takes at most half. The next queue check that would start a
+  listing is told `TryLater` at once and asks nothing. `RefGuard` keeps
+  that item blocked with "Waiting to check its parameters: queued builds
+  already list as many Git repositories as Jenkins allows at one time"
+  and runs its check again 5 s later, the period of the queue's own
+  maintenance. The item is not cancelled: nothing was asked, so nothing
+  is known about its value, and the role review asked for a wait over a
+  cancel when the repository did not answer (round 2, author A1). A
+  check that joins a listing already running, or finds the refs cached
+  or the failure remembered, takes no place. The pause
+  (`maxWaiting` = 0) still stops only the forms' calls: an admin who
+  pauses forms did not ask for a deploy freeze (round 3, devops Q1).
+  Tested: `GitRefsProviderTest.queueChecksStartABoundedNumberOfListingsAndABuildOverTheBoundWaitsItsTurn`
+  (17 builds on a Git server that accepts and never answers: 8 listings
+  of one repository and one build waiting, then 16 listings, and a build
+  of a repository that answers waits until the hung listings end, then
+  starts; it fails when the count is removed), and
+  `SharedCallsTest.queueChecksStartOnlySoManyCallsTooAndOneServerHalfOfThem`.
+  Rejected: sharing the forms' 16. Forms would hold back a timer's or a
+  `build` step's build, and 300 queued builds would answer every form
+  on the controller with 503 for as long as they wait. Rejected: counting
+  a hung listing until its thread ends. That is the tighter bound on
+  threads, but one server that hangs would stop every `x-git-ref` build
+  on the controller for git-client's 10 minutes. Rejected: cancelling the
+  build over the bound; a full count says nothing about its value.
+  Limits: the two counts together bound hung listing threads at about
+  320, not 160. A queued build whose listing already runs still waits
+  for it on a pool thread of its own, at most 60 s, one per such build,
+  and a build that waits for a place takes a pool thread for a moment
+  every 5 s. Which waiting build gets a freed place first is not defined
+  (Assumption: about queue order, since the queue asks blocked items in
+  order; not tested).
 - The log gets two lines per outage, not one per call. `SharedCalls` keeps
   what fails by the name of the work and the server ("asking data source
   'pods'", "listing refs of <URL without its user part>"). The first

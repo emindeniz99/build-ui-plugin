@@ -29,7 +29,10 @@ import org.kohsuke.accmod.restrictions.NoExternalUse;
  * and reading the folder contact the repository and can take minutes, while
  * Jenkins asks queue extensions with the lock for the whole queue held. So the
  * item waits, blocked, while a pool thread does it; a value that fails, or a
- * repository that cannot be read, cancels the item before it starts.
+ * repository that cannot be read, cancels the item before it starts. Queue
+ * checks start a bounded number of listings ({@link SharedCalls.TryLater}):
+ * an item over that bound stays blocked and its check runs again after
+ * {@link #RETRY_MILLIS}, because nothing is known yet about its value.
  */
 @Extension
 @Restricted(NoExternalUse.class)
@@ -37,8 +40,27 @@ public class RefGuard extends QueueTaskDispatcher {
 
     private static final Logger LOGGER = Logger.getLogger(RefGuard.class.getName());
 
-    /** Queue item ID to the errors its check found; removed when the item leaves the queue. */
-    private static final Map<Long, CompletableFuture<List<String>>> CHECKS = new ConcurrentHashMap<>();
+    /** Queue item ID to what its check found; removed when the item leaves the queue. */
+    private static final Map<Long, CompletableFuture<Outcome>> CHECKS = new ConcurrentHashMap<>();
+
+    /**
+     * How long an item whose check found no place to list refs waits before it
+     * is checked again: the queue's own maintenance runs every 5 s.
+     */
+    static final long RETRY_MILLIS = 5_000;
+
+    /** The errors a check found, or, when it found no place to list refs, when to check again (else 0). */
+    private record Outcome(List<String> errors, long retryAt) {}
+
+    static final String WAITING_FOR_A_PLACE = "Waiting to check its parameters: queued builds already list"
+            + " as many Git repositories as Jenkins allows at one time";
+
+    private static final CauseOfBlockage WAITING = new CauseOfBlockage() {
+        @Override
+        public String getShortDescription() {
+            return WAITING_FOR_A_PLACE;
+        }
+    };
 
     private static final CauseOfBlockage CHECKING = new CauseOfBlockage() {
         @Override
@@ -57,14 +79,25 @@ public class RefGuard extends QueueTaskDispatcher {
             return null;
         }
         long id = item.getId();
-        CompletableFuture<List<String>> check = CHECKS.computeIfAbsent(id, key -> {
-            CompletableFuture<List<String>> f = CompletableFuture.supplyAsync(() -> check(id, job, values), Computer.threadPoolForRemoting);
+        long now = System.currentTimeMillis();
+        CompletableFuture<Outcome> check = CHECKS.compute(id, (key, old) -> {
+            Outcome done = old == null ? null : old.getNow(null);
+            if (old != null && (done == null || done.retryAt() == 0 || now < done.retryAt())) {
+                return old;
+            }
+            CompletableFuture<Outcome> f = CompletableFuture.supplyAsync(() -> check(id, job, values), Computer.threadPoolForRemoting);
             // Only after the future is done, or the next pass would still see it running.
             f.thenRun(() -> Queue.getInstance().scheduleMaintenance());
             return f;
         });
-        List<String> errors = check.getNow(null);
-        return errors == null || !errors.isEmpty() ? CHECKING : null;
+        Outcome outcome = check.getNow(null);
+        if (outcome == null) {
+            return CHECKING;
+        }
+        if (outcome.retryAt() != 0) {
+            return WAITING;
+        }
+        return outcome.errors().isEmpty() ? null : CHECKING;
     }
 
     private static Map<UiParameterDefinition, String> refValues(Job<?, ?> job, Queue.Item item) {
@@ -85,11 +118,14 @@ public class RefGuard extends QueueTaskDispatcher {
     }
 
     /** Runs on a pool thread, never under the queue lock. */
-    private static List<String> check(long id, Job<?, ?> job, Map<UiParameterDefinition, String> values) {
+    private static Outcome check(long id, Job<?, ?> job, Map<UiParameterDefinition, String> values) {
         List<String> errors = new ArrayList<>();
         String unexpected = null;
         try {
             values.forEach((ui, json) -> ui.queueErrorsFor(json, job).forEach(e -> errors.add(ui.getName() + ": " + e)));
+        } catch (SharedCalls.TryLater e) {
+            // Nothing was asked, so the value is not known to be wrong: the item waits and is checked again.
+            return new Outcome(List.of(), System.currentTimeMillis() + RETRY_MILLIS);
         } catch (RuntimeException | StackOverflowError e) {
             // Also an Error: a check that ends without a list leaves the item blocked for good, with no reason shown.
             errors.add("could not check against the repository ("
@@ -112,7 +148,19 @@ public class RefGuard extends QueueTaskDispatcher {
                 }
             });
         }
-        return errors;
+        return new Outcome(errors, 0);
+    }
+
+    /** Queued items whose last check found no place to list refs. For tests. */
+    static int waitingForAPlace() {
+        int n = 0;
+        for (CompletableFuture<Outcome> check : CHECKS.values()) {
+            Outcome outcome = check.getNow(null);
+            if (outcome != null && outcome.retryAt() != 0) {
+                n++;
+            }
+        }
+        return n;
     }
 
     @Extension

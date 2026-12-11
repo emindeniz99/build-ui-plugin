@@ -86,11 +86,13 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
     private record Cached(long at, Map<String, String> refs) {}
 
     /**
-     * Listings that forms may start in a minute. A listing that hangs keeps its
-     * pool thread until git-client's timeout (10 minutes by default, and
-     * nothing can interrupt it), so this bounds those threads at ten times
-     * the number. A queue check is not counted: it must not lose its build
-     * to someone else's forms.
+     * Listings that forms may start in a minute, and as many again for queue
+     * checks. A listing that hangs keeps its pool thread until git-client's
+     * timeout (10 minutes by default, and nothing can interrupt it), so this
+     * bounds those threads at ten times the number for each. The two counts
+     * are apart: someone else's forms must not hold back a queued build, and
+     * queued builds must not turn forms away. A queued build over its count
+     * waits in the queue ({@link RefGuard}).
      */
     static final int MAX_LISTINGS = 16;
 
@@ -327,6 +329,11 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
                 oldestFirst.remove();
             }
         }
+    }
+
+    /** Listings in flight that askers still share. For tests. */
+    static int listingsRunning() {
+        return LISTINGS.running();
     }
 
     static int cacheSize() {

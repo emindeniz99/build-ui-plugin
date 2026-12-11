@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import com.cloudbees.plugins.credentials.CredentialsProvider;
 import com.cloudbees.plugins.credentials.CredentialsScope;
@@ -45,6 +46,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import java.util.stream.StreamSupport;
 import jenkins.model.Jenkins;
 import jenkins.security.QueueItemAuthenticator;
@@ -598,6 +601,92 @@ class GitRefsProviderTest {
         } finally {
             closer.shutdownNow();
             held.forEach(GitRefsProviderTest::close);
+        }
+    }
+
+    @Test
+    void queueChecksStartABoundedNumberOfListingsAndABuildOverTheBoundWaitsItsTurn(JenkinsRule j) throws Exception {
+        // Queue checks were outside every limit. A listing that hangs keeps its pool thread for git-client's
+        // ten minutes, so timer builds of 300 branch jobs on a Git server that hangs held 300 threads of the
+        // pool that agent channels use, and a Build click over the forms' limit became one more. Over the
+        // bound a build waits in the queue: nothing is known about its value yet, so it is not cancelled.
+        waitFor(() -> GitRefsProvider.listingsRunning() == 0, () -> GitRefsProvider.listingsRunning() + " listings of earlier tests still run");
+        int places = GitRefsProvider.MAX_LISTINGS;
+        int half = places / 2;
+        List<Socket> held = new CopyOnWriteArrayList<>();
+        List<QueueTaskFuture<FreeStyleBuild>> onTheHungServer = new ArrayList<>();
+        try (ServerSocket tarpit = new ServerSocket(0, 100, InetAddress.getLoopbackAddress())) {
+            Thread acceptor = new Thread(() -> {
+                try {
+                    while (true) {
+                        // Accepts and never answers.
+                        held.add(tarpit.accept());
+                    }
+                } catch (IOException e) {
+                    // closed by the test
+                }
+            });
+            acceptor.setDaemon(true);
+            acceptor.start();
+            String server = "http://127.0.0.1:" + tarpit.getLocalPort();
+            Supplier<String> state = () -> GitRefsProvider.listingsRunning() + " listings run, "
+                    + RefGuard.waitingForAPlace() + " builds wait for a place";
+
+            // One repository takes at most half of the places, so the builds of a server that hangs leave room for others.
+            for (int i = 0; i <= half; i++) {
+                onTheHungServer.add(refJob(j, "cap-a" + i, server + "/a.git").scheduleBuild2(0, tagValue()));
+            }
+            waitFor(() -> GitRefsProvider.listingsRunning() == half && RefGuard.waitingForAPlace() == 1, state);
+
+            for (int i = 0; i < half; i++) {
+                onTheHungServer.add(refJob(j, "cap-b" + i, server + "/b.git").scheduleBuild2(0, tagValue()));
+            }
+            waitFor(() -> GitRefsProvider.listingsRunning() == places && RefGuard.waitingForAPlace() == 1, state);
+
+            // Every place is taken. A repository that would answer at once waits too: nothing says so beforehand.
+            FreeStyleProject fine = refJob(j, "cap-fine", repo.toUri().toString());
+            QueueTaskFuture<FreeStyleBuild> waiting = fine.scheduleBuild2(0, tagValue());
+            assertNotNull(waiting);
+            waitFor(() -> RefGuard.waitingForAPlace() == 2, state);
+            assertEquals(places, GitRefsProvider.listingsRunning(), state.get());
+            assertNull(fine.getLastBuild(), "a build over the bound must wait, not start unchecked");
+
+            // The hung listings end and give their places back: the waiting build is checked and starts.
+            held.forEach(GitRefsProviderTest::close);
+            tarpit.close();
+            FreeStyleBuild started = waiting.getStartCondition().get(60, TimeUnit.SECONDS);
+            j.waitForCompletion(started);
+        } finally {
+            held.forEach(GitRefsProviderTest::close);
+        }
+        // The refs of the server that hung could not be listed, so its builds were cancelled and never started.
+        for (QueueTaskFuture<FreeStyleBuild> build : onTheHungServer) {
+            assertNotNull(build);
+            assertThrows(CancellationException.class, () -> build.get(60, TimeUnit.SECONDS));
+        }
+    }
+
+    private static FreeStyleProject refJob(JenkinsRule j, String name, String url) throws Exception {
+        FreeStyleProject job = j.createFreeStyleProject(name);
+        job.setScm(new GitSCM(url));
+        UiParameterDefinition d = new UiParameterDefinition("CFG");
+        d.setSchema("{\"type\":\"object\",\"properties\":{\"tag\":{\"type\":\"string\",\"x-git-ref\":\"tag\"}}}");
+        job.addProperty(new ParametersDefinitionProperty(d));
+        return job;
+    }
+
+    private static ParametersAction tagValue() {
+        return new ParametersAction(new StringParameterValue("CFG", "{\"tag\":\"v1.0\"}"));
+    }
+
+    /** Waits up to 30 s for {@code done}, then fails with {@code state}. */
+    private static void waitFor(BooleanSupplier done, Supplier<String> state) throws InterruptedException {
+        long end = System.currentTimeMillis() + 30_000;
+        while (!done.getAsBoolean()) {
+            if (System.currentTimeMillis() > end) {
+                fail("waited 30 s: " + state.get());
+            }
+            Thread.sleep(100);
         }
     }
 

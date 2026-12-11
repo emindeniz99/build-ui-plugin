@@ -148,7 +148,11 @@ history.
   requests wait for other servers at a time, one user or one server takes
   at most half of those places, and the next request gets HTTP 503. A Git
   listing that hangs is given up after 60 seconds, so a server that is back
-  answers the next request. Setting
+  answers the next request. Checks of queued builds have a count of their
+  own: at most 16 Git listings in flight, 8 for one repository, a listing
+  that hangs giving its place back after 60 seconds. A queued build over
+  it is not cancelled; it waits in the queue as "Waiting to check its
+  parameters" and is checked again a few seconds later. Setting
   `io.jenkins.plugins.buildui.SharedCalls.maxWaiting` to 0 pauses the calls
   forms make to other servers. A build someone starts during the pause, or
   while a limit is reached, is not refused for an `x-git-ref` value nobody
