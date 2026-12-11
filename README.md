@@ -168,6 +168,26 @@ file under *Manage Jenkins* » *Plugins* » *Advanced settings*.
 The settings, the limits the controller enforces, the logs, upgrades and
 removal are in [docs/admin.md](./docs/admin.md).
 
+## Where to go next
+
+| To | Read |
+|---|---|
+| Write a form: the fields, `formFrom`, Jenkins as code, the module contract, the runtimes, panels, approval, the sandbox, validation | [Form reference](./docs/reference.md) |
+| Read data in a form: `jenkinsRuns`, `gitRefs`, `argoCdApp`, data sources an admin configures | [Data providers](./docs/data-providers.md) |
+| Copy a recipe: dependent options, a field shown or hidden, a field required when another has a value, several values, a branch picker, live status | [Cookbook](./docs/cookbook.md) |
+| Use the value in the Pipeline | [Cookbook: Read the value in the Pipeline](./docs/cookbook.md#read-the-value-in-the-pipeline) |
+| Check, preview and type-check a form, also in your own repository | [Check, preview and type-check a form](./docs/tools.md) |
+| Start a build without the form: `curl`, the `build` step, the CLI, timers | [Start a build without the form](./docs/start-a-build-without-the-form.md) |
+| Know what the person who starts a build sees while a form loads, fails or waits | [Start a build from a form](./docs/using-a-form.md) |
+| Move from Active Choices or Extended Choice Parameter | [Coming from Active Choices](./docs/coming-from-active-choices.md) |
+| Move from Git Parameter | [Coming from Git Parameter](./docs/data-providers.md#coming-from-git-parameter) |
+| Run the plugin on a controller | [For the person who runs the controller](./docs/admin.md) |
+| Decide who may write forms, and which switches to turn on | [Security: who is trusted with what](./docs/security.md) |
+| Report a vulnerability | [`SECURITY.md`](./SECURITY.md) |
+| Add a data provider or a library from another plugin | [Extending build-ui](./docs/extending.md) |
+| Read why it works this way, with the measurements | [`docs/design.md`](./docs/design.md) |
+| See what changed | [`CHANGELOG.md`](./CHANGELOG.md) |
+
 ## Notes / learnings
 
 - [`MEMORY.md`](./MEMORY.md) holds the current state and the decisions log.
