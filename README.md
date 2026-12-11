@@ -390,16 +390,26 @@ for other forms"), and `ui.watch` asks again later.
   6.7 KB gzipped.
 - `none`: `runtime` is `{}`; write plain DOM code.
 - `schema-form`: needs no module, and no `runtime` line either: a parameter
-  with a `schema` and no `module` and no `html` gets it, so
-  `uiParameter(name: 'CFG', schema: '{"type":"object", ...}')` is a whole
-  form. It draws the form from `schema`: `enum` as a select, `boolean` as a
+  with a `schema` and no `module` and no `html` gets it. This is a whole
+  form:
+
+  ```groovy
+  uiParameter(name: 'CFG', defaultJson: '{"env":"dev"}', schema: '''{"type": "object", "required": ["env"],
+    "properties": {"env": {"title": "Environment", "description": "Where the build deploys", "enum": ["dev", "prod"]}}}''')
+  ```
+
+  It draws the form from `schema`: `enum` as a select, `boolean` as a
   checkbox, numbers as number inputs, strings as text inputs
   (`"x-widget": "textarea"` for several lines), arrays of `enum` as checkbox
-  groups, objects as fieldsets. A property's label is its `title`, or its
-  name. A property with `"x-show-if": { "deploy": true }` appears only while
-  its sibling matches, and its value is dropped while hidden, from the
-  initial value too. A boolean nobody touched is `false`, as its unchecked
-  box shows.
+  groups, objects as fieldsets. A field's label is its property's `title`,
+  or the property's name when it has none, and its `description` shows
+  under the field. Each property in `required` is marked as required. Give
+  the parameter a `defaultJson` that passes the schema: without one the
+  default is `{}`, which lacks every required property, and the checker
+  warns. A property with `"x-show-if": { "deploy": true }` appears only
+  while its sibling matches, and its value is dropped while hidden, from
+  the initial value too. A boolean nobody touched is `false`, as its
+  unchecked box shows.
 - `alpine3-csp`: Alpine 3.17.6, CSP build. `runtime` holds `Alpine` and
   `start(root)`, which starts Alpine inside the form and returns the cleanup.
   23.4 KB gzipped. Expressions in `html` are property paths and simple calls,
