@@ -213,15 +213,25 @@ async function mountOne(el) {
     if (typeof cleanup === 'function') cleanup();
   };
   el.buildUiUnmount = unmount;
-  // Next to the simpler form the page draws while a form's code waits for approval: the way to the JSON field.
-  const asJson = el.parentElement.querySelector('.build-ui-as-json');
-  asJson?.addEventListener('click', () => {
+  // The way to the JSON field: next to the simpler form the page draws while a form's code waits for approval,
+  // and after 5 s of loading.
+  let asJson = el.parentElement.querySelector('.build-ui-as-json');
+  const toJson = () => {
     unmount();
     shadow.replaceChildren();
     showTextarea(textarea, true);
     textarea.focus();
     asJson.remove();
-  });
+    el.removeAttribute('aria-busy');
+  };
+  asJson?.addEventListener('click', toJson);
+  setTimeout(() => {
+    if (!loading.isConnected || textarea.readOnly || asJson) return;
+    loading.textContent = 'Still loading.';
+    el.insertAdjacentHTML('afterend', '<button type="button" class="jenkins-button jenkins-!-margin-top-2">Enter the value as JSON instead</button>');
+    asJson = el.nextElementSibling;
+    asJson.onclick = toJson;
+  }, 5000);
 
   try {
     if (el.dataset.sandbox === 'true') {

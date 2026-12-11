@@ -102,7 +102,15 @@ Lifecycle rules:
    While any form on the page is busy, the host holds the submit of the
    form around it: before, Build pressed under "Loading the form…" started
    a build with the default nobody had seen (round-3 UX review, R3-UX-2;
-   Tested, `e2e/host.spec.mjs`, on the page and in the frame).
+   Tested, `e2e/host.spec.mjs`, on the page and in the frame). After 5 s
+   of loading the line reads "Still loading." and a button "Enter the
+   value as JSON instead" follows the form, the control the page draws
+   next to a simpler form (section 3): it gives up the load, shows the
+   textarea and releases Build. Before, a load that stalled kept the line
+   and hid the field for good (R3-UX-1; Tested, `e2e/host.spec.mjs`, on
+   the page and in the frame). The button stays when the load ends later,
+   as it does next to a simpler form. A panel gets neither: it has nothing
+   to submit.
 7. A refused submit does not cost the user what they entered (Tested,
    `e2e/host.spec.mjs` on the page and in the frame, `UiParameterTest`).
    Measured before: Back from the 400 page reloaded the form with its

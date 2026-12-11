@@ -93,6 +93,36 @@ for (const sandbox of [false, true]) {
     await expect(root).not.toHaveAttribute('aria-busy');
   });
 
+  test(`a form still loading after 5 s offers the JSON field, and Build sends what was entered there, ${where}`, async ({ page, request }) => {
+    // A load that stalls left "Loading the form…" for good, with Build held and no JSON field: no way to
+    // start the build at all.
+    const name = `stalled-${sandbox ? 'boxed' : 'direct'}`;
+    await pipelineJob(request, name, `
+      pipeline { agent none
+        parameters { uiParameter(name: 'CFG', sandbox: ${sandbox}, runtime: 'none', defaultJson: '{"from":"default"}',
+          module: 'export default function mount({ root }) { root.textContent = "ready" }') }
+        stages { stage('s') { steps { echo "CFG=\${params.CFG}" } } } }`);
+    await build(request, name);
+    const root = page.locator('.build-ui-root');
+    const textarea = page.locator('textarea.build-ui-value');
+    const asJson = page.getByRole('button', { name: 'Enter the value as JSON instead' });
+
+    // The module never arrives.
+    await page.route(moduleURL, () => {});
+    await page.goto(`job/${name}/build?delay=0sec`, { waitUntil: 'domcontentloaded' });
+    await expect(root.getByText('Loading the form…')).toBeVisible();
+    await expect(root.getByText('Still loading.')).toBeVisible({ timeout: 10_000 });
+    await asJson.click();
+    await expect(textarea).toBeVisible();
+    await expect(textarea).toBeFocused();
+    await expect(root).not.toHaveAttribute('aria-busy');
+    await expect(asJson).toHaveCount(0);
+    await textarea.fill('{"from":"json"}');
+    await page.getByRole('button', { name: 'Build', exact: true }).click();
+    await waitForBuild(request, name, 2);
+    expect(await consoleText(request, name, 2)).toContain('CFG={"from":"json"}');
+  });
+
   test(`ui.setValue(undefined) throws and says so under the form, and the value stays what it was, ${where}`, async ({ page, request }) => {
     // JSON has no undefined. The page used to put the text "undefined" in the field, which the controller
     // refuses as "not JSON" on submit; the frame kept the old value and told nobody. Either way the form
