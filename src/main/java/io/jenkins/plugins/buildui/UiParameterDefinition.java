@@ -557,33 +557,103 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
      * <p>A request that only looks ({@link #onlyLooks()}) gets the default as it
      * was last read, or {@code {}}: no read and no error. {@link QueueGuard}
      * refuses to queue that answer, so it never becomes a build's value.
+     *
+     * <p>A running Pipeline that reads {@code params} gets the default of every
+     * parameter its run has no value for, here without any check: the run was
+     * queued without this parameter (build #1, which defines it) or before the
+     * job had it. That one caller validates, so a default that fails its schema
+     * fails the build instead of reaching it ({@link #readByPipelineParams()}).
      */
     @Override
     public UiParameterValue getDefaultParameterValue() {
-        String json;
-        boolean read = true;
-        if (formFrom == null || defaultJson != null) {
-            json = getInitialJson();
-        } else if (onlyLooks()) {
+        if (formFrom != null && defaultJson == null && onlyLooks()) {
             Job<?, ?> job = ownerJob();
             String last = job == null ? null : FormFrom.lastDefault(job, formFrom);
-            json = last == null ? "{}" : last;
-            read = false;
-        } else {
+            return UiParameterValue.notRead(getName(), normalized(last == null ? "{}" : last), getDescription());
+        }
+        return readDefault(null, readByPipelineParams());
+    }
+
+    /**
+     * The default as a build gets it. {@code job} is the job to read a formFrom
+     * folder for; null means the request's job, or else the job that holds this
+     * definition. With {@code inBuild} the default is checked against the
+     * schema, and one that fails it throws with the parameter's name, the errors
+     * and what to change: the value goes straight into a running build, which no
+     * queue check sees. Git refs are not checked there: listing them is a network
+     * call, and the build's own thread would wait for it.
+     */
+    UiParameterValue readDefault(@CheckForNull Job<?, ?> job, boolean inBuild) {
+        String json;
+        Schema schema = null;
+        try {
+            if (formFrom == null || defaultJson != null) {
+                json = getInitialJson();
+                if (inBuild) {
+                    schema = (formFrom == null ? inlineCode() : formCode(job)).schema();
+                }
+            } else {
+                FormCode c = formCode(job);
+                json = c.defaultJson() == null ? "{}" : c.defaultJson();
+                schema = c.schema();
+            }
+        } catch (IllegalArgumentException e) {
+            throw new InvalidValueException("No default for parameter '" + getName() + "': " + e.getMessage(), e);
+        }
+        if (inBuild && schema != null) {
+            List<String> errors;
             try {
-                Job<?, ?> job = requestJob();
-                String d = (job != null ? requestCode() : code(ownerJob())).defaultJson();
-                json = d == null ? "{}" : d;
+                errors = schema.validate(Json.parse(json, "the default"));
             } catch (IllegalArgumentException e) {
-                throw new InvalidValueException("No default for parameter '" + getName() + "': " + e.getMessage(), e);
+                errors = List.of(e.getMessage());
+            }
+            if (!errors.isEmpty()) {
+                throw new InvalidValueException(badDefault(errors));
             }
         }
+        return new UiParameterValue(getName(), normalized(json), getDescription());
+    }
+
+    /** What a build that read a default failing the schema is told: the parameter, the errors, and the fix. */
+    String badDefault(List<String> errors) {
+        return "Parameter '" + getName() + "' has no value in this build, and its default fails the schema: "
+                + String.join("; ", errors) + ". Change "
+                + (formFrom == null ? "defaultJson in the Jenkinsfile" : "default.json in '" + formFrom + "'")
+                + " so that it passes the schema, or start the build with a value for " + getName()
+                + ". A Pipeline that reads params reads the default of every parameter the build has no value for.";
+    }
+
+    private FormCode formCode(@CheckForNull Job<?, ?> job) {
+        if (job != null) {
+            return code(job);
+        }
+        return requestJob() != null ? requestCode() : code(ownerJob());
+    }
+
+    private String normalized(String json) {
         try {
-            json = Json.write(Json.parse(json, "defaultJson"));
+            return Json.write(Json.parse(json, "defaultJson"));
         } catch (IllegalArgumentException e) {
             LOGGER.fine(() -> "Default of " + getName() + " is not JSON: " + e.getMessage());
+            return json;
         }
-        return read ? new UiParameterValue(getName(), json, getDescription()) : UiParameterValue.notRead(getName(), json, getDescription());
+    }
+
+    /** The class whose {@code getValue} hands a running Pipeline its {@code params} (workflow-cps). */
+    static final String PARAMS_VARIABLE = "org.jenkinsci.plugins.workflow.cps.ParamsVariable";
+
+    /**
+     * Whether {@code params} in a running Pipeline asked for the default: workflow-cps's
+     * {@code ParamsVariable.getValue} calls {@link #getDefaultParameterValue()} for every
+     * definition its run has no value for (Fact: workflow-cps 4376). The stack names the
+     * caller without a class of the optional dependency. Other callers (the CLI, timers,
+     * the {@code build} step, the REST API) keep their behaviour: what they start is
+     * queued, and {@link QueueGuard} and {@link RefGuard} check it there.
+     * {@code DefaultInBuildTest} fails if workflow-cps stops calling from that class.
+     */
+    static boolean readByPipelineParams() {
+        return StackWalker.getInstance().walk(frames -> frames.limit(12)
+                .anyMatch(f -> f.getClassName().equals(PARAMS_VARIABLE) || f.getClassName().startsWith(PARAMS_VARIABLE + "$")));
     }
 
     /**

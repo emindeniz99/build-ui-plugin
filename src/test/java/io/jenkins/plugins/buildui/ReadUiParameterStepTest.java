@@ -1,0 +1,100 @@
+package io.jenkins.plugins.buildui;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import hudson.model.ParametersAction;
+import hudson.model.Result;
+import hudson.model.StringParameterValue;
+import io.jenkins.plugins.buildui.json.Json;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.jenkinsci.plugins.scriptsecurity.scripts.ScriptApproval;
+import org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition;
+import org.jenkinsci.plugins.workflow.job.WorkflowJob;
+import org.jenkinsci.plugins.workflow.job.WorkflowRun;
+import org.junit.jupiter.api.Test;
+import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
+
+/**
+ * Owner's decision, 2026-12-11: a Pipeline gets a uiParameter as Map and List values from a step of this plugin,
+ * without Pipeline Utility Steps' readJSON and without a script approval.
+ */
+@WithJenkins
+class ReadUiParameterStepTest {
+
+    static final String SCHEMA = "{\"type\":\"object\",\"required\":[\"env\"],\"properties\":{\"env\":{\"type\":\"string\"}}}";
+
+    private static WorkflowJob job(JenkinsRule j, String name, String defaultJson, String body) throws Exception {
+        WorkflowJob job = j.createProject(WorkflowJob.class, name);
+        job.setDefinition(new CpsFlowDefinition("properties([parameters([uiParameter(name: 'CFG', schema: '" + SCHEMA + "'"
+                + (defaultJson == null ? "" : ", defaultJson: '" + defaultJson + "'") + ")])])\n" + body, true));
+        return job;
+    }
+
+    @Test
+    void returnsMapsListsAndPlainValuesInTheGroovySandboxWithoutApproval(JenkinsRule j) throws Exception {
+        WorkflowJob job = job(j, "p", "{\"env\":\"dev\"}", """
+                def cfg = readUiParameter('CFG')
+                echo "map=${cfg instanceof Map} env=${cfg.env} missing=${cfg.missing == null}"
+                if (cfg.services != null) {
+                  echo "list=${cfg.services instanceof List} n=${cfg.services.size()} second=${cfg.services[1]}"
+                  echo "count=${cfg.count instanceof Integer} price=${cfg.price instanceof BigDecimal} on=${cfg.on == true} none=${cfg.none == null}"
+                  echo "nested=${cfg.limits.cpu}"
+                }
+                """);
+        // Build #1 defines the parameter and has no value, so the step reads the default.
+        WorkflowRun first = j.buildAndAssertSuccess(job);
+        j.assertLogContains("map=true env=dev missing=true", first);
+
+        String value = "{\"env\":\"prod\",\"services\":[\"api\",\"web\"],\"count\":3,\"price\":1.50,\"on\":true,\"none\":null,"
+                + "\"limits\":{\"cpu\":\"500m\"}}";
+        WorkflowRun second = j.assertBuildStatusSuccess(job.scheduleBuild2(0, new ParametersAction(new StringParameterValue("CFG", value))));
+        j.assertLogContains("map=true env=prod missing=true", second);
+        j.assertLogContains("list=true n=2 second=web", second);
+        j.assertLogContains("count=true price=true on=true none=true", second);
+        j.assertLogContains("nested=500m", second);
+        assertTrue(ScriptApproval.get().getPendingSignatures().isEmpty(), "the step must need no approval");
+    }
+
+    @Test
+    void aDefaultThatFailsTheSchemaFailsTheStepWithTheReason(JenkinsRule j) throws Exception {
+        WorkflowJob job = job(j, "bad", null, "readUiParameter('CFG')\necho 'after'\n");
+        WorkflowRun run = j.buildAndAssertStatus(Result.FAILURE, job);
+        j.assertLogContains("readUiParameter('CFG'): Parameter 'CFG' has no value in this build, and its default fails the schema:"
+                + " /: is missing required property 'env'. Change defaultJson in the Jenkinsfile", run);
+        j.assertLogNotContains("after", run);
+    }
+
+    @Test
+    void aNameThatIsNoUiParameterFailsWithTheReason(JenkinsRule j) throws Exception {
+        WorkflowJob job = j.createProject(WorkflowJob.class, "plain");
+        job.setDefinition(new CpsFlowDefinition("""
+                properties([parameters([string(name: 'S', defaultValue: 'x')])])
+                readUiParameter('S')
+                """, true));
+        j.assertLogContains("readUiParameter('S'): plain has no uiParameter named 'S'; that parameter is a StringParameterDefinition",
+                j.buildAndAssertStatus(Result.FAILURE, job));
+    }
+
+    @Test
+    void numbersKeepTheirExactValue(JenkinsRule j) {
+        Object plain = ReadUiParameterStep.plain(Json.parse("{\"a\":[1,9999999999,123456789012345678901234567890,0.1,1e3,\"s\",false,null]}", "v"));
+        Map<?, ?> map = assertInstanceOf(LinkedHashMap.class, plain);
+        List<?> a = assertInstanceOf(ArrayList.class, map.get("a"));
+        assertEquals(1, a.get(0));
+        assertEquals(9999999999L, a.get(1));
+        assertEquals(new java.math.BigInteger("123456789012345678901234567890"), a.get(2));
+        assertEquals(new BigDecimal("0.1"), a.get(3));
+        assertEquals(0, new BigDecimal("1000").compareTo(assertInstanceOf(BigDecimal.class, a.get(4))));
+        assertEquals("s", a.get(5));
+        assertEquals(false, a.get(6));
+        assertNull(a.get(7));
+    }
+}

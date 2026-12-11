@@ -506,11 +506,12 @@ test('the CLI takes formFrom paths from the Git top level of the Jenkinsfile', (
 });
 
 // ---- a default against its schema -----------------------------------------
-// The controller accepts a job whose default fails the schema. Build #1 runs,
-// and then every build that would use the default (a timer, a webhook, the
-// build step) is refused, with the reason on the job page and in the system log.
+// The controller accepts a job whose default fails the schema. Every build that
+// would use the default (a timer, a webhook, the build step) is refused, with the
+// reason on the job page and in the system log, and a Pipeline build that reads
+// params without a value fails: build #1 included, which defines the parameter.
 
-const REFUSED = / Jenkins will refuse every build started without a value for this parameter \(a timer, a webhook, the build step, buildWithParameters without it\), and the reason appears on the job page and in the system log\./;
+const REFUSED = / Jenkins will refuse every build started without a value for this parameter \(a timer, a webhook, the build step, buildWithParameters without it\), and the reason appears on the job page and in the system log\. A Pipeline build that reads params with no value for this parameter fails, the first build included, which defines the parameter\./;
 
 test('a default that fails its schema is a warning that names the messages and the builds Jenkins refuses', async () => {
   const p = (await checkSource(read('./fixtures/default-fails-schema.Jenkinsfile'))).map((x) => [x.level, x.line, x.message]);
