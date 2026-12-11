@@ -206,7 +206,7 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
     stage('Build and deploy') {
       steps {
         script {
-          def deploy = readJSON(text: params.DEPLOY)
+          def deploy = readUiParameter('DEPLOY')
           echo "DEPLOY=${params.DEPLOY}"
           echo "Building ${deploy.services} from ${deploy.branch} for ${deploy.envs}"
         }

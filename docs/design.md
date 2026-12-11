@@ -39,6 +39,7 @@ part of this repository. Where the two disagree, this document wins.
 | Forms kept in the repository | `formFrom: '<folder>'` reads `form.mjs`, `form.html`, `form.css`, `schema.json` and `default.json` from the head of the job's branch through the SCM API (owner, 2026-10-27); section 14 | Jenkins stores parameter definitions in the job, so an inline form changes only after a build runs the new Jenkinsfile. Reading the branch head shows a push on the next page load. |
 | Single-file form | One `<script type="module">` and any `<style>` in `html` or `form.html` are split out on the controller (owner, 2026-10-27); section 14 | No browser loads HTML modules, and Jenkins's CSP blocks inline scripts. Design choice, not measured here. |
 | Default look | The plugin's `jenkins-look.css` goes into every form's and panel's shadow root (and the sandbox frame) before the form's own `css`. It styles plain inputs, selects, textareas, checkboxes, buttons and fieldsets from Jenkins's theme variables, every selector in `:where()` (owner, 2026-12-03: forms should look like Jenkins) | Jenkins's stylesheet stops at the shadow root, so forms showed browser defaults. Theme variables do cross it. Zero specificity keeps any author rule ahead of the default. |
+| README links | The README links into this repository by absolute URL: `https://github.com/emindeniz99/build-ui-plugin/blob/main/...`, `tree/main` for a folder, `raw.githubusercontent.com` for its images. The pages under `docs/` link to each other relatively. `js/test/check.test.mjs` checks that the README has no relative link and that each link into the repository finds its file, and its heading where it names one (decided 2026-12-11 with the owner's leave, reversible; role review C19) | plugins.jenkins.io shows the README as the plugin's page, away from the repository, and nothing here shows that it resolves relative links (Assumption: not checked against the site), so a relative link might lead nowhere there. The cost: a release's README points at `main`, not at that release's docs, and the links must change when the repository moves to jenkinsci. |
 | Parked | TSX through swc4j, Remote DOM (a worker whose DOM the page mirrors), Web Awesome pack | No current need justifies the cost; the iframe sandbox covers isolation. |
 
 ## 2. Module contract (Tested)
@@ -480,7 +481,14 @@ did not mount and the test failed; with the fixed file served to Chromium
   page for the user and a queue item blocked for good. Numbers parse
   as exact decimals (a double turned `1e400` into Infinity), and `enum`,
   `const` and `uniqueItems` compare them by value. No `$ref`; any keyword
-  outside the subset fails when the job is configured.
+  outside the subset fails when the job is configured. Its message lists
+  the validation keywords, then the annotations with `title` and
+  `description` first, and for a conditional keyword such as `if` says
+  what to do instead, in the checker's words (decided 2026-12-11 with the
+  owner's leave, reversible: Jenkins and the checker should refuse a
+  keyword alike, and the annotations are what the schema accepts too;
+  Tested: `SchemaTest`, `js/test/check.test.mjs`). Before, the controller
+  listed the validation keywords only, sorted.
 - `schema` and `defaultJson` must parse when the job is configured. The
   default is checked against the schema when a build uses it, and by the form
   check on the freestyle configuration page; `QueueGuard` refuses a build
@@ -501,7 +509,11 @@ did not mount and the test failed; with the fixed file served to Chromium
   `Map`, `List`, `String`, `Boolean`, number and null, which the sandbox
   allows with no approval, and checks a default it reads the same way
   (owner, 2026-12-11: no Pipeline Utility Steps; Tested:
-  `ReadUiParameterStepTest`). A `formFrom`
+  `ReadUiParameterStepTest`). The cookbook's recipes and the examples read
+  the value with it, and the cookbook keeps `readJSON` with `returnPojo:
+  true` as the alternative (decided 2026-12-11 with the owner's leave,
+  reversible: a reader who copies a recipe or an example then needs no
+  other plugin). A `formFrom`
   default that cannot be read does make the getter throw, but only where a
   build takes the default; a GET that only looks gets no read and no error
   (section 14, Mechanism 8). `check.mjs` warns

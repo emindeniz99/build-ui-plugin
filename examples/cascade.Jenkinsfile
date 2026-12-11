@@ -70,8 +70,7 @@ export default function mount({ root, ui, runtime: { html, render, useState } })
     stage('Deploy') {
       steps {
         script {
-          // returnPojo needs the Pipeline Utility Steps plugin; it gives a plain Map.
-          def target = readJSON(text: params.TARGET, returnPojo: true).target
+          def target = readUiParameter('TARGET').target
           def (environment, cluster) = target.tokenize('/')
           echo "Deploying to cluster ${cluster} in ${environment}"
         }

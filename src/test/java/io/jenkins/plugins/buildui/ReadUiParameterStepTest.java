@@ -1,6 +1,7 @@
 package io.jenkins.plugins.buildui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -16,6 +17,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.jenkinsci.plugins.scriptsecurity.scripts.ScriptApproval;
 import org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition;
 import org.jenkinsci.plugins.workflow.job.WorkflowJob;
@@ -87,6 +90,44 @@ class ReadUiParameterStepTest {
         j.assertLogContains("message: it's done", second);
         j.assertLogContains("This stage runs for production only", second);
         assertTrue(ScriptApproval.get().getPendingSignatures().isEmpty(), "the recipe must need no approval");
+    }
+
+    /**
+     * The other recipes in docs/cookbook.md that hold a whole Pipeline. They read the value with readJSON before
+     * 2026-12-11 and with the step since; the page says that their Pipeline code runs, so a new one must be added here.
+     */
+    @Test
+    void theOtherCookbookRecipesThatReadTheValueRun(JenkinsRule j) throws Exception {
+        String page = Files.readString(Path.of("docs", "cookbook.md"));
+        Map<String, String> recipes = new LinkedHashMap<>();
+        String heading = null;
+        Matcher m = Pattern.compile("(?m)^## (.+)$|^```groovy\\n([\\s\\S]*?)^```$").matcher(page);
+        while (m.find()) {
+            if (m.group(1) != null) {
+                heading = m.group(1);
+            } else if (m.group(2).contains("pipeline {") && !"Read the value in the Pipeline".equals(heading)) {
+                recipes.put(heading, m.group(2));
+            }
+        }
+        // Each first build reads the recipe's default; the line is what its Pipeline prints for it.
+        Map<String, String> printed = Map.of(
+                "Dependent options (cascade)", "Deploying to cluster dev-1 in dev",
+                "Required when another field has a value", "Deploying to staging");
+        assertEquals(printed.keySet(), recipes.keySet());
+        Map<String, WorkflowJob> jobs = new LinkedHashMap<>();
+        for (Map.Entry<String, String> recipe : recipes.entrySet()) {
+            // This test has Pipeline Utility Steps; a reader's Jenkins may not.
+            assertFalse(recipe.getValue().contains("readJSON"), recipe.getKey() + " needs no other plugin to read the value");
+            WorkflowJob job = j.createProject(WorkflowJob.class, "recipe-" + jobs.size());
+            job.setDefinition(new CpsFlowDefinition(recipe.getValue(), true));
+            j.assertLogContains(printed.get(recipe.getKey()), j.buildAndAssertSuccess(job));
+            jobs.put(recipe.getKey(), job);
+        }
+        // The schema lets a caller that skips the form send production with an empty ticket; the Pipeline refuses it.
+        WorkflowRun refused = j.assertBuildStatus(Result.FAILURE, jobs.get("Required when another field has a value").scheduleBuild2(0,
+                new ParametersAction(new StringParameterValue("DEPLOY", "{\"environment\":\"production\",\"ticket\":\"\"}"))));
+        j.assertLogContains("A production deploy needs a ticket", refused);
+        assertTrue(ScriptApproval.get().getPendingSignatures().isEmpty(), "the recipes must need no approval");
     }
 
     @Test

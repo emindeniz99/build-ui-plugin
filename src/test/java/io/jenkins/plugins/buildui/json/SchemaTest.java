@@ -98,6 +98,34 @@ class SchemaTest {
                 () -> Schema.compile(Json.parse("{\"properties\":{\"a\":{\"minLenght\":1}}}", "schema")));
     }
 
+    /** What follows "is not supported; " in both messages below. */
+    private static final String SUPPORTED = "supported: type, enum, const, required, properties, additionalProperties,"
+            + " minProperties, maxProperties, items, minItems, maxItems, uniqueItems, minLength, maxLength, pattern,"
+            + " minimum, maximum, exclusiveMinimum, exclusiveMaximum; annotations: title and description"
+            + " (a field's label and help in schema-form), $schema, $id, $comment, default, examples, readOnly,"
+            + " writeOnly, deprecated, format";
+
+    @Test
+    void namesTheAnnotationsTooWhenItRefusesAKeyword() {
+        // The list named validation keywords only, so an author who wrote "label" learnt nothing of title and
+        // description, which schema-form draws as a field's label and help. js/test/check.test.mjs asserts the
+        // checker's line, which says the same after its "uiParameter 'NAME': " prefix.
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> Schema.compile(
+                Json.parse("{\"type\":\"object\",\"properties\":{\"env\":{\"label\":\"Environment\"}}}", "schema")));
+        assertEquals("schema at /properties/env: keyword 'label' is not supported; " + SUPPORTED, e.getMessage());
+    }
+
+    @Test
+    void saysWhatToDoInsteadOfAConditionalKeyword() {
+        for (String key : List.of("if", "then", "else", "oneOf", "anyOf", "allOf", "not", "dependentRequired")) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                    () -> Schema.compile(Json.parse("{\"type\":\"object\",\"" + key + "\":{}}", "schema")));
+            assertEquals("schema: keyword '" + key + "' is not supported; " + SUPPORTED + ". The subset has no conditional"
+                    + " keyword: leave the dependent property out of the value until it is valid, so that required refuses"
+                    + " the value, or check it in the Pipeline", e.getMessage(), key);
+        }
+    }
+
     @Test
     void allowsExtensionKeywordsThatTheDeclarativeFormReads() {
         assertEquals(List.of(), errors("{\"type\":\"object\",\"properties\":{\"env\":{\"type\":\"string\",\"x-show-if\":{\"deploy\":true}}}}", "{}"));

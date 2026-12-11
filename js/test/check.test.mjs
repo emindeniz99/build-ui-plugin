@@ -3,7 +3,7 @@
 // or late (a schema keyword the controller rejects only when the job runs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -33,6 +33,55 @@ test('every example Jenkinsfile and the groovy blocks of the README and the docs
     assert.ok(blocks.length > 0, `${page} shows no groovy block`);
     for (const [, block] of blocks) assert.deepEqual(errors(await checkSource(block)), [], `${page}: ${block.slice(0, 80)}`);
   }
+});
+
+// GitHub's anchor for each heading of a Markdown file: the heading's text in lower case, without punctuation, with
+// a hyphen for each space, and -1, -2 ... after a repeated one.
+const anchors = (markdown) => {
+  const seen = new Map();
+  const out = new Set();
+  for (const [, text] of markdown.replace(/^```[\s\S]*?^```$/gm, '').matchAll(/^#{1,6} (.+)$/gm)) {
+    const slug = text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
+    const n = seen.get(slug) ?? 0;
+    seen.set(slug, n + 1);
+    out.add(n ? `${slug}-${n}` : slug);
+  }
+  return out;
+};
+
+test('the README links into this repository by absolute URL, and each link finds its file and heading', () => {
+  // plugins.jenkins.io shows the README as the plugin's page, away from the repository, so a relative link may
+  // lead nowhere there (docs/design.md section 1). A link that names this repository is checked against the
+  // files here instead.
+  const readme = read('../../README.md');
+  const repo = 'https://github.com/emindeniz99/build-ui-plugin/';
+  const raw = 'https://raw.githubusercontent.com/emindeniz99/build-ui-plugin/main/';
+  const targets = [...readme.matchAll(/\]\(([^)\s]+)\)|\b(?:src|srcset)="([^"]+)"/g)].map((m) => m[1] ?? m[2]);
+  let local = 0;
+  for (const target of targets) {
+    if (target.startsWith('#')) {
+      assert.ok(anchors(readme).has(target.slice(1)), `README.md has no heading for ${target}`);
+      continue;
+    }
+    assert.match(target, /^https:\/\//, `relative link in README.md: ${target}`);
+    let file;
+    let hash;
+    if (target.startsWith(raw)) {
+      file = target.slice(raw.length);
+      assert.ok(statSync(new URL(`../../${file}`, import.meta.url)).isFile(), target);
+    } else if (target.startsWith(repo)) {
+      const m = target.slice(repo.length).match(/^(blob|tree)\/main\/([^#]+)(?:#(.+))?$/);
+      assert.ok(m, `a link into this repository names blob/main or tree/main: ${target}`);
+      [, , file, hash] = m;
+      const isDirectory = statSync(new URL(`../../${file}`, import.meta.url)).isDirectory();
+      assert.equal(m[1], isDirectory ? 'tree' : 'blob', `${target}: a folder takes tree, a file blob`);
+      if (hash) assert.ok(anchors(read(`../../${file}`)).has(hash), `${file} has no heading for #${hash}`);
+    } else {
+      continue;
+    }
+    local++;
+  }
+  assert.ok(local >= 40, `only ${local} links into this repository`);
 });
 
 test('a module syntax error points at the Jenkinsfile line, not the module line', async () => {

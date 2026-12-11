@@ -3,8 +3,8 @@
 Recipes you can copy into a Jenkinsfile. Every `groovy` block on this page is
 checked by `pnpm --dir js check` and mounted in the local preview by
 `js/preview/cookbook.spec.mjs`, under the Content Security Policy Jenkins
-enforces. The Pipeline code in the blocks that hold a whole `pipeline` ran on
-Jenkins 2.541.1 with Pipeline Utility Steps installed.
+enforces. `ReadUiParameterStepTest` runs the Pipeline code of each block that
+holds a whole `pipeline` on Jenkins, with no other plugin to read the value.
 
 Three rules hold for every recipe:
 
@@ -111,8 +111,7 @@ export default function mount({ root, ui, runtime: { html, render, useState } })
     stage('Deploy') {
       steps {
         script {
-          // returnPojo needs the Pipeline Utility Steps plugin; it gives a plain Map.
-          def target = readJSON(text: params.TARGET, returnPojo: true).target
+          def target = readUiParameter('TARGET').target
           def (environment, cluster) = target.tokenize('/')
           echo "Deploying to cluster ${cluster} in ${environment}"
         }
@@ -245,7 +244,7 @@ export default function mount({ root, ui, runtime: { html, render, useState } })
     stage('Check') {
       steps {
         script {
-          def deploy = readJSON text: params.DEPLOY, returnPojo: true
+          def deploy = readUiParameter('DEPLOY')
           if (deploy.environment == 'production' && !deploy.ticket) {
             error 'A production deploy needs a ticket, for example {"environment": "production", "ticket": "OPS-1234"}'
           }

@@ -6,10 +6,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Set;
-import java.util.TreeSet;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 
@@ -26,9 +24,10 @@ public final class Contract {
     public static final List<String> RUNTIMES = strings("runtimes");
     /** Runtimes that compile templates with eval, so enforced CSP stops them. */
     public static final Set<String> EVAL_RUNTIMES = Set.copyOf(strings("evalRuntimes"));
-    public static final Set<String> SCHEMA_ANNOTATIONS = Set.copyOf(strings("schemaAnnotations"));
-    /** Sorted, so error messages list the keywords in a stable order. */
-    public static final Set<String> SCHEMA_VALIDATIONS = Collections.unmodifiableSortedSet(new TreeSet<>(strings("schemaValidations")));
+    /** In contract.json's order, which the controller's and the checker's messages both list. */
+    public static final List<String> SCHEMA_ANNOTATIONS = strings("schemaAnnotations");
+    /** In contract.json's order, which the controller's and the checker's messages both list. */
+    public static final List<String> SCHEMA_VALIDATIONS = strings("schemaValidations");
     public static final Set<String> SCHEMA_TYPES = Set.copyOf(strings("schemaTypes"));
     public static final int MAX_PATTERN_LENGTH = CONTRACT.get("maxPatternLength").asInt();
 
