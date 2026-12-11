@@ -267,6 +267,8 @@ test('an example that waits for a query, or whose query failed, says so and neve
 test('the release example shows the tag it submits: with the shipped data, and when the tag is gone', async ({ page }) => {
   const form = page.locator('.build-ui-root');
   const baseTag = form.locator('select[name="baseTag"]');
+  // The verdict next to the form checks x-git-ref against the data file, as Jenkins checks it against the repository.
+  const panel = page.locator('.preview-value[data-for="RELEASE"]');
   await show(page, example('release'), async () => {
     await expect(baseTag).toBeEnabled();
     await expect(baseTag.locator('option:checked')).toHaveText('v1.0.0');
@@ -274,6 +276,17 @@ test('the release example shows the tag it submits: with the shipped data, and w
     await expect(form.locator('.hint.bad')).toHaveCount(0);
     await expect(baseTag).not.toHaveAttribute('aria-describedby');
     await expect(form.locator('.caption')).toHaveText('Builds main and tags it v1.0.1.');
+    await expect(panel).toHaveAttribute('data-valid', 'true');
+    await expect(panel.locator('.preview-verdict')).toHaveText('The controller would accept this value.');
+  });
+  // Without a data file nothing says which refs exist, so the verdict does not promise that Jenkins accepts them.
+  await show(page, { target: example('release').target }, async () => {
+    await expect(panel).toHaveAttribute('data-valid', 'unchecked');
+    await expect(panel.locator('.preview-verdict')).toHaveText('The controller would accept this value if its Git refs exist:');
+    await expect(panel.locator('.preview-errors li')).toHaveText([
+      "/branch: x-git-ref is not checked here, because the preview has no data file (--data). Jenkins refuses a branch that the job's repository does not have",
+      "/baseTag: x-git-ref is not checked here, because the preview has no data file (--data). Jenkins refuses a tag that the job's repository does not have",
+    ]);
   });
   const dir = mkdtempSync(path.join(tmpdir(), 'build-ui-preview-e2e-'));
   try {
@@ -291,6 +304,10 @@ test('the release example shows the tag it submits: with the shipped data, and w
       const refusal = 'Jenkins refuses a tag the repository does not have. Pick one from the list.';
       await expect(form.locator('#baseTag-gone')).toHaveText(refusal);
       await expect(baseTag).toHaveAccessibleDescription(refusal);
+      // The verdict agrees with the form: Jenkins would refuse this value.
+      await expect(panel).toHaveAttribute('data-valid', 'false');
+      await expect(panel.locator('.preview-verdict')).toHaveText('The controller would refuse this value:');
+      await expect(panel.locator('.preview-errors li')).toHaveText(["/baseTag: 'v1.0.0' is not a tag of the repository, going by the gitRefs answers in gone.json"]);
       await expect(form.locator('#branch-gone')).toHaveCount(0);
       await expect(form.locator('.review')).not.toContainText('Builds');
       await baseTag.selectOption('v2.0.0');
@@ -298,6 +315,7 @@ test('the release example shows the tag it submits: with the shipped data, and w
       await expect(form.locator('#baseTag-gone')).toHaveCount(0);
       await expect(baseTag).not.toHaveAttribute('aria-describedby');
       await expect(form.locator('.caption')).toHaveText('Builds main and tags it v2.0.1.');
+      await expect(panel).toHaveAttribute('data-valid', 'true');
     });
   } finally {
     rmSync(dir, { recursive: true });

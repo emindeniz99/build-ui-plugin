@@ -87,12 +87,15 @@ function follow(form) {
     const res = await fetch('/_preview/validate', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: stringify({ name, value: text }),
     });
-    const { errors = [], error } = await res.json();
+    const { errors = [], notes = [], error } = await res.json();
     if (ticket !== asked) return; // a newer value is on its way
     const all = error ? [error] : errors;
-    panel.dataset.valid = String(all.length === 0);
-    verdict.textContent = all.length === 0 ? 'The controller would accept this value.' : 'The controller would refuse this value:';
-    list.replaceChildren(...items(all));
+    // A value whose Git refs nothing here could check is neither accepted nor refused: the verdict says which part waits for Jenkins.
+    const unchecked = all.length === 0 && notes.length > 0;
+    panel.dataset.valid = unchecked ? 'unchecked' : String(all.length === 0);
+    verdict.textContent = all.length > 0 ? 'The controller would refuse this value:'
+      : unchecked ? 'The controller would accept this value if its Git refs exist:' : 'The controller would accept this value.';
+    list.replaceChildren(...items(unchecked ? notes : all));
   }
   // Typed into the JSON field by hand: the text is the value, and nothing was lost on the way.
   textarea.addEventListener('input', () => { lost.replaceChildren(); update(); });

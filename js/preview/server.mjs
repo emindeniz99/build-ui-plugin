@@ -8,7 +8,8 @@
 // The page carries the markup of UiParameterDefinition/index.jelly, loads the
 // shipped host.js and runtime bundles from src/main/webapp, and is served with
 // Jenkins's Content Security Policy. ui.query is answered from the --data file.
-// Next to each form the page shows the value and the controller's verdict on it.
+// Next to each form the page shows the value and the controller's verdict on it;
+// an x-git-ref value is checked against the gitRefs answers of the data file.
 // The page reloads when the Jenkinsfile, a formFrom folder or the data file changes.
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -416,6 +417,78 @@ export function fixtureWarnings(fixtures, dataFile) {
   return warnings;
 }
 
+// ---- x-git-ref ----------------------------------------------------------
+
+/**
+ * The branches and tags of every gitRefs answer in the data file, all cases together: the preview's stand-in for
+ * the job's repositories. [{ kind, name, repository }], or null when the file has no gitRefs answer to go by.
+ */
+export function fixtureRefs(fixtures) {
+  if (!isObject(fixtures) || !Object.hasOwn(fixtures, 'gitRefs')) return null;
+  let cases;
+  try { cases = casesOf('gitRefs', fixtures.gitRefs); } catch { return null; }
+  const answers = cases.filter((c) => c.error === undefined && isObject(c.answer));
+  if (answers.length === 0) return null;
+  return answers.flatMap(({ answer }) => [['branch', answer.branches], ['tag', answer.tags]].flatMap(([kind, list]) =>
+    (Array.isArray(list) ? list.filter(isObject) : []).map((ref) => ({ kind, name: ref.name, repository: ref.repository }))));
+}
+
+/** Globs.Glob.matches: * any run, ? one character, everything else literal, by code point, without a regular expression. */
+function globMatches(glob, name) {
+  const g = [...glob];
+  const s = [...name];
+  let p = 0;
+  let i = 0;
+  let star = -1;
+  let mark = 0;
+  while (i < s.length) {
+    if (p < g.length && g[p] !== '*' && (g[p] === '?' || g[p] === s[i])) {
+      p++;
+      i++;
+    } else if (p < g.length && g[p] === '*') {
+      star = p++;
+      mark = i;
+    } else if (star >= 0) {
+      p = star + 1;
+      i = ++mark;
+    } else {
+      return false;
+    }
+  }
+  while (p < g.length && g[p] === '*') p++;
+  return p === g.length;
+}
+
+/**
+ * UiParameterDefinition.checkRefs against the refs of the data file: each string under an x-git-ref keyword must
+ * name a branch or tag there, of a repository that x-git-repository matches. Without refs it lists the pointers it
+ * could not check. Pointers are joined as the controller joins them, without escaping.
+ */
+function checkRefs(schema, value, at, refs, out) {
+  if (!isObject(schema)) return;
+  const ref = schema['x-git-ref'];
+  if (ref !== undefined && typeof value === 'string') {
+    const pointer = at === '' ? '/' : at;
+    const kind = typeof ref === 'string' ? ref : 'any';
+    const repository = typeof schema['x-git-repository'] === 'string' ? schema['x-git-repository'] : null;
+    const what = kind === 'any' ? 'branch or tag' : kind;
+    if (refs === null) {
+      out.unchecked.push({ pointer, what });
+    } else if (!refs.some((r) => r.name === value && (kind === 'any' || r.kind === kind)
+        && (repository === null || (typeof r.repository === 'string' && globMatches(repository, r.repository))))) {
+      out.missing.push(`${pointer}: '${value}' is not a ${what} of the repository${repository === null ? '' : ` matching '${repository}'`}`);
+    }
+  }
+  const props = isObject(schema.properties) ? schema.properties : {};
+  if (isObject(value)) {
+    for (const [key, child] of Object.entries(value)) {
+      if (Object.hasOwn(props, key)) checkRefs(props[key], child, `${at}/${key}`, refs, out);
+      else if ('additionalProperties' in schema) checkRefs(schema.additionalProperties, child, `${at}/${key}`, refs, out);
+    }
+  }
+  if (Array.isArray(value) && 'items' in schema) value.forEach((item, i) => checkRefs(schema.items, item, `${at}/${i}`, refs, out));
+}
+
 function readFixtures(file) {
   if (!file) return null;
   const text = readFileSync(file, 'utf8');
@@ -622,7 +695,9 @@ export async function startPreview({ target, param, data, port = 4380, root, run
         const { name, value } = posted;
         const param = current.params.find((x) => x.name === name);
         if (!param) { json(res, 404, { error: `no parameter '${name}'` }); return; }
-        json(res, 200, { errors: valueErrors(param, String(value)) });
+        let fixtures = null;
+        try { fixtures = readFixtures(data); } catch { /* the page lists the data file's error; nothing to go by */ }
+        json(res, 200, valueVerdict(param, String(value), fixtures, dataName ?? null));
       } else if (req.method === 'POST' && p === '/_preview/form-error') {
         // What host.js caught while a form loaded: the message, and the line of the module from the error's stack.
         const posted = await jsonBody(req);
@@ -684,6 +759,26 @@ export function valueErrors(param, text) {
   const value = parseJson(what, text, (level, message) => { if (level === 'error') errors.push(message); });
   if (errors.length || value === undefined) return errors;
   return param.schema === null ? [] : validate(param.schema, value);
+}
+
+/**
+ * The verdict the page shows: valueErrors, then, as the controller does once the schema passes, x-git-ref against
+ * the branches and tags of the data file's gitRefs answers. `source` says where those come from, as the messages
+ * name it: the data file's name, or null when the preview has none. { errors, notes }: a note names an x-git-ref
+ * value that was not checked, because the data file has no gitRefs answer.
+ */
+export function valueVerdict(param, text, fixtures, source) {
+  const errors = valueErrors(param, text);
+  const notes = [];
+  if (errors.length === 0 && param.schema !== null) {
+    const out = { missing: [], unchecked: [] };
+    checkRefs(param.schema, JSON.parse(text), '', fixtureRefs(fixtures), out);
+    errors.push(...out.missing.map((message) => `${message}, going by the gitRefs answers in ${source}`));
+    const why = source === null ? 'the preview has no data file (--data)' : `${source} has no gitRefs answer`;
+    notes.push(...out.unchecked.map(({ pointer, what }) =>
+      `${pointer}: x-git-ref is not checked here, because ${why}. Jenkins refuses a ${what} that the job's repository does not have`));
+  }
+  return { errors, notes };
 }
 
 /** What `preview --help` prints; a wrong option or no target prints it too, after the reason. */

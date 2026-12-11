@@ -8,7 +8,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ANSWER_FIELDS, CSP, USAGE, answerQuery, fixtureWarnings, startPreview, valueErrors } from '../preview/server.mjs';
+import { ANSWER_FIELDS, CSP, USAGE, answerQuery, fixtureWarnings, startPreview, valueErrors, valueVerdict } from '../preview/server.mjs';
 import { validate } from '../preview/schema.mjs';
 
 const at = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -385,6 +385,84 @@ test('the value verdict uses the controller\'s schema subset and messages', () =
   assert.deepEqual(valueErrors({ ...param, schema: null }, '{"anything": true}'), [], 'without a schema the controller checks only that the value is JSON');
 });
 
+test('the verdict checks x-git-ref against the data file\'s gitRefs answers, and says when it has none', async () => {
+  // The page said "The controller would accept this value" for a tag the form itself marked "(not in the list)",
+  // which Jenkins then refused (round-3 author review, R3-AUTHOR-5).
+  const repo = 'https://git.example.com/app.git';
+  const schema = {
+    type: 'object',
+    properties: {
+      branch: { type: 'string', 'x-git-ref': 'branch' },
+      tag: { type: 'string', 'x-git-ref': 'tag' },
+      any: { type: 'string', 'x-git-ref': true },
+      tools: { type: 'string', 'x-git-ref': 'any', 'x-git-repository': '*/tools.git' },
+      list: { type: 'array', items: { type: 'string', 'x-git-ref': 'branch' } },
+      'a/b': { type: 'string', 'x-git-ref': 'branch' },
+    },
+    additionalProperties: { type: 'string', 'x-git-ref': 'tag' },
+  };
+  const param = { name: 'CFG', schema, error: null };
+  const fixtures = { gitRefs: { $cases: [
+    { args: { search: 'x' }, $error: 'listing failed' },
+    { args: { search: '' }, answer: { branches: [{ name: 'main', sha: 'a', repository: repo }], tags: [{ name: 'v1.0.0', sha: 'b', repository: repo }] } },
+    { answer: { branches: [{ name: 'dev', sha: 'c', repository: 'https://git.example.com/tools.git' }], tags: [], total: { branches: 1, tags: 0 } } },
+  ] } };
+  const verdict = (value, f = fixtures, source = 'data.json') => valueVerdict(param, JSON.stringify(value), f, source);
+  const by = ', going by the gitRefs answers in data.json';
+
+  // Every case's answer counts; a case that fails gives nothing.
+  assert.deepEqual(verdict({ branch: 'dev', tag: 'v1.0.0', any: 'main', tools: 'dev', list: ['main', 'dev'], 'a/b': 'main', extra: 'v1.0.0' }),
+    { errors: [], notes: [] });
+  assert.deepEqual(verdict({ branch: 'v1.0.0', tag: 'main', any: 'v9', tools: 'main', list: ['main', 'gone'], 'a/b': 'gone', extra: 'main' }), {
+    errors: [
+      `/branch: 'v1.0.0' is not a branch of the repository${by}`,
+      `/tag: 'main' is not a tag of the repository${by}`,
+      `/any: 'v9' is not a branch or tag of the repository${by}`,
+      `/tools: 'main' is not a branch or tag of the repository matching '*/tools.git'${by}`,
+      `/list/1: 'gone' is not a branch of the repository${by}`,
+      // Joined as the controller joins it, without escaping.
+      `/a/b: 'gone' is not a branch of the repository${by}`,
+      `/extra: 'main' is not a tag of the repository${by}`,
+    ],
+    notes: [],
+  });
+  // As the controller: no ref is looked up while the schema refuses the value, and a value that is not a string is the schema's to refuse.
+  assert.deepEqual(verdict({ branch: 1, tag: 'gone' }), { errors: ['/branch: expected string, got number'], notes: [] });
+  // A ref at the root.
+  assert.deepEqual(valueVerdict({ name: 'R', schema: { type: 'string', 'x-git-ref': 'tag' }, error: null }, '"main"', fixtures, 'data.json'),
+    { errors: [`/: 'main' is not a tag of the repository${by}`], notes: [] });
+
+  // Nothing to go by: the verdict names each value it did not check and why.
+  const tagNote = (why) => `/tag: x-git-ref is not checked here, because ${why}. Jenkins refuses a tag that the job's repository does not have`;
+  assert.deepEqual(verdict({ tag: 'v1.0.0' }, null, null), { errors: [], notes: [tagNote('the preview has no data file (--data)')] });
+  assert.deepEqual(verdict({ tag: 'v1.0.0' }, { jenkinsRuns: [] }), { errors: [], notes: [tagNote('data.json has no gitRefs answer')] });
+  assert.deepEqual(verdict({ tag: 'v1.0.0' }, { gitRefs: { $error: 'no repository today' } }), { errors: [], notes: [tagNote('data.json has no gitRefs answer')] });
+  assert.deepEqual(verdict({ list: ['main'] }, null, null).notes,
+    ["/list/0: x-git-ref is not checked here, because the preview has no data file (--data). Jenkins refuses a branch that the job's repository does not have"]);
+
+  // Through the page's endpoint, on the shipped release example.
+  const target = path.join(examples, 'release.Jenkinsfile');
+  const dir = tempDir({ 'gone.json': JSON.stringify({ gitRefs: {
+    branches: [{ name: 'main', sha: 'a'.repeat(40), repository: repo }], tags: [{ name: 'v2.0.0', sha: 'b'.repeat(40), repository: repo }],
+    total: { branches: 1, tags: 1 },
+  } }) });
+  const ask = (url) => fetch(new URL('_preview/validate', url), {
+    method: 'POST', body: JSON.stringify({ name: 'RELEASE', value: '{ "branch": "main", "baseTag": "v1.0.0", "bump": "patch" }' }),
+  }).then((res) => res.json());
+  try {
+    await withPreview({ target, data: path.join(examples, 'preview-data.json') }, async ({ url }) => assert.deepEqual(await ask(url), { errors: [], notes: [] }));
+    await withPreview({ target, data: path.join(dir, 'gone.json') }, async ({ url }) => assert.deepEqual(await ask(url), {
+      errors: ["/baseTag: 'v1.0.0' is not a tag of the repository, going by the gitRefs answers in gone.json"], notes: [],
+    }));
+    await withPreview({ target }, async ({ url }) => assert.deepEqual((await ask(url)).notes, [
+      "/branch: x-git-ref is not checked here, because the preview has no data file (--data). Jenkins refuses a branch that the job's repository does not have",
+      "/baseTag: x-git-ref is not checked here, because the preview has no data file (--data). Jenkins refuses a tag that the job's repository does not have",
+    ]));
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
 test('a formFrom folder renders on its own or through its Jenkinsfile, with --root naming the repository', async () => {
   const folder = path.join(examples, 'form-from/forms/deploy');
   const html = readFileSync(path.join(folder, 'form.html'), 'utf8');
@@ -484,7 +562,7 @@ test('a page on another site cannot POST to the preview, and no request writes c
     assert.deepEqual(logged, [], 'a refused report prints nothing');
 
     // The preview's own page: Chromium sends its origin on both POSTs; a client without Origin is not a web page.
-    assert.deepEqual(await (await post('_preview/validate', value, own)).json(), { errors: [] });
+    assert.deepEqual(await (await post('_preview/validate', value, own)).json(), { errors: [], notes: [] });
     assert.equal((await post('_preview/validate', value)).status, 200);
     assert.equal((await post('_preview/csp-report', report({ 'violated-directive': 'script-src', 'blocked-uri': 'eval' }), own)).status, 204);
     assert.deepEqual(logged.splice(0), ['CSP violation: script-src blocked eval']);
