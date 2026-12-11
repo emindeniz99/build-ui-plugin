@@ -462,12 +462,14 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
     }
 
     /**
-     * Whether the request is to the job itself, which is where core serves
-     * {@code build} and {@code buildWithParameters}. What those accept becomes
-     * a queue item, and {@link RefGuard} checks every queued value against the
-     * repository before the build starts, without the limits of a form's
-     * request. An input step, or an endpoint of another plugin, is not known to
-     * queue anything: its request is the only check, so it stays one.
+     * Whether the request is core's {@code build} or {@code buildWithParameters}
+     * on the job itself: the job is the last ancestor and the URL ends in one of
+     * those two names, read as {@link #onlyLooks()} reads it. What those accept
+     * becomes a queue item, and {@link RefGuard} checks every queued value
+     * against the repository before the build starts, without the limits of a
+     * form's request. An input step, an endpoint of another plugin, or another
+     * {@code do} method on a job class of another plugin, is not known to queue
+     * anything: its request is the only check, so it stays one.
      */
     private static boolean requestQueuesABuild(Job<?, ?> job) {
         StaplerRequest2 req = Stapler.getCurrentRequest2();
@@ -475,7 +477,12 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
             return false;
         }
         List<Ancestor> ancestors = req.getAncestors();
-        return !ancestors.isEmpty() && ancestors.get(ancestors.size() - 1).getObject() == job;
+        if (ancestors.isEmpty() || ancestors.get(ancestors.size() - 1).getObject() != job) {
+            return false;
+        }
+        String uri = req.getRequestURI();
+        return uri.endsWith("/build") || uri.endsWith("/build/")
+                || uri.endsWith("/buildWithParameters") || uri.endsWith("/buildWithParameters/");
     }
 
     @Override

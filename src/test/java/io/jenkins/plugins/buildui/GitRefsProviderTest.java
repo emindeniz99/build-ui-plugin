@@ -16,6 +16,7 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.model.Item;
+import hudson.model.ItemGroup;
 import hudson.model.ParameterDefinition;
 import hudson.model.ParameterValue;
 import hudson.model.ParametersAction;
@@ -67,6 +68,7 @@ import org.jvnet.hudson.test.MockQueueItemAuthenticator;
 import org.jvnet.hudson.test.TestExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 import org.kohsuke.stapler.HttpResponse;
+import org.kohsuke.stapler.HttpResponses;
 import org.kohsuke.stapler.QueryParameter;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.verb.POST;
@@ -357,6 +359,63 @@ class GitRefsProviderTest {
             j.assertLogContains("CFG={\"tag\":\"v1.10.0\"}", job.getLastBuild());
         } finally {
             SharedCalls.maxWaiting = before;
+        }
+    }
+
+    @Test
+    void anotherEndpointOnTheJobRefusesATagItCannotCheckWhileCallsArePaused(JenkinsRule j) throws Exception {
+        // Only core's build and buildWithParameters are known to queue what they accept, so only there may the
+        // request skip a ref check it cannot make. A job class of another plugin can have a do-method of its own
+        // that creates a value; its last ancestor is the job too, and that alone let any string pass as a tag
+        // there while calls were paused. Its own job name: the refs cache is static, and a listing cached by
+        // another test would answer without a call.
+        HookProject job = j.jenkins.createProject(HookProject.class, "hooked");
+        job.setScm(new GitSCM(repo.toUri().toString()));
+        UiParameterDefinition d = new UiParameterDefinition("CFG");
+        d.setSchema("{\"type\":\"object\",\"properties\":{\"tag\":{\"type\":\"string\",\"x-git-ref\":\"tag\"}}}");
+        job.addProperty(new ParametersDefinitionProperty(d));
+        int before = SharedCalls.maxWaiting;
+        SharedCalls.maxWaiting = 0;
+        try {
+            JenkinsRule.WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false).withRedirectEnabled(false);
+            Page paused = wc.goTo("build-ui/query/gitRefs?args=" + URLEncoder.encode("{\"job\":\"hooked\"}", StandardCharsets.UTF_8), null);
+            assertEquals(503, paused.getWebResponse().getStatusCode(), "the pause must be on and the refs not cached, or this test shows nothing");
+
+            WebRequest req = new WebRequest(URI.create(j.getURL() + "job/hooked/hook").toURL(), HttpMethod.POST);
+            req.setRequestParameters(new ArrayList<>(List.of(new NameValuePair("value", "{\"tag\":\"v1.10.0\"}"))));
+            Page refused = wc.getPage(wc.addCrumb(req));
+            String body = refused.getWebResponse().getContentAsString();
+            assertEquals(400, refused.getWebResponse().getStatusCode(), body);
+            assertTrue(body.contains("/tag: An administrator paused requests to other servers."), body);
+
+            // The job's own buildWithParameters still queues it, and the queue checks the tag.
+            assertEquals(201, buildWithParameters(j, "hooked", "{\"tag\":\"v1.10.0\"}").getWebResponse().getStatusCode());
+            j.waitUntilNoActivity();
+        } finally {
+            SharedCalls.maxWaiting = before;
+        }
+    }
+
+    /** A job type of another plugin with an endpoint of its own that creates a value and queues nothing. */
+    public static final class HookProject extends FreeStyleProject {
+        public HookProject(ItemGroup<?> parent, String name) {
+            super(parent, name);
+        }
+
+        @POST
+        public HttpResponse doHook(StaplerRequest2 req, @QueryParameter String value) {
+            ParameterDefinition definition = getProperty(ParametersDefinitionProperty.class).getParameterDefinition("CFG");
+            ParameterValue created = definition.createValue(req, new JSONObject().element("name", "CFG").element("value", value));
+            return HttpResponses.text(String.valueOf(created.getValue()));
+        }
+
+        /** {@code FreeStyleProject.getDescriptor()} casts to its own descriptor class, so this one extends it. */
+        @TestExtension("anotherEndpointOnTheJobRefusesATagItCannotCheckWhileCallsArePaused")
+        public static final class HookDescriptor extends FreeStyleProject.DescriptorImpl {
+            @Override
+            public FreeStyleProject newInstance(ItemGroup parent, String name) {
+                return new HookProject(parent, name);
+            }
         }
     }
 
