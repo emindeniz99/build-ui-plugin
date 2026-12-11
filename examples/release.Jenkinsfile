@@ -14,6 +14,9 @@ pipeline {
           "baseTag": { "type": "string", "x-git-ref": "tag" },
           "bump": { "enum": ["patch", "minor", "major"] },
           "override": { "type": "string", "pattern": "^[0-9A-Za-z.+-]{1,40}$" } } }''',
+      // Change "main" and "v1.0.0" to a branch and a tag of your repository: every copy of
+      // this form opens on them, and Jenkins refuses the submitted value while one of them
+      // names a ref the repository does not have.
       defaultJson: '{ "branch": "main", "baseTag": "v1.0.0", "bump": "patch" }',
       css: '''
         .console { container-type: inline-size; display: grid; gap: 2.25rem; max-width: 56rem;
