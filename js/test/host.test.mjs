@@ -95,13 +95,24 @@ test('host.js: ui.watch started after the form\'s signal has fired asks nothing'
   assert.equal(asked(), 0);
 });
 
-test('sandbox boot: a mount that returns after unmount sends no value and starts no query', async (t) => {
+test('host.js: ui.query after the form\'s signal has fired refuses at once, also with a signal of its own', async (t) => {
+  const { ui, form, asked } = await hostUi(t);
+  form.abort();
+  const own = new AbortController();
+  const settled = ui.query('jenkinsRuns', { job: 'deploy' }, { signal: own.signal }).then(() => 'answered', () => 'refused');
+  const outcome = await Promise.race([settled, new Promise((resolve) => setTimeout(() => resolve('pending'), 50))]);
+  assert.equal(outcome, 'refused');
+  assert.equal(asked(), 0);
+});
+
+test('sandbox boot: a mount that returns after unmount sends no value and starts no query or watch', async (t) => {
   // The frame's copy of setValue and watch. The host drops what a frame sends after it gave the form up,
   // but the frame must not keep a query waiting or a value it believes it set.
   const mount = `export default async function mount({ ui }) {
     globalThis.buildUiTest.called();
     await globalThis.buildUiTest.gate;
     ui.setValue({ from: 'form' });
+    ui.query('jenkinsRuns', {}, { signal: new AbortController().signal }).catch(() => {});
     ui.watch('jenkinsRuns', {}, () => {});
   }`;
   const { start } = await load(t, [
@@ -127,6 +138,6 @@ test('sandbox boot: a mount that returns after unmount sends no value and starts
     return sent;
   };
   // Alive, the value and the query go to the host.
-  assert.deepEqual(await run(false), ['setValue', 'query', 'mounted']);
+  assert.deepEqual(await run(false), ['setValue', 'query', 'query', 'mounted']);
   assert.deepEqual(await run(true), []);
 });

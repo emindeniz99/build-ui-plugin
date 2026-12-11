@@ -157,8 +157,9 @@ for (const sandbox of [false, true]) {
     // The JSON button gives up the form by aborting its signal, but a mount still running (one that waits for
     // its custom elements or a slow import) went on. When it returned, its ui.setValue wrote over what was
     // typed in the JSON field, so Build sent the form's value, and the ui.watch it started polled
-    // /build-ui/query for as long as the page stayed open. In the frame the button removes the frame, and a
-    // mount there never returns: that is what keeps the frame's copy out of this.
+    // /build-ui/query for as long as the page stayed open; a ui.query with a signal of its own went out too.
+    // In the frame the button removes the frame, and a mount there never returns: that is what keeps the
+    // frame's copy out of this.
     const name = `late-mount-${sandbox ? 'boxed' : 'direct'}`;
     await pipelineJob(request, name, `
       pipeline { agent none
@@ -167,6 +168,7 @@ for (const sandbox of [false, true]) {
             root.textContent = "starting"
             await new Promise((resume) => { globalThis.resumeMount = resume })
             ui.setValue({ from: "form" })
+            ui.query("jenkinsRuns", { job: ui.job, limit: 1 }, { signal: new AbortController().signal }).catch(() => {})
             ui.watch("jenkinsRuns", { job: ui.job, limit: 1 }, () => {}, { every: 5000 })
             globalThis.mountReturned = true
           }''') }
