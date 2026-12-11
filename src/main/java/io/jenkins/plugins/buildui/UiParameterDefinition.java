@@ -532,6 +532,7 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         HttpSession session = req.getSession(false);
         if (session != null) {
             session.removeAttribute(InvalidValueException.REFUSED);
+            session.removeAttribute(InvalidValueException.REFUSED_REASON);
         }
         return created;
     }
@@ -545,6 +546,21 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         Job<?, ?> job = requestJob();
         HttpSession session = req == null ? null : req.getSession(false);
         return job != null && session != null && job.getFullName().equals(session.getAttribute(InvalidValueException.REFUSED));
+    }
+
+    /**
+     * While {@link #isRefused()}, why the controller refused that submit, as its error page said it; else null. The
+     * form's page shows it next to the form it puts back, so whoever pressed Back still sees what to change.
+     */
+    @CheckForNull
+    public String getRefusedReason() {
+        if (!isRefused()) {
+            return null;
+        }
+        StaplerRequest2 req = Stapler.getCurrentRequest2();
+        HttpSession session = req == null ? null : req.getSession(false);
+        Object reason = session == null ? null : session.getAttribute(InvalidValueException.REFUSED_REASON);
+        return reason instanceof String s ? s : null;
     }
 
     /**

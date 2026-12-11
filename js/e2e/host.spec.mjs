@@ -156,6 +156,8 @@ for (const sandbox of [false, true]) {
 
     await page.goBack();
     await expect(input).toHaveValue('far too long');
+    // The reason stays in view next to the form, outside its root (and its frame).
+    await expect(page.locator('.build-ui-refused')).toContainText("Invalid value for parameter 'CFG': /name: must have at most 5 characters");
     // Kept only until it was put back.
     expect(await kept()).toEqual([]);
 
@@ -165,6 +167,7 @@ for (const sandbox of [false, true]) {
     await page.locator('#breadcrumbBar').getByRole('link', { name, exact: true }).click();
     await page.getByRole('link', { name: 'Build with Parameters' }).click();
     await expect(input).toHaveValue('still too long');
+    await expect(page.locator('.build-ui-refused')).toBeVisible();
 
     // Corrected and accepted: the next form starts from the default.
     await input.fill('ok');
@@ -172,6 +175,7 @@ for (const sandbox of [false, true]) {
     await waitForBuild(request, name, 2);
     await page.goto(`job/${name}/build?delay=0sec`);
     await expect(input).toHaveValue('start');
+    await expect(page.locator('.build-ui-refused')).toHaveCount(0);
     expect(await kept()).toEqual([]);
   });
 }

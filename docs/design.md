@@ -115,7 +115,16 @@ Lifecycle rules:
    - The controller remembers a refusal in the HTTP session: the job's
      full name, set when `InvalidValueException` answers a browser, removed
      when a value submitted from a form is accepted. `index.jelly` renders
-     `data-refused` from it.
+     `data-refused` from it. Next to the name the session keeps the reason
+     as the 400 page showed it (one line, at most 2000 characters), set and
+     removed with it; while the form is marked refused, `index.jelly` shows
+     it above the form, outside the form's root, escaped like any text
+     there (Tested: `UiParameterTest`, with a reason that holds markup;
+     `e2e/host.spec.mjs` and an axe check in `e2e/accessibility.spec.mjs`).
+     Before, whoever came back to the form saw what they had entered but
+     not what was wrong with it (round-3 author review, AUTHOR-1 and
+     R3-AUTHOR-3). With two `uiParameter`s on one form, each shows the
+     reason, which names the parameter.
    So an accepted value stays in the tab's `sessionStorage` until the form
    loads again in that tab or the tab closes, and is never put back. The
    panel's rule was "store on a refused submit only"; storing earlier and

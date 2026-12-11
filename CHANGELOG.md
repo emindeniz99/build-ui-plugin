@@ -51,8 +51,9 @@ history.
   other clients that do not ask for `text/html` keep the plain text.
 - After a refused submit, the form opens again with what the user had
   entered, from the Back button or from the job's page, in a sandboxed frame
-  too. Before, it opened with the default. The page keeps the submitted JSON
-  in the browser's `sessionStorage` until the form next loads.
+  too, with the reason for the refusal above it. Before, it opened with the
+  default. The page keeps the submitted JSON in the browser's
+  `sessionStorage` until the form next loads.
 - Forms also mount in the in-page Build dialog of Jenkins's "New job page"
   experiment, where Jenkins loads a page's scripts as classic scripts.
 - Single-file forms and panels: `html` may hold the whole form or panel.
