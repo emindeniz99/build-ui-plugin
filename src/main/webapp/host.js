@@ -180,16 +180,20 @@ async function mountOne(el) {
   try {
     for (const k of Object.keys(sessionStorage)) if (k.startsWith('build-ui:') && !k.startsWith(own)) sessionStorage.removeItem(k);
   } catch { /* no storage */ }
+  // A kept text that is not JSON was typed in the JSON field, and no form can show it: it goes back there.
+  let raw;
   if (el.dataset.job && textarea.form) {
     try {
       const kept = sessionStorage.getItem(key);
+      const value = parseJson(kept);
       if (el.dataset.refused != 'true') sessionStorage.removeItem(key);
-      else if (kept) textarea.value = JSON.stringify(JSON.parse(kept), null, 2);
-    } catch { /* no storage, or not JSON: the form starts from its default */ }
+      else if (kept) textarea.value = (raw = value === undefined) ? kept : JSON.stringify(value, null, 2);
+    } catch { /* no storage: the form starts from its default */ }
+    // Not on `signal`, which the JSON button aborts with the form: a value entered there is kept too.
     textarea.form.addEventListener('submit', () => {
       // 256 KiB of characters, the most the controller takes.
-      try { if (textarea.value.length <= 262144) sessionStorage.setItem(key, textarea.value); } catch { /* no storage */ }
-    }, { signal });
+      try { if (el.isConnected && textarea.value.length <= 262144) sessionStorage.setItem(key, textarea.value); } catch { /* no storage */ }
+    });
   }
   // Build pressed while the form loads would send a value nobody has seen.
   textarea.form?.addEventListener('submit', (e) => el.ariaBusy && e.preventDefault(), { signal });
@@ -221,9 +225,10 @@ async function mountOne(el) {
     shadow.replaceChildren();
     showTextarea(textarea, true);
     textarea.focus();
-    asJson.remove();
+    asJson?.remove();
     el.removeAttribute('aria-busy');
   };
+  if (raw) return toJson();
   asJson?.addEventListener('click', toJson);
   setTimeout(() => {
     if (!el.ariaBusy || textarea.readOnly || asJson) return;
