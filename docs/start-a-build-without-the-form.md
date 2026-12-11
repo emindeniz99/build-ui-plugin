@@ -47,8 +47,11 @@ Three things hold on every path:
 - A refused value never becomes a build. No build number is used.
 - The first build of a new Pipeline job is different. The job has no
   parameter until that build has run, so it runs with `defaultJson`, and
-  Jenkins does not check that default against the schema. From the second
-  build on, every value is checked, the default too.
+  nothing checks that default before the build starts. If the Pipeline
+  reads `params` and the default fails the schema, the build fails with a
+  message that names the parameter, the errors and the fix. From the
+  second build on, every value is checked before the build starts, the
+  default too.
 
 ## `curl` and `buildWithParameters`
 
@@ -304,7 +307,7 @@ pnpm --dir js check path/to/Jenkinsfile
 ```
 
 ```text
-path/to/Jenkinsfile:16:20: warning: uiParameter 'BUILD_CONFIG': defaultJson fails the schema: /branch: must have at least 1 character. Jenkins will refuse every build started without a value for this parameter (a timer, a webhook, the build step, buildWithParameters without it), and the reason appears on the job page and in the system log. Make the default pass the schema; if people start this job only from its form, ignore this warning
+path/to/Jenkinsfile:16:20: warning: uiParameter 'BUILD_CONFIG': defaultJson fails the schema: /branch: must have at least 1 character. Jenkins will refuse every build started without a value for this parameter (a timer, a webhook, the build step, buildWithParameters without it), and the reason appears on the job page and in the system log. A Pipeline build that reads params with no value for this parameter fails, the first build included, which defines the parameter. Make the default pass the schema; if people start this job only from its form, ignore this warning
 1 file(s) checked, no errors
 ```
 

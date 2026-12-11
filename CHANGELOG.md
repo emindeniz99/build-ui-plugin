@@ -12,6 +12,16 @@ history.
   module with HTML and CSS. The value is one JSON string in `params.NAME`,
   validated on the controller against a JSON Schema subset on every path: the
   form, `buildWithParameters`, the Pipeline `build` step and the build queue.
+- A Pipeline build that reads `params` while one of its uiParameters has no
+  value and a default that fails the schema fails, with a message that names
+  the parameter, the errors and where to fix the default. This covers the
+  first build of a Pipeline job, which runs before the job has the parameter
+  and so before the queue can check it. The REST API still lists such a
+  default.
+- `readUiParameter('NAME')`, a Pipeline step, returns the value as plain
+  maps, lists, strings, numbers, booleans and null, which the Pipeline
+  sandbox allows with no script approval and no Pipeline Utility Steps. A
+  default it reads must pass the schema, or the step fails with the reason.
 - Runtimes: `preact11-htm3` (Preact 11.2.0, htm 3.1.1), `none` (plain DOM),
   `schema-form` (a form drawn from the schema alone, with `x-show-if`) and
   `alpine3-csp` (Alpine 3.17.6, CSP build). Alpine starts only inside the
@@ -207,7 +217,8 @@ history.
   forced-colours mode (Windows High Contrast).
 - A Jenkinsfile checker: `pnpm --dir js check <file>`. It warns when a
   parameter's default fails its schema, because Jenkins then refuses every
-  build started without a value for that parameter. It reports what Jenkins
+  build started without a value for that parameter, and a Pipeline build
+  that reads `params` without one fails. It reports what Jenkins
   cannot compile: a field name it does not know, a missing comma between two
   fields, and JavaScript in the `${...}` of a `"..."` string. For a
   conditional schema keyword such as `if` or `oneOf` it says what to do

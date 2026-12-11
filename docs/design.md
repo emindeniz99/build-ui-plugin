@@ -430,9 +430,23 @@ did not mount and the test failed; with the fixed file served to Chromium
   default is checked against the schema when a build uses it, and by the form
   check on the freestyle configuration page; `QueueGuard` refuses a build
   that would use an invalid default, logs the reason and keeps it for the
-  job's page. The default getter
-  itself does not validate, because the REST API exports it and a throwing
-  getter dropped the parameter from `job/<name>/api/json`. A `formFrom`
+  job's page. The default getter validates only when a Pipeline reads it
+  through `params`: `ParamsVariable` asks it for every parameter the build
+  has no value for, and a default that fails the schema then fails the
+  build with a message that names the parameter, the errors and the fix
+  (owner, 2026-12-11). That covers the first build of a Pipeline job,
+  which runs before the job has the parameter and so before `QueueGuard`
+  can refuse it, and a build that reads one parameter while another has a
+  bad default. The getter finds that caller in the 12 innermost stack
+  frames (Tested: `DefaultInBuildTest`,
+  `FormFromTest.aBuildThatReadsADefaultJsonFailingSchemaJsonFailsAndNamesTheFile`).
+  Elsewhere it does not validate, because the REST API exports it and a
+  throwing getter dropped the parameter from `job/<name>/api/json`.
+  `readUiParameter('NAME')`, a Pipeline step, returns the value as plain
+  `Map`, `List`, `String`, `Boolean`, number and null, which the sandbox
+  allows with no approval, and checks a default it reads the same way
+  (owner, 2026-12-11: no Pipeline Utility Steps; Tested:
+  `ReadUiParameterStepTest`). A `formFrom`
   default that cannot be read does make the getter throw, but only where a
   build takes the default; a GET that only looks gets no read and no error
   (section 14, Mechanism 8). `check.mjs` warns
