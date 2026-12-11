@@ -61,7 +61,10 @@ history.
   start a build with a default nobody has seen. A form still loading after
   5 s gets a button that gives up the form for the JSON field, which Build
   then sends, also in Firefox and Safari while the form's code has not
-  arrived.
+  arrived. A form whose `mount` returns after that button can no longer
+  write over the JSON field or start queries: `ui.setValue` does nothing
+  and `ui.query` and `ui.watch` ask nothing once the form's `signal` has
+  fired.
 - A panel that cannot load shows its data as indented JSON text under the
   error. Before, the data sat on one line in a small read-only field.
 - `ui.setValue(undefined)` throws a `TypeError`, and the form shows the

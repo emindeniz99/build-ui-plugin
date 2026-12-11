@@ -54,6 +54,8 @@ async function start(init, port) {
     schema: init.schema,
     get value() { return value; },
     setValue(nextValue) {
+      // As host.js: once the host has given the form up, the value is no longer the form's to set.
+      if (signal.aborted) return;
       refused?.remove();
       if (nextValue === undefined) {
         // As host.js does on the page. Without the throw the host kept the old value and said nothing.
@@ -69,7 +71,7 @@ async function start(init, port) {
       port.postMessage({ type: 'setValue', json: JSON.stringify(nextValue) });
     },
     query(provider, args = {}, options = {}) {
-      const s = options.signal || signal;
+      const s = signal.aborted ? signal : options.signal || signal;
       return new Promise((resolve, reject) => {
         if (s.aborted) { reject(s.reason); return; }
         const id = ++next;
@@ -125,6 +127,7 @@ function watch(ask, signal, id, args, onAnswer, { every = 10_000 } = {}) {
   const stop = new AbortController();
   const s = stop.signal;
   const done = () => stop.abort();
+  if (signal.aborted) return done;
   signal.addEventListener('abort', done, { once: true });
   const period = Math.max(Number(every) || 0, 5_000);
   let wait = period;

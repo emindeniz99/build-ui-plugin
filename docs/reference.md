@@ -213,7 +213,7 @@ export default async function mount({ root, ui, runtime, signal }) {
 | `ui.watch(id, args, onAnswer, { every })` | Calls `ui.query` now and then every `every` ms; returns a function that stops it ([below](#live-data-uiwatch)) |
 | `ui.job`, `ui.name`, `ui.schema` | Full name of the job, the parameter name, the parsed schema |
 | `runtime` | The libraries of the chosen runtime; job code gets libraries only from here |
-| `signal` | An `AbortSignal` that fires when the form goes away |
+| `signal` | An `AbortSignal` that fires when the form goes away, also when the user takes the JSON field instead. From then on `ui.setValue` does nothing, `ui.query` rejects and `ui.watch` asks nothing |
 
 While the runtime and your module load, the page shows "Loading the form…"
 where the form will be.
