@@ -8,48 +8,40 @@ Learnings entries; git history keeps them.
 ## Now
 
 Feature-complete for 0.1.0; not released (owner, 2026-12-09: no release
-yet). The 2026-12-10 role review (seven roles, two rounds, six builders)
-landed: what it built and left is in
-`docs/research/2026-12-10-role-review/README.md`. Round 3 ran on
-2026-12-11 (`round3-*.md` there): security, devops, UX and author all
-moved their verdict up; their before-0.1.0 findings were handed to builders.
+yet). Owner answers of 2026-12-11: keep `requireApproval` off; keep
+`alpine3`/`vue3` as experimental; ship 0.1.0 on 2.541.1 from GitHub
+Releases, raise the baseline once when filing for jenkinsci.
 
-Handoff, 2026-12-11 (the session's limit was running out). Owner answers:
-keep `requireApproval` off; keep `alpine3`/`vue3` as experimental; fail a
-build that reads a default failing its schema; add a step named
-`readUiParameter`; hosting: ship 0.1.0 on 2.541.1 from GitHub Releases,
-raise the baseline once when filing for jenkinsci, then publish to both.
-State of the round-3 work, all from main d37408e and pushed:
+2026-12-11: the whole round-3 work order is on main. C1 (a Pipeline that
+reads a default failing its schema fails, naming the fix), C2
+(`readUiParameter` step), C3 to C8, F1 (sticky Build bar: the focusin
+listener sits on the shadow root; focus moving inside it never reaches
+the host), F3 to F7, the tools leftovers, `work/docs2`, and the README
+cut to about 200 lines (reference moved to `docs/reference.md`,
+`docs/data-providers.md`, `docs/tools.md`; How to run and Release to
+CONTRIBUTING.md). Research and plans: `docs/research/2026-12-10-role-review/`.
 
-- `work/docs2`, 11 commits, not merged: admin.md fixes from devops, the
-  README Status and small truths, `docs/using-a-form.md` for the person who
-  builds, a schema-only first example, author doc items. Its f174fca says
-  schema-form marks required properties; that is false until F6 is built.
-  Not done: the README cut to about 250 lines, the "For administrators"
-  line, the "Where to go next" table, `returnPojo: true` at the README's
-  first `readJSON`, the cookbook's marked current branch, the comment on
-  `examples/release.Jenkinsfile`'s `defaultJson`.
-- `work/r3-tools`, 1 commit (01f767f): CI installs the tools archive with
-  `npm ci` and runs one check. Not done: the preview's x-git-ref verdict,
-  `title`/`description` in the checker's list, `preview --help` and its
-  heading path.
-- Nothing built yet for the two owner decisions, the controller fixes or
-  the form fixes. Their research and plans are in
-  `docs/research/2026-12-10-role-review/round3-controller-plan.md` and
-  `round3-form-plan.md`. Built since: F2 (Firefox AbortError, on main
-  c9b2de6) and F1 (sticky Build bar, branch `work/sticky-bar` c835b11,
-  CI dispatched, not merged: merge it when its Firefox and WebKit legs
-  pass, else rework F1).
+Open, for the owner to decide:
+- F4: in Firefox and WebKit a module that never arrives holds the page's
+  `load`, so Build starts nothing until it arrives or fails (design.md
+  section 2, rule 6). Fix would load form code after `load`, later for all.
+- C7: queue checks and forms each bound hung Git threads at about 160,
+  about 320 together (design.md section 17).
+- The controller's message for an unknown schema keyword (`Schema.java`)
+  lists only validation keywords; the checker now names annotations too.
+- Links from README into docs/ are relative; C19 asked for absolute ones
+  in case plugins.jenkins.io does not resolve them (untested).
+- After the 5 s JSON button is used, a refused submit keeps no value.
+- The other cookbook recipes and three examples still use `readJSON`.
 
-`work/r3-notes` and `work/r3-tools` are merged. Merge the rest with
-`--no-ff`, run `mvn verify` and the browser suites, then push main. CI on
-main d37408e was red in the sticky-bar test (Firefox, WebKit), one
-intermittent Firefox AbortError, and release-please (owner setting). CI builds 2.541.1 (Java 17) and 2.580.3
-(Java 21 and 25), runs the browser suite in three engines and the secured
-suite in Chromium. The JS tooling needs Node 24 (exact patch in
-`.tool-versions`) and pnpm 12.26.0. Locally only Chromium exists
-(`CHROMIUM_EXECUTABLE_PATH`, CONTRIBUTING). Repository settings only the
-owner can change are listed in CONTRIBUTING » Release.
+CI builds 2.541.1 (Java 17) and 2.580.3 (Java 21 and 25), runs the
+browser suite in three engines and the secured suite in Chromium.
+release-please fails until the owner allows Actions to create pull
+requests. The JS tooling needs Node 24 (exact patch in `.tool-versions`)
+and pnpm 12.26.0. In the cloud session Maven needs a proxy entry in
+`~/.m2/settings.xml`, and Playwright browsers cannot be downloaded, so
+browser tests run only in CI (dispatch `ci.yml` on a branch). Repository
+settings only the owner can change are listed in CONTRIBUTING » Release.
 
 ## Decisions
 
