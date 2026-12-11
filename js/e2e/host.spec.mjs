@@ -95,23 +95,28 @@ for (const sandbox of [false, true]) {
 
   test(`a form still loading after 5 s offers the JSON field, and Build sends what was entered there, ${where}`, async ({ page, request }) => {
     // A load that stalls left "Loading the form…" for good, with Build held and no JSON field: no way to
-    // start the build at all.
+    // start the build at all. Here the module of the framed form never arrives, and the form in the page
+    // never returns from mount. A module held in the page also holds the page's load event in Firefox and
+    // WebKit, and Jenkins wires its form only then (design.md section 2, rule 6).
     const name = `stalled-${sandbox ? 'boxed' : 'direct'}`;
+    const module = sandbox
+      ? 'export default function mount({ root }) { root.textContent = "ready" }'
+      : 'export default function mount({ root }) { root.textContent = "starting"; return new Promise(() => {}) }';
     await pipelineJob(request, name, `
       pipeline { agent none
         parameters { uiParameter(name: 'CFG', sandbox: ${sandbox}, runtime: 'none', defaultJson: '{"from":"default"}',
-          module: 'export default function mount({ root }) { root.textContent = "ready" }') }
+          module: '${module}') }
         stages { stage('s') { steps { echo "CFG=\${params.CFG}" } } } }`);
     await build(request, name);
     const root = page.locator('.build-ui-root');
     const textarea = page.locator('textarea.build-ui-value');
     const asJson = page.getByRole('button', { name: 'Enter the value as JSON instead' });
 
-    // The module never arrives.
-    await page.route(moduleURL, () => {});
-    await page.goto(`job/${name}/build?delay=0sec`, { waitUntil: 'domcontentloaded' });
-    await expect(root.getByText('Loading the form…')).toBeVisible();
-    await expect(root.getByText('Still loading.')).toBeVisible({ timeout: 10_000 });
+    if (sandbox) await page.route(moduleURL, () => {});
+    await page.goto(`job/${name}/build?delay=0sec`);
+    await expect(root).toHaveAttribute('aria-busy', 'true');
+    await expect(asJson).toBeVisible({ timeout: 10_000 });
+    if (sandbox) await expect(root.getByText('Still loading.')).toBeVisible();
     await asJson.click();
     await expect(textarea).toBeVisible();
     await expect(textarea).toBeFocused();

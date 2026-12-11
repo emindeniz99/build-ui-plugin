@@ -54,9 +54,9 @@ history.
   will be, in a sandboxed frame too. Before, it showed the raw JSON field,
   or nothing for a sandboxed form. The JSON field comes back when a form
   cannot load. Build does nothing until the form has loaded, so it cannot
-  start a build with a default nobody has seen. After 5 s the line reads
-  "Still loading." with a button that gives up the form for the JSON
-  field, which Build then sends.
+  start a build with a default nobody has seen. A form still loading after
+  5 s gets a button that gives up the form for the JSON field, which Build
+  then sends.
 - A panel that cannot load shows its data as indented JSON text under the
   error. Before, the data sat on one line in a small read-only field.
 - `ui.setValue(undefined)` throws a `TypeError`, and the form shows the

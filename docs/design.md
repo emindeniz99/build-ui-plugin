@@ -102,15 +102,25 @@ Lifecycle rules:
    While any form on the page is busy, the host holds the submit of the
    form around it: before, Build pressed under "Loading the form…" started
    a build with the default nobody had seen (round-3 UX review, R3-UX-2;
-   Tested, `e2e/host.spec.mjs`, on the page and in the frame). After 5 s
-   of loading the line reads "Still loading." and a button "Enter the
-   value as JSON instead" follows the form, the control the page draws
-   next to a simpler form (section 3): it gives up the load, shows the
-   textarea and releases Build. Before, a load that stalled kept the line
-   and hid the field for good (R3-UX-1; Tested, `e2e/host.spec.mjs`, on
-   the page and in the frame). The button stays when the load ends later,
-   as it does next to a simpler form. A panel gets neither: it has nothing
-   to submit.
+   Tested, `e2e/host.spec.mjs`, on the page and in the frame). A form
+   still busy after 5 s, because its code has not arrived or its `mount`
+   has not returned, gets a button "Enter the value as JSON instead" after
+   it, the control the page draws next to a simpler form (section 3), and
+   its loading line, where it still shows, reads "Still loading.". The
+   button gives up the form, shows the textarea and releases Build.
+   Before, a load that stalled kept the line and hid the field for good,
+   and with the held submit a `mount` that never returned would have left
+   no way to build (R3-UX-1; Tested, `e2e/host.spec.mjs`: a module that
+   never arrives in the frame, a `mount` that never returns in the page).
+   The button stays when the load ends later, as it does next to a
+   simpler form. A panel gets neither: it has nothing to submit.
+   Limit (Measured in CI run 48732365490, cause inferred): in Firefox and
+   WebKit a module that never arrives in the page holds the page's `load`
+   event, and core's `behavior.js` wires Jenkins's forms (crumb, JSON
+   field) only on `load`. There the button shows the textarea, but Build
+   sends no crumb and starts no build until the module arrives or fails;
+   Chromium built. Loading form code only after `load` would avoid it, at
+   the cost of a later form on every page; not built.
 7. A refused submit does not cost the user what they entered (Tested,
    `e2e/host.spec.mjs` on the page and in the frame, `UiParameterTest`).
    Measured before: Back from the 400 page reloaded the form with its

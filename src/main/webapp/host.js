@@ -226,7 +226,7 @@ async function mountOne(el) {
   };
   asJson?.addEventListener('click', toJson);
   setTimeout(() => {
-    if (!loading.isConnected || textarea.readOnly || asJson) return;
+    if (!el.ariaBusy || textarea.readOnly || asJson) return;
     loading.textContent = 'Still loading.';
     el.insertAdjacentHTML('afterend', '<button type="button" class="jenkins-button jenkins-!-margin-top-2">Enter the value as JSON instead</button>');
     asJson = el.nextElementSibling;
