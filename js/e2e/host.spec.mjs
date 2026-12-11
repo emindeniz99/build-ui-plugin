@@ -41,6 +41,25 @@ test('a form in core\'s in-page Build dialog mounts, although core loads host.js
   expect(problems, problems.join('\n')).toEqual([]);
 });
 
+test('the host fetches a form\'s module before it imports it, and Chromium and Firefox download the module once', async ({ page, request, browserName }) => {
+  // The fetch keeps a module that never arrives from holding the page's load event in Firefox and WebKit (design.md
+  // section 2, rule 6). The import after it must come from the browser's cache, or every form costs a second download.
+  // WebKit reports the import with the fetch's bytes (CI run 48772209492): a second download, or a cache hit it does
+  // not report as one. This asserts each engine's measured behaviour, so a change in any engine shows.
+  await pipelineJob(request, 'fetched-once', `
+    pipeline { agent none
+      parameters { uiParameter(name: 'CFG', runtime: 'none', module: 'export default function mount({ root }) { root.textContent = "ready" }') }
+      stages { stage('s') { steps { echo 'ok' } } } }`);
+  await build(request, 'fetched-once');
+  await page.goto('job/fetched-once/build?delay=0sec');
+  await expect(page.locator('.build-ui-root[data-mounted="true"]')).toBeVisible();
+  // A resource the browser answered from its cache transfers 0 bytes.
+  const loads = await page.evaluate(() => performance.getEntriesByType('resource')
+    .filter((e) => /\/build-ui\/[0-9a-f]{64}\.mjs$/.test(new URL(e.name).pathname))
+    .map((e) => ({ by: e.initiatorType, bytes: e.transferSize })));
+  expect(loads.filter((load) => load.bytes > 0), JSON.stringify(loads)).toHaveLength(browserName === 'webkit' ? 2 : 1);
+});
+
 for (const sandbox of [false, true]) {
   const where = sandbox ? 'in a sandboxed frame' : 'in the page';
   // The module of a form: from the content store on the page, through a one-time token in the frame.
@@ -93,40 +112,46 @@ for (const sandbox of [false, true]) {
     await expect(root).not.toHaveAttribute('aria-busy');
   });
 
-  test(`a form still loading after 5 s offers the JSON field, and Build sends what was entered there, ${where}`, async ({ page, request }) => {
-    // A load that stalls left "Loading the form…" for good, with Build held and no JSON field: no way to
-    // start the build at all. Here the module of the framed form never arrives, and the form in the page
-    // never returns from mount. A module held in the page also holds the page's load event in Firefox and
-    // WebKit, and Jenkins wires its form only then (design.md section 2, rule 6).
-    const name = `stalled-${sandbox ? 'boxed' : 'direct'}`;
-    const module = sandbox
-      ? 'export default function mount({ root }) { root.textContent = "ready" }'
-      : 'export default function mount({ root }) { root.textContent = "starting"; return new Promise(() => {}) }';
-    await pipelineJob(request, name, `
-      pipeline { agent none
-        parameters { uiParameter(name: 'CFG', sandbox: ${sandbox}, runtime: 'none', defaultJson: '{"from":"default"}',
-          module: '${module}') }
-        stages { stage('s') { steps { echo "CFG=\${params.CFG}" } } } }`);
-    await build(request, name);
-    const root = page.locator('.build-ui-root');
-    const textarea = page.locator('textarea.build-ui-value');
-    const asJson = page.getByRole('button', { name: 'Enter the value as JSON instead' });
+  // What stalls: the module, which never arrives, or in the page also the form's mount, which never returns.
+  for (const stall of sandbox ? ['module'] : ['module', 'mount']) {
+    test(`a form still loading after 5 s offers the JSON field, and Build sends what was entered there, ${where}, when its ${stall} stalls`, async ({ page, request }) => {
+      // A load that stalls left "Loading the form…" for good, with Build held and no JSON field: no way to
+      // start the build at all. In Firefox and WebKit a module import in flight in the page also held the
+      // page's load event, and Jenkins wires its form (crumb, JSON field) only then: the button showed the
+      // field, but Build started nothing until the module arrived (CI run 48732365490; design.md section 2,
+      // rule 6). Chromium does not hold load for it, and the framed form imports after its frame's load.
+      const name = `stalled-${sandbox ? 'boxed' : 'direct'}-${stall}`;
+      const module = stall === 'mount'
+        ? 'export default function mount({ root }) { root.textContent = "starting"; return new Promise(() => {}) }'
+        : 'export default function mount({ root }) { root.textContent = "ready" }';
+      await pipelineJob(request, name, `
+        pipeline { agent none
+          parameters { uiParameter(name: 'CFG', sandbox: ${sandbox}, runtime: 'none', defaultJson: '{"from":"default"}',
+            module: '${module}') }
+          stages { stage('s') { steps { echo "CFG=\${params.CFG}" } } } }`);
+      await build(request, name);
+      const root = page.locator('.build-ui-root');
+      const textarea = page.locator('textarea.build-ui-value');
+      const asJson = page.getByRole('button', { name: 'Enter the value as JSON instead' });
 
-    if (sandbox) await page.route(moduleURL, () => {});
-    await page.goto(`job/${name}/build?delay=0sec`);
-    await expect(root).toHaveAttribute('aria-busy', 'true');
-    await expect(asJson).toBeVisible({ timeout: 10_000 });
-    if (sandbox) await expect(root.getByText('Still loading.')).toBeVisible();
-    await asJson.click();
-    await expect(textarea).toBeVisible();
-    await expect(textarea).toBeFocused();
-    await expect(root).not.toHaveAttribute('aria-busy');
-    await expect(asJson).toHaveCount(0);
-    await textarea.fill('{"from":"json"}');
-    await page.getByRole('button', { name: 'Build', exact: true }).click();
-    await waitForBuild(request, name, 2);
-    expect(await consoleText(request, name, 2)).toContain('CFG={"from":"json"}');
-  });
+      if (stall === 'module') await page.route(moduleURL, () => {});
+      await page.goto(`job/${name}/build?delay=0sec`, { waitUntil: 'domcontentloaded' });
+      await expect(root).toHaveAttribute('aria-busy', 'true');
+      await expect(asJson).toBeVisible({ timeout: 10_000 });
+      if (stall === 'module') await expect(root.getByText('Still loading.')).toBeVisible();
+      await expect.poll(() => page.evaluate(() => document.readyState), { message: 'the page\'s load must not wait for the form' })
+        .toBe('complete');
+      await asJson.click();
+      await expect(textarea).toBeVisible();
+      await expect(textarea).toBeFocused();
+      await expect(root).not.toHaveAttribute('aria-busy');
+      await expect(asJson).toHaveCount(0);
+      await textarea.fill('{"from":"json"}');
+      await page.getByRole('button', { name: 'Build', exact: true }).click();
+      await waitForBuild(request, name, 2);
+      expect(await consoleText(request, name, 2)).toContain('CFG={"from":"json"}');
+    });
+  }
 
   test(`a value entered in the JSON field after 5 s comes back after a refused submit, as it was typed, ${where}`, async ({ page, request }) => {
     // The JSON button gives up the form, and with it went the listener that keeps the value for a refusal:

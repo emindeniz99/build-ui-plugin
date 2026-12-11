@@ -35,13 +35,21 @@ async function approve(page, text) {
   expect((await saved).ok()).toBeTruthy();
 }
 
+/** How often the page got `path` over the network: a resource answered from the browser's cache transfers 0 bytes. */
+const downloads = (page, path) => page.evaluate((p) => performance.getEntriesByType('resource')
+  .filter((e) => new URL(e.name).pathname.endsWith(p) && e.transferSize > 0).length, path);
+
 async function expectRendered(page, job, module, text) {
   const got = received(page);
   await page.goto(`job/${job}/build?delay=0sec`);
   await expect(page.locator('.build-ui-container')).toHaveText(text);
   await expect(page.locator('textarea.build-ui-value')).toBeHidden();
   // keyOf is how the other tests know which URL must stay closed, so it has to be the URL the form really loads.
-  expect(got.urls.filter((url) => url.endsWith(`/build-ui/${keyOf(module)}`)).length, 'the approved module loads from its content key').toBe(1);
+  // host.js fetches the module and then imports it from the browser's cache (design.md section 2, rule 6): two
+  // responses, one download.
+  const key = `/build-ui/${keyOf(module)}`;
+  expect(got.urls.filter((url) => url.endsWith(key)).length, 'the approved module loads from its content key').toBeGreaterThan(0);
+  expect(await downloads(page, key), 'the approved module is downloaded once').toBe(1);
 }
 
 test('form code that waits for approval reaches no browser, and its key answers 404 to someone who guesses it', async ({ admin, as }) => {

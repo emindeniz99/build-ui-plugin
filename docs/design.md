@@ -117,13 +117,37 @@ Lifecycle rules:
    simpler form. A panel gets neither: it has nothing to submit. A value
    entered in the JSON field is kept for a refused submit like a form's
    (rule 7).
-   Limit (Measured in CI run 48732365490, cause inferred): in Firefox and
-   WebKit a module that never arrives in the page holds the page's `load`
-   event, and core's `behavior.js` wires Jenkins's forms (crumb, JSON
-   field) only on `load`. There the button shows the textarea, but Build
-   sends no crumb and starts no build until the module arrives or fails;
-   Chromium built. Loading form code only after `load` would avoid it, at
-   the cost of a later form on every page; not built.
+   In Firefox and WebKit an `import()` still in flight in the page holds
+   the page's `load` event, and core's `behavior.js` wires Jenkins's forms
+   (crumb, JSON field) only on `load`. Until 2026-12-11 a module that
+   never arrived therefore left the button showing the textarea while
+   Build sent no crumb and started no build until the module arrived or
+   failed; Chromium built (Measured in CI run 48732365490, cause
+   inferred). Decision, 2026-12-11: the host fetches the form's module
+   first and imports it only when the fetch has answered. A `fetch()`
+   does not hold `load`, and the content endpoint serves the module
+   `private, max-age=31536000, immutable`, so the form starts loading as
+   early as before and the import can be answered from the browser's
+   cache. Chromium and Firefox do so: resource timing shows one download
+   of the module, the import 0 bytes (Measured, CI run 48772209492, both
+   Jenkins lines). WebKit reports the import with as many bytes as the
+   fetch, so a WebKit browser pays one more round trip to Jenkins for a
+   form's module, or does not report its cache hit as one (Measured in
+   the same run; Safari itself not tested). Where a browser's cache is
+   off, every engine downloads the module twice. Tested:
+   `e2e/host.spec.mjs`, "a form still loading after 5 s ... in the page,
+   when its module stalls", asserts that `load` fires and Build sends the
+   JSON; without the change it failed in Firefox and WebKit on both
+   Jenkins lines, at that `load` (CI run 48760325425). "the host fetches
+   a form's module before it imports it ..." asserts the downloads above
+   per engine. Rejected: loading form code only after `load`,
+   which would make every form on every page wait for everything else the
+   page loads; a timer after which the host wires the form itself, which
+   would copy what core's `behavior.js` does on `load`. Limit: a runtime
+   bundle that never arrives (`runtimes/<id>.js`, imported once per page
+   for all forms of that runtime) still holds `load` in those engines. It
+   is a file of the plugin served like `host.js`, which has arrived by
+   then; not seen, not changed.
 7. A refused submit does not cost the user what they entered (Tested,
    `e2e/host.spec.mjs` on the page and in the frame, `UiParameterTest`).
    Measured before: Back from the 400 page reloaded the form with its
@@ -749,7 +773,7 @@ LTS line. Every raise goes in `CHANGELOG.md`.
 Size budgets (gzip): host 6 KB, sandbox boot script 2.5 KB, `preact11-htm3`
 8 KB, `schema-form` 9 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 68 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 5.5, 2.4, 6.7, 7.6, 23.4, 19.5 and 66.7 KB
+taken in the commit that raises it. Today: 5.9, 2.4, 6.7, 7.6, 23.4, 19.5 and 66.7 KB
 (Vue 3.5.46 and Alpine 3.17.6). The host
 budget went from 3 to 4 KB with the sandbox, whose frame setup and message
 handling added 1 KB to `host.js`, and to 4.5 KB with `jenkins-look.css`,
@@ -760,6 +784,8 @@ went to 6 KB (6144 bytes) on 2026-12-10, a decision of that day's review:
 the function that lets Jenkins core load `host.js` as a classic script
 (section 4) took it to 4692 bytes, and the room left is for what a person
 sees while a form loads, fails or comes back after a refused value.
+On 2026-12-11 `host.js` was 6019 bytes, after the fetch before the
+module import (section 2, rule 6).
 
 ## 12. Alpine and Vue runtimes (Tested)
 
@@ -1761,12 +1787,33 @@ configured source make:
   on the controller for git-client's 10 minutes. Rejected: cancelling the
   build over the bound; a full count says nothing about its value.
   Limits: the two counts together bound hung listing threads at about
-  320, not 160. A queued build whose listing already runs still waits
-  for it on a pool thread of its own, at most 60 s, one per such build,
-  and a build that waits for a place takes a pool thread for a moment
-  every 5 s. Which waiting build gets a freed place first is not defined
+  320, not 160 (decision below). A queued build whose listing already
+  runs still waits for it on a pool thread of its own, at most 60 s, one
+  per such build, and a build that waits for a place takes a pool thread
+  for a moment every 5 s. Which waiting build gets a freed place first is not defined
   (Assumption: about queue order, since the queue asks blocked items in
   order; not tested).
+- One budget for both, or two. Decision, 2026-12-11 (open for the owner
+  to overturn): the forms' count and the queue checks' count stay apart,
+  so up to about 320 listing threads can hang at once, not 160. A hung
+  listing parks a thread of core's `Computer.threadPoolForRemoting`,
+  which `Executors.newCachedThreadPool` builds without a bound (Fact:
+  jenkins-core 2.541.1), so it takes no place that an agent channel or a
+  request needs. Each one costs about 50 KB of heap, 0.3 to 0.4 MB of the
+  process's memory and one socket (Measured, 2026-12-11: 160 and 320
+  git-client 6.6.1 JGit listings against a loopback server that accepts
+  and never answers, Java 21: heap +8 and +16 MB, resident memory +60 and
+  +96 MB; `HungListings`, a throwaway program, not committed). The second
+  160 therefore cost at most about 60 MB and 160 sockets, and only after
+  ten minutes of a hanging server under steady demand from forms and from
+  the queue. Rejected: one count of 16 for both, which lets either side's
+  hang turn the other away (queued builds answering forms with 503, or
+  forms holding deploy builds in the queue; reasons above). Rejected: 8
+  places each, which keeps 160 without that, but halves the listings each
+  side may run against servers that answer, and with them the room a
+  hang on one server leaves for the others. Revisit when a controller
+  runs short of threads, sockets or memory while a Git server hangs; then
+  give the queue checks a smaller number of their own rather than share.
 - The log gets two lines per outage, not one per call. `SharedCalls` keeps
   what fails by the name of the work and the server ("asking data source
   'pods'", "listing refs of <URL without its user part>"). The first
