@@ -14,8 +14,8 @@ Three rules hold for every recipe:
   job or by a timer never ran it. Put every rule that must hold into the
   `schema`, which the controller checks, or into the Pipeline.
 - The first build of a job has no form yet. `params.NAME` holds `defaultJson`
-  in that build, and the controller does not check that default against the
-  schema. Choose a default your Pipeline can run with.
+  in that build. When that default fails the schema, a build that reads
+  `params` fails and names the fix, so choose a default that passes it.
 
 To try a recipe before you push it, save it as a file and run:
 
