@@ -336,7 +336,8 @@ configured data sources [`BuildUiAction`, `SharedCalls`, `GitRefsProvider`,
 | How long a failed call is remembered | 10 s. Viewers get the failure without a new call |
 | A call that does not answer | Given up after 60 s. The next request starts a new call, and the old one's late failure is not remembered |
 | Git listings that forms started and that have not finished | 16, and 4 per signed-in user. A listing that hangs gives its place back after 60 s |
-| The check of a queued build against the repository | Never turned away by the limits above. It waits at most 60 s, then Jenkins cancels the build and logs the reason |
+| Git listings that checks of queued builds started and that have not finished | 16, counted apart from the forms', and 8 for one repository. A listing that hangs gives its place back after 60 s. A build over that waits in the queue as "Waiting to check its parameters" and is checked again about 5 s later; it is not cancelled for it |
+| The check of a queued build against the repository | Never turned away by the forms' limits above. A check whose listing started waits at most 60 s, then Jenkins cancels the build and logs the reason |
 | Queries `/build-ui/query` answers at one time, all providers together | 100. The next one gets the same 503 |
 
 The 50 is the default of the system property
@@ -347,10 +348,9 @@ numbers are constants in the code. A Git listing that hangs keeps a thread
 of the shared pool until git-client's own timeout, 10 minutes by default.
 For listings that forms start, the rows above bound how many such threads
 there can be: forms start at most 16 in 60 s, so about 160 can hang at
-one time. No row bounds the listings that the check of a queued build
-starts. When such a listing is given up after 60 s, the next queued build
-of a job with that repository starts another, and the old one keeps its
-thread for git-client's 10 minutes [`SharedCalls`, `RefGuard`;
+one time. Checks of queued builds have the same bound of their own, so
+together about 320 threads can hang [`SharedCalls`, `RefGuard`,
+`GitRefsProviderTest.queueChecksStartABoundedNumberOfListingsAndABuildOverTheBoundWaitsItsTurn`;
 `docs/design.md`, section 17; the hang itself was not tested].
 
 Configured data sources and ArgoCD [`HttpJson`, `HttpDataSource`,
@@ -493,8 +493,11 @@ While calls are paused [`SharedCalls`,
   check lists the job's refs when they are not in the cache (30 s), so
   starting a build of a job whose schema has `x-git-ref` still calls the
   Git server, at most one call per job and repository at a time.
-- A build started from the form or with `buildWithParameters` is accepted
-  without the ref check the request would make, and the queue makes it. A
+- A build started from the job's own form or `buildWithParameters` is
+  accepted without the ref check the request would make, and the queue
+  makes it. Any other page that takes a value refuses it, also another
+  plugin's page on the job
+  [`GitRefsProviderTest.anotherEndpointOnTheJobRefusesATagItCannotCheckWhileCallsArePaused`]. A
   value that names no branch or tag never starts: the build leaves the
   queue, the job page lists it under *Builds that did not start*, and the
   log has a `RefGuard` line with the reason. The same holds while a limit

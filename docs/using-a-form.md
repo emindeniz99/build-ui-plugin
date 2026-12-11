@@ -19,10 +19,20 @@ shows their shape.
 
 ## While the form loads
 
-"Loading the form…" stands where the form will be, in a sandboxed frame too
-[`js/e2e/host.spec.mjs`, "a form that is still loading says so in place of
-the JSON field"]. A panel on a build page says "Loading the panel…" (not
-tested).
+"Loading the form…" stands where the form will be, in a sandboxed frame too.
+*Build* does nothing while the form loads, so a build never starts with a
+value you have not seen [`js/e2e/host.spec.mjs`, "a form that is still
+loading says so in place of the JSON field"]. A panel on a build page says
+"Loading the panel…" (not tested).
+
+When the form is still loading after 5 seconds, the line reads "Still
+loading." and a button *Enter the value as JSON instead* appears after it.
+It opens the JSON field, and *Build* sends what you enter there
+[`js/e2e/host.spec.mjs`, "a form still loading after 5 s offers the JSON
+field, and Build sends what was entered there"]. In Firefox and Safari,
+while the form's code has not arrived at all, *Build* may still start no
+build until that code arrives or fails; Chrome builds (seen in CI, cause
+not confirmed).
 
 ## When the form fails
 
@@ -80,17 +90,24 @@ Jenkins checks every value against the job's schema before a build starts.
 
 - After you press *Build*, a value that fails gets a Jenkins page titled
   "Error" with the reason, and no build starts. The answer has HTTP status
-  400. A reason longer than 2000 characters is cut
+  400. A reason longer than 2000 characters is cut. The page ends with "Go
+  back to the form: it keeps what you entered." when you came from a form
   [`js/e2e/host.spec.mjs`, "after a refused submit Jenkins shows the reason
   on a page of its own, and the form comes back with what was entered";
   `UiParameterTest.aBrowserGetsARefusalAsAJenkinsPageThatShowsTheReasonAsText`;
-  `UiParameterTest.aLongReasonIsCutOnThePageInsteadOfBreakingIt`].
+  `UiParameterTest.aLongReasonIsCutOnThePageInsteadOfBreakingIt`;
+  `UiParameterTest.onlyARefusedFormSubmitIsToldThatBackKeepsTheInput`].
 - Press Back, or open *Build with Parameters* again from the job's page: the
   form comes back with what you entered, not with the default, in a sandboxed
-  frame too. The browser keeps the value in the tab's session storage until
-  the form next loads [the same browser test;
-  `UiParameterTest.theFormPageIsToldOfARefusedSubmitUntilASubmitIsAccepted`].
-  A value over 256 KiB is not kept (not tested).
+  frame too, and the reason for the refusal stands above it. A reload keeps
+  it until a submit is accepted. The browser keeps the value in the tab's
+  session storage; a page of another job removes it before any form code
+  loads [the same browser test; "a form that comes back after a refused
+  submit, with the reason above it, has no axe violations"; "a page removes
+  what other jobs' forms kept before any code loads, on a form and on a
+  panel"; `UiParameterTest.theFormPageIsToldOfARefusedSubmitUntilASubmitIsAccepted`].
+  A value over 256 KiB is not kept [`js/e2e/host.spec.mjs`, "the page keeps
+  a submitted value per job and parameter, and none over 256 KiB"].
 - For an `input` step the error page sits under the paused build
   [`UiParameterTest.anInputStepRefusalInABrowserIsAPageUnderThePausedBuild`].
   Answer the step on the build's own page. A page of another plugin that

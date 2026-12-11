@@ -126,8 +126,9 @@ export default function mount({ root, ui, runtime: { html, render, useState } })
 }''')
 ```
 
-`params.BUILD_CONFIG` is a JSON string. Parse it with `readJSON text: params.BUILD_CONFIG`
-(Pipeline Utility Steps). As with every declarative parameter, the first run
+`params.BUILD_CONFIG` is a JSON string. `readUiParameter('BUILD_CONFIG')`
+returns it as maps and lists ([cookbook](./docs/cookbook.md#read-the-value-in-the-pipeline)).
+As with every declarative parameter, the first run
 registers it; *Build with Parameters* shows the form from the second run on.
 
 ### One HTML text for the whole form
@@ -406,10 +407,10 @@ for other forms"), and `ui.watch` asks again later.
   (`"x-widget": "textarea"` for several lines), arrays of `enum` as checkbox
   groups, objects as fieldsets. A field's label is its property's `title`,
   or the property's name when it has none, and its `description` shows
-  under the field. Each property in `required` is marked as required. Give
-  the parameter a `defaultJson` that passes the schema: without one the
-  default is `{}`, which lacks every required property, and the checker
-  warns. A property with `"x-show-if": { "deploy": true }` appears only
+  under the field. Each property in `required` except a boolean is marked
+  as required. Give the parameter a `defaultJson` that passes the schema:
+  without one the default is `{}`, which lacks every required property,
+  and the checker warns. A property with `"x-show-if": { "deploy": true }` appears only
   while its sibling matches, and its value is dropped while hidden, from
   the initial value too. A boolean nobody touched is `false`, as its
   unchecked box shows.
@@ -1112,8 +1113,9 @@ Where the preview differs from Jenkins:
 - `ui.job` is `preview`.
 - `alpine3` and `vue3` show the error of a Jenkins that enforces CSP.
 - The value check runs `pattern` as a JavaScript regular expression without
-  the 50 ms budget, and compares numbers as JavaScript doubles. It does not
-  check `x-git-ref`.
+  the 50 ms budget, and compares numbers as JavaScript doubles. It checks
+  an `x-git-ref` value against the `gitRefs` answers in the data file and
+  says it did not check one when the file has none.
 - An inline form shows your edit on the next reload. On Jenkins a build must
   run the new Jenkinsfile first ([above](#when-a-changed-form-shows-up)).
 - It shows `uiParameter` forms only, not `uiPanel`.
