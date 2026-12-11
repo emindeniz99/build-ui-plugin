@@ -343,9 +343,12 @@ While the runtime and your module load, the page shows "Loading the form…"
 where the form will be.
 When the controller refuses a submitted value, the form opens again with
 what the user entered as `ui.value`, in a sandboxed frame too, so draw the
-form from `ui.value`. The page keeps the submitted JSON in the browser's
-`sessionStorage` for this, per job and parameter and up to 256 KiB, and
-removes it the next time the form loads.
+form from `ui.value`. That value failed the check, so it may lack required
+properties: give each field a fallback. Whatever the form shows on screen,
+pass it to `ui.setValue` as well, because Jenkins submits what `setValue`
+got last, not what the fields show. The page keeps the submitted JSON in
+the browser's `sessionStorage` for this, per job and parameter and up to
+256 KiB, and removes it the next time the form loads.
 If `mount` throws, the page shows the error and a JSON textarea, so a build can
 still start. If your module renders custom elements, wait for them with
 `customElements.whenDefined` before you render.
