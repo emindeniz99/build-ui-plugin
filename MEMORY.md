@@ -19,15 +19,27 @@ keep `requireApproval` off; keep `alpine3`/`vue3` as experimental; fail a
 build that reads a default failing its schema; add a step named
 `readUiParameter`; hosting: ship 0.1.0 on 2.541.1 from GitHub Releases,
 raise the baseline once when filing for jenkinsci, then publish to both.
-Branches that were in flight, each from main d37408e; any not on GitHub
-was lost with the session and must be redone from the round-3 reports:
-`work/docs2` (README cut, admin.md fixes, author doc items), `work/r3-form`
-(sticky bar in Firefox/WebKit, aborted fetch, loading line, restore keys,
-schema-form required), `work/r3-controller` (the two owner decisions,
-log lines, `requestQueuesABuild`, 400 page sentence, required wording,
-refusal reason on the restored form), `work/r3-tools` (CI install of the
-tools archive, preview x-git-ref verdict, preview --help). Merge each with
-`--no-ff`, run `mvn verify` and the browser suites, then push main. CI on
+State of the round-3 work, all from main d37408e and pushed:
+
+- `work/docs2`, 11 commits, not merged: admin.md fixes from devops, the
+  README Status and small truths, `docs/using-a-form.md` for the person who
+  builds, a schema-only first example, author doc items. Its f174fca says
+  schema-form marks required properties; that is false until F6 is built.
+  Not done: the README cut to about 250 lines, the "For administrators"
+  line, the "Where to go next" table, `returnPojo: true` at the README's
+  first `readJSON`, the cookbook's marked current branch, the comment on
+  `examples/release.Jenkinsfile`'s `defaultJson`.
+- `work/r3-tools`, 1 commit (01f767f): CI installs the tools archive with
+  `npm ci` and runs one check. Not done: the preview's x-git-ref verdict,
+  `title`/`description` in the checker's list, `preview --help` and its
+  heading path.
+- Nothing built yet for the two owner decisions, the controller fixes or
+  the form fixes. Their research and plans are in
+  `docs/research/2026-12-10-role-review/round3-controller-plan.md` and
+  `round3-form-plan.md` (F1 there fixes the red sticky-bar test).
+
+Merge each branch with `--no-ff`, run `mvn verify` and the browser suites,
+then push main. CI on
 main d37408e is red only in the sticky-bar test (Firefox, WebKit), one
 intermittent Firefox AbortError, and release-please (owner setting). CI builds 2.541.1 (Java 17) and 2.580.3
 (Java 21 and 25), runs the browser suite in three engines and the secured
