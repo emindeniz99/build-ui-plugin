@@ -127,7 +127,7 @@ history.
   plain words: authentication failed, unknown host, could not connect or
   not a Git repository, and names the remote's credential ID when the
   credential is missing or not usable by the job's builds. Needs the Git
-  plugin and Build
+  plugin, and says so when it is missing, and Build
   permission. A test compares its lists with Git Parameter's for
   equivalent settings; docs/data-providers.md lists where they differ.
 - Works next to Git Parameter and Active Choices on one form, and after a

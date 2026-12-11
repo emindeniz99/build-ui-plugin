@@ -1476,7 +1476,14 @@ version), read in its source and run in the test.
    failure adds "the job's credential '<id>' for this remote is missing or
    not usable by this build". The ID is configuration, not a secret; before,
    such a remote failed like any other (Tested).
-5. `Globs` matches without `java.util.regex`. It walks the glob and keeps
+5. Without the Git plugin Jenkins does not load `GitRefsProvider`
+   (`@Extension(optional = true)`), and `/build-ui/query/gitRefs` answers
+   404 with "gitRefs needs the Git plugin", the words `x-git-ref` uses,
+   instead of "unknown data provider 'gitRefs'", which read like a typo
+   (Tested: `GitRefsProviderTest`, which takes the provider out of the
+   extension list, because JenkinsRule loads every plugin on the test
+   classpath).
+6. `Globs` matches without `java.util.regex`. It walks the glob and keeps
    only the last `*` to retry from, so a match costs at most glob length
    times name length steps.
 

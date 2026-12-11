@@ -56,6 +56,7 @@ What a query to `/build-ui/query/<id>` answers [`BuildUiAction`,
 | 403 | `{"error": "<reason>"}` | Jenkins refused for a missing permission. The reason names it, so the form can show what to ask for |
 | 403 | Jenkins's own page | The person has no Overall/Read |
 | 404 | `{"error": "unknown data provider '<id>'"}` | No provider or source has this ID, or the source is hidden from this person (*Visible to*) |
+| 404 | `{"error": "gitRefs needs the Git plugin"}` | `gitRefs` without the Git plugin |
 | 500 | Jenkins's error page | A provider threw an error that is none of the above |
 | 503 | `{"error": "<sentence>"}` | Over a limit, or calls are paused. See "Limits" and "In an incident" |
 

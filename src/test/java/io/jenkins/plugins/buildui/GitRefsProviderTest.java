@@ -15,6 +15,7 @@ import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.sun.net.httpserver.HttpServer;
+import hudson.ExtensionList;
 import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.model.Item;
@@ -885,6 +886,25 @@ class GitRefsProviderTest {
         assertEquals(": authentication failed", GitRefsProvider.reason(new IOException(token + ": not authorized")));
         assertEquals(": authentication failed", GitRefsProvider.reason(new IOException(token + ": Auth fail")));
         assertEquals(" (SSLHandshakeException)", GitRefsProvider.reason(new IOException(token, new javax.net.ssl.SSLHandshakeException(token))));
+    }
+
+    @Test
+    void withoutTheGitPluginGitRefsSaysThatItNeedsIt(JenkinsRule j) throws Exception {
+        // gitRefs answered "unknown data provider 'gitRefs'", which reads like a typo in the form, while
+        // x-git-ref said "x-git-ref needs the Git plugin". JenkinsRule loads every plugin on the test
+        // classpath, Git included; without Git, Jenkins leaves GitRefsProvider out (@Extension(optional =
+        // true)), so the test takes it out of the list the same way.
+        ExtensionList<DataProvider> providers = ExtensionList.lookup(DataProvider.class);
+        DataProvider git = providers.stream().filter(GitRefsProvider.class::isInstance).findFirst().orElseThrow();
+        assertTrue(providers.remove(git));
+        assertNull(DataProvider.find("gitRefs"));
+        j.createFreeStyleProject("app").setScm(new GitSCM(repo.toUri().toString()));
+        Page page = rawQuery(j, "{\"job\":\"app\"}");
+        assertEquals(404, page.getWebResponse().getStatusCode());
+        assertEquals("{\"error\":\"gitRefs needs the Git plugin\"}", page.getWebResponse().getContentAsString());
+        Page other = j.createWebClient().withThrowExceptionOnFailingStatusCode(false).goTo("build-ui/query/gitBranches", null);
+        assertEquals(404, other.getWebResponse().getStatusCode());
+        assertEquals("{\"error\":\"unknown data provider 'gitBranches'\"}", other.getWebResponse().getContentAsString());
     }
 
     @Test

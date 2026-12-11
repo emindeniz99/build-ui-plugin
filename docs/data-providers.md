@@ -48,7 +48,8 @@ Git plugin allows local checkouts
 user or token (`https://user:token@host/repo.git`) reaches the browser as
 `https://host/repo.git`, in answers and in errors. It needs Build permission on
 the job, works once the job has checked out at least once, caches each
-repository's refs for 30 seconds, and needs the Git plugin.
+repository's refs for 30 seconds, and needs the Git plugin: without it, a
+query answers 404 with `gitRefs needs the Git plugin`.
 
 When a remote cannot be listed, the query fails with the remote's URL and the
 reason in Jenkins's own words, never the text of a Git or Java error, which
