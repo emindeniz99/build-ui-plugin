@@ -1,0 +1,116 @@
+# Start a build from a form
+
+This page is for the person who opens *Build with Parameters* and starts a
+build. It says what a build-ui form shows when it is not simply a form: while
+it loads, when it fails, while its code waits for an administrator, and when
+Jenkins refuses the value you sent.
+
+Each claim names the test that pins it. "Not tested" means no test does.
+
+## The value is JSON
+
+A form fills one field with a JSON value, and the build gets that text. The
+field stays hidden while the form works. When the form cannot run, the field
+appears with the value so far, at first the default, and you can edit it and
+press *Build*. Screen readers name the field "<parameter> as JSON"
+[`js/e2e/accessibility.spec.mjs`, "the error fallback is announced and
+labelled"]. The job's author knows which keys the value takes; the default
+shows their shape.
+
+## While the form loads
+
+"Loading the form…" stands where the form will be, in a sandboxed frame too
+[`js/e2e/host.spec.mjs`, "a form that is still loading says so in place of
+the JSON field"]. A panel on a build page says "Loading the panel…" (not
+tested).
+
+## When the form fails
+
+In every case below the JSON field appears, so you can still start the build.
+
+- The form's code did not arrive or threw an error. The page says "This form
+  could not load, so edit the JSON value below instead." and the error
+  [`js/e2e/host.spec.mjs`, the same test; `js/e2e/build-ui.spec.mjs`, "a
+  module that throws shows the error and the JSON textarea still builds"].
+- A sandboxed form whose frame has not started after 30 seconds fails the
+  same way, with "the sandboxed form did not start within 30 s". Not tested.
+- Jenkins could not read a form kept in the repository (`formFrom`). The page
+  says "This form could not be read, so enter the value as JSON." and the
+  reason [`js/e2e/accessibility.spec.mjs`, "a form that cannot be read shows
+  its notice and a named JSON field"].
+- The form needs a runtime that uses eval. Where an administrator has not
+  allowed such runtimes, the page says so and shows the field
+  [`js/e2e/runtimes.spec.mjs`, "an eval runtime is blocked while the admin
+  setting is off"]. Where they are allowed and Jenkins enforces its Content
+  Security Policy, the page says the policy blocks the runtime
+  [`js/e2e/runtimes.spec.mjs`, "an allowed eval runtime under enforced CSP
+  shows a clear error"].
+
+A form can also load fine and fail to fill a list, such as branches or the
+job's last builds. Jenkins then gives the form a reason, and the form decides
+how to show it; the examples say "Could not load". Two reasons come from
+Jenkins itself: "Jenkins is busy loading data for other forms. Try again in a
+few seconds." [`QueryLimitTest.formsHoldOnlyAShareOfTheRequestThreadsAndTheRestGetAnAnswerAtOnce`]
+and "An administrator paused requests to other servers."
+[`SharedCallsTest.anAdminCanPauseCallsToOtherServersAndFormsAreToldWhy`].
+You can still press *Build*. A Git ref that nobody could check then waits in
+the queue, which checks it before the build starts
+[`GitRefsProviderTest.aBuildStartedWhileCallsArePausedIsCheckedInTheQueueAndNotRefused`].
+
+## While the form's code waits for approval
+
+An administrator can require approval of form code. Until they approve a
+form's current code, Jenkins does not send that code to your browser:
+
+- When the parameter's schema describes an object, the page draws a simpler
+  form from the schema and says "The code of this form waits for approval by
+  an administrator under In-process Script Approval. Until then, a simpler
+  form drawn from its schema is shown." The button *Enter the value as JSON
+  instead* opens the JSON field with what you entered so far
+  [`js/e2e-secured/approval.spec.mjs`, "while code waits, a form with a
+  schema is drawn from it by the plugin, with the JSON field one click
+  away"].
+- Any other form shows the same notice, ending "Until then, enter the value
+  as JSON.", and the JSON field [`js/e2e-secured/approval.spec.mjs`, "form
+  code that waits for approval reaches no browser"].
+
+## When Jenkins refuses the value
+
+Jenkins checks every value against the job's schema before a build starts.
+
+- After you press *Build*, a value that fails gets a Jenkins page titled
+  "Error" with the reason, and no build starts. The answer has HTTP status
+  400. A reason longer than 2000 characters is cut
+  [`js/e2e/host.spec.mjs`, "after a refused submit Jenkins shows the reason
+  on a page of its own, and the form comes back with what was entered";
+  `UiParameterTest.aBrowserGetsARefusalAsAJenkinsPageThatShowsTheReasonAsText`;
+  `UiParameterTest.aLongReasonIsCutOnThePageInsteadOfBreakingIt`].
+- Press Back, or open *Build with Parameters* again from the job's page: the
+  form comes back with what you entered, not with the default, in a sandboxed
+  frame too. The browser keeps the value in the tab's session storage until
+  the form next loads [the same browser test;
+  `UiParameterTest.theFormPageIsToldOfARefusedSubmitUntilASubmitIsAccepted`].
+  A value over 256 KiB is not kept (not tested).
+- For an `input` step the error page sits under the paused build
+  [`UiParameterTest.anInputStepRefusalInABrowserIsAPageUnderThePausedBuild`].
+  Answer the step on the build's own page. A page of another plugin that
+  names no job refuses a value with a Git ref, because nothing there can
+  check it
+  [`GitRefsProviderTest.anInputStepAnsweredFromAPageThatNamesNoJobRefusesARefNothingCanCheck`].
+
+A build that starts another way, from a timer, a webhook or another job, is
+checked in the queue. So is a Git ref that Jenkins could not check when you
+pressed *Build* because its calls were paused or busy. A value that fails
+there starts no build, and nobody sees an error page. The job's
+page lists it under *Builds that did not start*: the last five, each with the
+time, the reason and what started it, for everyone who may read the job. A
+restart of Jenkins empties the list
+[`RefusalsTest.aReaderOfAJobSeesItsRefusalsAndNeverAnotherJobsOrWithoutItemRead`,
+`RefusalsTest.onlyTheLastFiveStayPerJobAndTheMemoryOverAllJobsIsBounded`].
+
+## A panel on a build page that fails
+
+A panel whose code fails says "This panel could not load; its data is shown
+below." and shows its data as indented JSON text
+[`js/e2e/host.spec.mjs`, "a panel that fails shows its data as indented
+text"].
