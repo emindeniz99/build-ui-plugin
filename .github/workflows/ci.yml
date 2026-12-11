@@ -83,6 +83,21 @@ jobs:
       # The shell expands the glob here in .; the checker
       # resolves the paths against INIT_CWD, the directory pnpm ran from.
       - run: pnpm --dir js check examples/*.Jenkinsfile
+      # The release's tools archive, installed the way README "In your own
+      # repository" tells an author: npm ci on the package-lock.json that
+      # pack-tools.mjs writes from js/pnpm-lock.yaml. js/test/pack-tools.test.mjs
+      # links the packages instead, so without this step a lockfile change
+      # that npm refuses would first fail in an author's install.
+      - name: Install the tools archive with npm ci and check an example
+        run: |
+          node js/scripts/pack-tools.mjs --version 0.0.0-ci --out "$RUNNER_TEMP/pack"
+          author="$RUNNER_TEMP/author"
+          mkdir "$author"
+          tar -xzf "$RUNNER_TEMP/pack/build-ui-tools.tar.gz" -C "$author"
+          cp examples/reference.Jenkinsfile "$author/"
+          cd "$author"
+          npm ci --prefix build-ui-tools --ignore-scripts
+          node build-ui-tools/js/scripts/check.mjs reference.Jenkinsfile
 
   # The local preview's own browser tests. They start the preview and need
   # no Jenkins, so they run once and not per Jenkins line.

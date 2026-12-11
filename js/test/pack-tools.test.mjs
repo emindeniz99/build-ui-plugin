@@ -29,6 +29,7 @@ before(() => {
   assert.equal(untar.status, 0, untar.stderr);
   // In place of `npm ci`, which needs the registry: link the packages package.json names, and no others, from
   // this repository's install. A package the tools import and package.json does not name stays out of reach.
+  // The runtimes job in .github/workflows/ci.yml runs the real `npm ci` on the archive's package-lock.json.
   const modules = path.join(author, 'build-ui-tools/node_modules');
   mkdirSync(modules);
   for (const name of Object.keys(json(author, 'build-ui-tools/package.json').dependencies)) {
