@@ -304,10 +304,10 @@ stage('Check the build form') {
 }
 ```
 
-No release exists yet (2026-12-10), so the download answers 404 today.
-Until the first release, clone this repository at the commit your
-`build-ui.hpi` was built from and run the tools from the clone, with Node
-24.24.0 and pnpm 12.26.0 (CONTRIBUTING):
+0.1.0 is the first release, and it was not published yet on 2026-12-11.
+Until it is, the download answers 404: clone this repository at the commit
+your `build-ui.hpi` was built from and run the tools from the clone, with
+Node 24.24.0 or a newer 24.x and pnpm 12.26.0 (CONTRIBUTING):
 
 ```bash
 git clone https://github.com/emindeniz99/build-ui-plugin.git

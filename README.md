@@ -42,8 +42,9 @@ limits and logs, and how to take the plugin out again.
 
 ## Status
 
-0.1.0 is ready to release (see [`CHANGELOG.md`](https://github.com/emindeniz99/build-ui-plugin/blob/main/CHANGELOG.md)) and has no
-tag yet; [Release](https://github.com/emindeniz99/build-ui-plugin/blob/main/CONTRIBUTING.md#release) lists the steps. CI runs every test on Jenkins
+0.1.0 is the first release (see [`CHANGELOG.md`](https://github.com/emindeniz99/build-ui-plugin/blob/main/CHANGELOG.md)). On 2026-12-11
+it was not published yet; [Release](https://github.com/emindeniz99/build-ui-plugin/blob/main/CONTRIBUTING.md#release) lists the steps, and
+until then [Install](#install) says how to build it. CI runs every test on Jenkins
 2.541.1 and 2.580.3. CI run 48673208593 on commit d37408e (2026-12-11) ran:
 
 - `mvn verify`: 299 Java tests on each line, none failed, one skipped (a
@@ -155,15 +156,40 @@ in the repository that holds your Jenkinsfile.
 
 ## Install
 
-No release exists yet, so you build the plugin from source: `mvn verify`
-with Java 17 or newer and Maven 3.9 writes `target/build-ui.hpi`. Upload the
-file under *Manage Jenkins* » *Plugins* » *Advanced settings*.
+Each release on the repository's Releases page
+(`https://github.com/emindeniz99/build-ui-plugin/releases`) carries the
+plugin as `build-ui.hpi` and its SHA-256 as `build-ui.hpi.sha256`. 0.1.0 is
+the first; it was not published yet on 2026-12-11. Until it is, the
+downloads below answer 404 and you [build from source](#build-from-source).
+
+1. Check that the controller runs Jenkins 2.541.1 or newer and has the
+   required plugins below.
+2. Download the plugin and its checksum, and check one against the other:
+
+   ```bash
+   release=https://github.com/emindeniz99/build-ui-plugin/releases/download/v0.1.0
+   curl -fsSLO "$release/build-ui.hpi"
+   curl -fsSLO "$release/build-ui.hpi.sha256"
+   sha256sum -c build-ui.hpi.sha256   # prints "build-ui.hpi: OK"
+   ```
+
+3. Under *Manage Jenkins* » *Plugins* » *Advanced settings* » *Deploy
+   Plugin*, choose `build-ui.hpi` and press *Deploy*. With the required
+   plugins already installed, the plugin loads without a restart (observed
+   on 2.541.1).
 
 - Jenkins 2.541.1 or newer (`jenkins.version` in `pom.xml`).
 - Required plugins: `jackson2-api`, `workflow-step-api`, `plain-credentials`
   and `script-security`.
 - Optional plugins: `git` for the `gitRefs` data provider, `scm-api`,
   `workflow-job` and `workflow-cps` for Pipeline jobs and `formFrom`.
+
+### Build from source
+
+To run code that has no release yet, clone the repository, check out the
+tag or commit you want, and run `mvn verify` with Java 17 or newer and
+Maven 3.9. It builds the plugin, runs its tests and writes
+`target/build-ui.hpi`; deploy that file as in step 3.
 
 The settings, the limits the controller enforces, the logs, upgrades and
 removal are in [docs/admin.md](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/admin.md).
