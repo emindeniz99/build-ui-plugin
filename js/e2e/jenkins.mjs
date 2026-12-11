@@ -102,9 +102,10 @@ export async function watch(page) {
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
   // Leaving the page cancels Jenkins's own requests (the build history poll), and WebKit and
   // Firefox 159 report each cancelled fetch as an unhandled error, before Playwright sees the
-  // navigation start. That error is dropped only when the main frame commits a new document
-  // within 2 s after it.
-  const cancelledFetch = ['TypeError: Load failed', 'NetworkError when attempting to fetch resource.'];
+  // navigation start. Firefox sometimes words it as an AbortError, "The operation was aborted. "
+  // with a trailing space (CI run 48673208593). That error is dropped only when the main frame
+  // commits a new document within 2 s after it.
+  const cancelledFetch = ['TypeError: Load failed', 'NetworkError when attempting to fetch resource.', 'The operation was aborted. '];
   const cancelled = [];
   page.on('pageerror', (e) => { if (cancelledFetch.includes(e.message)) cancelled.push({ at: Date.now(), problem: `pageerror: ${e.message}` }); });
   page.on('framenavigated', (f) => {
