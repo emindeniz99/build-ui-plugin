@@ -270,7 +270,9 @@ history.
   the three tools with Node 22.13 or newer and no pnpm; see "In your own
   repository" in docs/tools.md.
 - Examples: a reference form, parallel environment deploys, a release form
-  and a `formFrom` folder, all run by the browser test suite. While a query
+  and a `formFrom` folder, all run by the browser test suite. They and the
+  cookbook's recipes read the value with `readUiParameter`, so they need no
+  other plugin. While a query
   is on its way or after it failed, they say "Loading…" or "Could not load",
   never that there is nothing. They fit a screen 320 px wide, and they show
   what is selected and where the keyboard focus is in forced colours

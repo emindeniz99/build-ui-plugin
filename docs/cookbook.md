@@ -111,8 +111,7 @@ export default function mount({ root, ui, runtime: { html, render, useState } })
     stage('Deploy') {
       steps {
         script {
-          // returnPojo needs the Pipeline Utility Steps plugin; it gives a plain Map.
-          def target = readJSON(text: params.TARGET, returnPojo: true).target
+          def target = readUiParameter('TARGET').target
           def (environment, cluster) = target.tokenize('/')
           echo "Deploying to cluster ${cluster} in ${environment}"
         }
@@ -245,7 +244,7 @@ export default function mount({ root, ui, runtime: { html, render, useState } })
     stage('Check') {
       steps {
         script {
-          def deploy = readJSON text: params.DEPLOY, returnPojo: true
+          def deploy = readUiParameter('DEPLOY')
           if (deploy.environment == 'production' && !deploy.ticket) {
             error 'A production deploy needs a ticket, for example {"environment": "production", "ticket": "OPS-1234"}'
           }

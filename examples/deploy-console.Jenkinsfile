@@ -282,7 +282,7 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
     stage('Deploy') {
       steps {
         script {
-          def rollout = readJSON(text: params.ROLLOUT)
+          def rollout = readUiParameter('ROLLOUT')
           def how = rollout.strategy == 'canary' ? "canary at ${rollout.canaryPercent}%" : rollout.strategy
           echo "ROLLOUT=${params.ROLLOUT}"
           echo "Deploying ${rollout.services} from ${rollout.ref} to ${rollout.env}, ${how}"

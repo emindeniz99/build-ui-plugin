@@ -508,7 +508,11 @@ did not mount and the test failed; with the fixed file served to Chromium
   `Map`, `List`, `String`, `Boolean`, number and null, which the sandbox
   allows with no approval, and checks a default it reads the same way
   (owner, 2026-12-11: no Pipeline Utility Steps; Tested:
-  `ReadUiParameterStepTest`). A `formFrom`
+  `ReadUiParameterStepTest`). The cookbook's recipes and the examples read
+  the value with it, and the cookbook keeps `readJSON` with `returnPojo:
+  true` as the alternative (decided 2026-12-11 with the owner's leave,
+  reversible: a reader who copies a recipe or an example then needs no
+  other plugin). A `formFrom`
   default that cannot be read does make the getter throw, but only where a
   build takes the default; a GET that only looks gets no read and no error
   (section 14, Mechanism 8). `check.mjs` warns
