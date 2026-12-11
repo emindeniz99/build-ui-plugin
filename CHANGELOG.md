@@ -272,6 +272,12 @@ history.
   `build-ui-tools.tar.gz` with its SHA-256: unpack it, run `npm ci`, and run
   the three tools with Node 22.13 or newer and no pnpm; see "In your own
   repository" in docs/tools.md.
+- A Release carries `build-ui.hpi` with its SHA-256, and its notes start
+  with how to install it: check the file with `sha256sum -c`, upload it
+  with *Deploy Plugin*, on Jenkins 2.541.1 or newer, with the minimum
+  version of each required and optional plugin. README's Install and
+  docs/admin.md list the same versions, and CI fails when they drift from
+  the plugin's manifest.
 - Examples: a reference form, parallel environment deploys, a release form
   and a `formFrom` folder, all run by the browser test suite. They and the
   cookbook's recipes read the value with `readUiParameter`, so they need no
