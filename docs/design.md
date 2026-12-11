@@ -99,6 +99,28 @@ Lifecycle rules:
    When loading fails the textarea comes back with the error (rule 4). The
    textarea is hidden by script, so a page whose `host.js` never runs keeps
    it (Tested, `e2e/host.spec.mjs`, on the page and in the frame).
+   While any form on the page is busy, the host holds the submit of the
+   form around it: before, Build pressed under "Loading the form…" started
+   a build with the default nobody had seen (round-3 UX review, R3-UX-2;
+   Tested, `e2e/host.spec.mjs`, on the page and in the frame). A form
+   still busy after 5 s, because its code has not arrived or its `mount`
+   has not returned, gets a button "Enter the value as JSON instead" after
+   it, the control the page draws next to a simpler form (section 3), and
+   its loading line, where it still shows, reads "Still loading.". The
+   button gives up the form, shows the textarea and releases Build.
+   Before, a load that stalled kept the line and hid the field for good,
+   and with the held submit a `mount` that never returned would have left
+   no way to build (R3-UX-1; Tested, `e2e/host.spec.mjs`: a module that
+   never arrives in the frame, a `mount` that never returns in the page).
+   The button stays when the load ends later, as it does next to a
+   simpler form. A panel gets neither: it has nothing to submit.
+   Limit (Measured in CI run 48732365490, cause inferred): in Firefox and
+   WebKit a module that never arrives in the page holds the page's `load`
+   event, and core's `behavior.js` wires Jenkins's forms (crumb, JSON
+   field) only on `load`. There the button shows the textarea, but Build
+   sends no crumb and starts no build until the module arrives or fails;
+   Chromium built. Loading form code only after `load` would avoid it, at
+   the cost of a later form on every page; not built.
 7. A refused submit does not cost the user what they entered (Tested,
    `e2e/host.spec.mjs` on the page and in the frame, `UiParameterTest`).
    Measured before: Back from the 400 page reloaded the form with its
@@ -108,10 +130,21 @@ Lifecycle rules:
    - `host.js` keeps the textarea's JSON in `sessionStorage` at every
      submit of the form, under `build-ui:<job>:<parameter>`, unless it is
      longer than 256 KiB of characters, the most the controller accepts.
-     When a form loads, the host removes the entry, and puts it back into
-     the textarea through `JSON.parse` only if the root has
-     `data-refused="true"`. A sandboxed form gets it as its starting
-     value, like a default; the frame has no part in it.
+     When a form loads and its root has `data-refused="true"`, the host
+     puts the entry back into the textarea through `JSON.parse` and keeps
+     it, so a reload of the refused form brings it back again; otherwise
+     it removes the entry. Before, the entry went at the first load, and
+     one reload after Back showed the default (round-3 UX review,
+     R3-UX-4). A sandboxed form gets it as its starting value, like a
+     default; the frame has no part in it.
+   - Before it loads any code, on every page where it starts (a form, an
+     input step, a build page with panels), the host removes every
+     `build-ui:` entry of another job than the root's; a root without a
+     job removes them all (Tested, `e2e/host.spec.mjs`). Before, a value
+     typed for one job stayed readable in the tab by the code of another
+     job's form or panel opened later, and by whoever signed in next in
+     that tab (round-3 security review, R3-SEC-3). A sandboxed form cannot
+     read `sessionStorage` at all.
    - The controller remembers a refusal in the HTTP session: the job's
      full name, set when `InvalidValueException` answers a browser, removed
      when a value submitted from a form is accepted. `index.jelly` renders
@@ -126,13 +159,34 @@ Lifecycle rules:
      R3-AUTHOR-3). With two `uiParameter`s on one form, each shows the
      reason, which names the parameter.
    So an accepted value stays in the tab's `sessionStorage` until the form
-   loads again in that tab or the tab closes, and is never put back. The
-   panel's rule was "store on a refused submit only"; storing earlier and
-   restoring only on the controller's word is the nearest the page can do.
+   loads again in that tab, a page of another job loads there, or the tab
+   closes, and is never put back. A refused value stays as long as the
+   session marks the job refused: it goes when the form loads after an
+   accepted submit or in another session (the next sign-in), when a page of
+   another job loads, or when the tab closes. The review panel's rule was
+   "store on a refused submit only"; storing earlier and restoring only on
+   the controller's word is the nearest the page can do.
    Not covered: two tabs that submit the same job's form in one session
    (the flag is one per session); a root without a job, as in core's lazy
    Build dialog; a parameter that shows only the JSON textarea, where
-   `host.js` does not run.
+   `host.js` does not run; the code of a panel of the same job, which can
+   still read that job's entry.
+8. Characters typed in a field of the form stay in the form. Outside the
+   shadow root a key event's target is the form's element, not the field,
+   so page shortcuts that skip typing in fields (Jenkins's "/" focuses
+   search) fired while someone typed "feature/x". The host stops a key that
+   types one character ("/", Ctrl+K) when it comes from an input, textarea,
+   select or editable element; Escape, arrows and Enter still reach the
+   module's listeners and the page (Tested, `e2e/build-ui.spec.mjs`).
+9. A field that takes keyboard focus scrolls clear of Jenkins's sticky
+   Build bar (`#bottom-sticker`). Firefox and WebKit can leave it under the
+   bar, `scroll-margin-block` or not, so the host scrolls it clear on
+   `focusin`, before the browser's own scroll, which then finds it in view.
+   It listens on the shadow root, because focus that moves inside it fires
+   no `focusin` on the host, which stays focused. It skips a sandboxed
+   frame (one tall element) and a focus that does not match
+   `:focus-visible` (a scroll under the pointer can lose a mouse click)
+   (Tested, `e2e/accessibility.spec.mjs`, in three engines).
 
 Authoring rule (Tested): `js/scripts/check.mjs` reports `import` statements in
 job code as errors. That is a dependency policy, not a security control; code

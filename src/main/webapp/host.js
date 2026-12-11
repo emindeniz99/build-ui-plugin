@@ -173,32 +173,32 @@ async function mountOne(el) {
   shadow.append(loading);
   el.setAttribute('aria-busy', 'true');
   showTextarea(textarea, false);
-  // What the user entered survives a submit the controller refuses: kept here at every submit, put back when the
-  // controller says it refused this job's form (data-refused), removed whenever the form loads.
-  const key = `build-ui:${el.dataset.job}:${el.dataset.name}`;
+  // What the user entered survives a submit the controller refuses (design.md 2, rule 7). Before any code loads,
+  // drop what other jobs' forms kept.
+  const own = `build-ui:${el.dataset.job}:`;
+  const key = own + el.dataset.name;
+  try {
+    for (const k of Object.keys(sessionStorage)) if (k.startsWith('build-ui:') && !k.startsWith(own)) sessionStorage.removeItem(k);
+  } catch { /* no storage */ }
   if (el.dataset.job && textarea.form) {
     try {
       const kept = sessionStorage.getItem(key);
-      sessionStorage.removeItem(key);
-      if (kept && el.dataset.refused === 'true') textarea.value = JSON.stringify(JSON.parse(kept), null, 2);
+      if (el.dataset.refused != 'true') sessionStorage.removeItem(key);
+      else if (kept) textarea.value = JSON.stringify(JSON.parse(kept), null, 2);
     } catch { /* no storage, or not JSON: the form starts from its default */ }
     textarea.form.addEventListener('submit', () => {
       // 256 KiB of characters, the most the controller takes.
       try { if (textarea.value.length <= 262144) sessionStorage.setItem(key, textarea.value); } catch { /* no storage */ }
     }, { signal });
   }
-  // Outside the shadow root a key event's target is this host, not the field, so
-  // page shortcuts that skip typing in fields (Jenkins's "/" focuses search) would
-  // fire while someone types "feature/x". Character keys typed in a field ("/",
-  // Ctrl+K) stay in the form; Escape, arrows and Enter reach the module's listeners.
+  // Build pressed while the form loads would send a value nobody has seen.
+  textarea.form?.addEventListener('submit', (e) => el.ariaBusy && e.preventDefault(), { signal });
+  // Characters typed in a field stay out of the page's shortcuts (design.md 2, rule 8).
   el.addEventListener('keydown', (e) => {
     const t = e.composedPath()[0];
     if (e.key?.length === 1 && t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) e.stopPropagation();
   });
-  // Firefox and WebKit can leave a field that takes keyboard focus under Jenkins's sticky Build bar, scroll-margin
-  // or not. Scroll it clear before the browser's own scroll, which then finds it in view. Not a sandbox frame (one
-  // tall element), not a mouse press (a scroll under the pointer can lose the click). On the shadow root: focus that
-  // moves inside it fires no focusin on the host, which stays focused.
+  // A field that takes keyboard focus scrolls clear of the sticky Build bar (design.md 2, rule 9).
   shadow.addEventListener('focusin', (e) => {
     const t = e.composedPath()[0];
     const bar = document.getElementById('bottom-sticker');
@@ -213,15 +213,25 @@ async function mountOne(el) {
     if (typeof cleanup === 'function') cleanup();
   };
   el.buildUiUnmount = unmount;
-  // Next to the simpler form the page draws while a form's code waits for approval: the way to the JSON field.
-  const asJson = el.parentElement.querySelector('.build-ui-as-json');
-  asJson?.addEventListener('click', () => {
+  // The way to the JSON field: next to the simpler form the page draws while a form's code waits for approval,
+  // and after 5 s of loading.
+  let asJson = el.parentElement.querySelector('.build-ui-as-json');
+  const toJson = () => {
     unmount();
     shadow.replaceChildren();
     showTextarea(textarea, true);
     textarea.focus();
     asJson.remove();
-  });
+    el.removeAttribute('aria-busy');
+  };
+  asJson?.addEventListener('click', toJson);
+  setTimeout(() => {
+    if (!el.ariaBusy || textarea.readOnly || asJson) return;
+    loading.textContent = 'Still loading.';
+    el.insertAdjacentHTML('afterend', '<button type="button" class="jenkins-button jenkins-!-margin-top-2">Enter the value as JSON instead</button>');
+    asJson = el.nextElementSibling;
+    asJson.onclick = toJson;
+  }, 5000);
 
   try {
     if (el.dataset.sandbox === 'true') {

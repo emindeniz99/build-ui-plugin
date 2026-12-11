@@ -53,7 +53,10 @@ history.
 - While a form loads, the page says "Loading the form…" where the form
   will be, in a sandboxed frame too. Before, it showed the raw JSON field,
   or nothing for a sandboxed form. The JSON field comes back when a form
-  cannot load.
+  cannot load. Build does nothing until the form has loaded, so it cannot
+  start a build with a default nobody has seen. A form still loading after
+  5 s gets a button that gives up the form for the JSON field, which Build
+  then sends.
 - A panel that cannot load shows its data as indented JSON text under the
   error. Before, the data sat on one line in a small read-only field.
 - `ui.setValue(undefined)` throws a `TypeError`, and the form shows the
@@ -72,10 +75,12 @@ history.
   Before, it read `/: is missing required property 'env'`. Jenkins, the
   checker and the preview word it the same.
 - After a refused submit, the form opens again with what the user had
-  entered, from the Back button or from the job's page, in a sandboxed frame
-  too, with the reason for the refusal above it. Before, it opened with the
-  default. The page keeps the submitted JSON in the browser's
-  `sessionStorage` until the form next loads.
+  entered, from the Back button or from the job's page, and again after a
+  reload, in a sandboxed frame too, with the reason for the refusal above
+  it. Before, it opened with the default. The page keeps the submitted JSON
+  in the browser's `sessionStorage` until the form loads without a
+  refusal, and every page with a form or panel removes what other jobs'
+  forms kept there before any form or panel code runs.
 - Forms also mount in the in-page Build dialog of Jenkins's "New job page"
   experiment, where Jenkins loads a page's scripts as classic scripts.
 - Single-file forms and panels: `html` may hold the whole form or panel.
