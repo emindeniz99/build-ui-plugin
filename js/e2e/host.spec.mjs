@@ -153,6 +153,49 @@ for (const sandbox of [false, true]) {
     });
   }
 
+  test(`a form whose mount returns after the JSON button leaves the JSON field alone and starts no query, ${where}`, async ({ page, request }) => {
+    // The JSON button gives up the form by aborting its signal, but a mount still running (one that waits for
+    // its custom elements or a slow import) went on. When it returned, its ui.setValue wrote over what was
+    // typed in the JSON field, so Build sent the form's value, and the ui.watch it started polled
+    // /build-ui/query for as long as the page stayed open. In the frame the button removes the frame, and a
+    // mount there never returns: that is what keeps the frame's copy out of this.
+    const name = `late-mount-${sandbox ? 'boxed' : 'direct'}`;
+    await pipelineJob(request, name, `
+      pipeline { agent none
+        parameters { uiParameter(name: 'CFG', sandbox: ${sandbox}, runtime: 'none', defaultJson: '{"from":"default"}',
+          module: '''export default async function mount({ root, ui }) {
+            root.textContent = "starting"
+            await new Promise((resume) => { globalThis.resumeMount = resume })
+            ui.setValue({ from: "form" })
+            ui.watch("jenkinsRuns", { job: ui.job, limit: 1 }, () => {}, { every: 5000 })
+            globalThis.mountReturned = true
+          }''') }
+        stages { stage('s') { steps { echo "CFG=\${params.CFG}" } } } }`);
+    await build(request, name);
+    const textarea = page.locator('textarea.build-ui-value');
+    const asJson = page.getByRole('button', { name: 'Enter the value as JSON instead' });
+    const queries = [];
+    page.on('request', (r) => { if (r.url().includes('/build-ui/query/')) queries.push(r.url()); });
+
+    await page.goto(`job/${name}/build?delay=0sec`);
+    await expect(asJson).toBeVisible({ timeout: 10_000 });
+    await asJson.click();
+    await textarea.fill('{"from":"json"}');
+    if (sandbox) {
+      await expect(page.locator('.build-ui-root iframe')).toHaveCount(0);
+    } else {
+      await page.evaluate(() => window.resumeMount());
+      await expect.poll(() => page.evaluate(() => window.mountReturned)).toBe(true);
+    }
+    // A query would have started at once; give its request time to show.
+    await page.waitForTimeout(1000);
+    expect(queries).toEqual([]);
+    await expect(textarea).toHaveValue('{"from":"json"}');
+    await page.getByRole('button', { name: 'Build', exact: true }).click();
+    await waitForBuild(request, name, 2);
+    expect(await consoleText(request, name, 2)).toContain('CFG={"from":"json"}');
+  });
+
   test(`a value entered in the JSON field after 5 s comes back after a refused submit, as it was typed, ${where}`, async ({ page, request }) => {
     // The JSON button gives up the form, and with it went the listener that keeps the value for a refusal:
     // the 400 page said "it keeps what you entered" and the form came back with its default. A text that is
