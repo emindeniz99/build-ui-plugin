@@ -93,40 +93,46 @@ for (const sandbox of [false, true]) {
     await expect(root).not.toHaveAttribute('aria-busy');
   });
 
-  test(`a form still loading after 5 s offers the JSON field, and Build sends what was entered there, ${where}`, async ({ page, request }) => {
-    // A load that stalls left "Loading the form…" for good, with Build held and no JSON field: no way to
-    // start the build at all. Here the module of the framed form never arrives, and the form in the page
-    // never returns from mount. A module held in the page also holds the page's load event in Firefox and
-    // WebKit, and Jenkins wires its form only then (design.md section 2, rule 6).
-    const name = `stalled-${sandbox ? 'boxed' : 'direct'}`;
-    const module = sandbox
-      ? 'export default function mount({ root }) { root.textContent = "ready" }'
-      : 'export default function mount({ root }) { root.textContent = "starting"; return new Promise(() => {}) }';
-    await pipelineJob(request, name, `
-      pipeline { agent none
-        parameters { uiParameter(name: 'CFG', sandbox: ${sandbox}, runtime: 'none', defaultJson: '{"from":"default"}',
-          module: '${module}') }
-        stages { stage('s') { steps { echo "CFG=\${params.CFG}" } } } }`);
-    await build(request, name);
-    const root = page.locator('.build-ui-root');
-    const textarea = page.locator('textarea.build-ui-value');
-    const asJson = page.getByRole('button', { name: 'Enter the value as JSON instead' });
+  // What stalls: the module, which never arrives, or in the page also the form's mount, which never returns.
+  for (const stall of sandbox ? ['module'] : ['module', 'mount']) {
+    test(`a form still loading after 5 s offers the JSON field, and Build sends what was entered there, ${where}, when its ${stall} stalls`, async ({ page, request }) => {
+      // A load that stalls left "Loading the form…" for good, with Build held and no JSON field: no way to
+      // start the build at all. In Firefox and WebKit a module import in flight in the page also held the
+      // page's load event, and Jenkins wires its form (crumb, JSON field) only then: the button showed the
+      // field, but Build started nothing until the module arrived (CI run 48732365490; design.md section 2,
+      // rule 6). Chromium does not hold load for it, and the framed form imports after its frame's load.
+      const name = `stalled-${sandbox ? 'boxed' : 'direct'}-${stall}`;
+      const module = stall === 'mount'
+        ? 'export default function mount({ root }) { root.textContent = "starting"; return new Promise(() => {}) }'
+        : 'export default function mount({ root }) { root.textContent = "ready" }';
+      await pipelineJob(request, name, `
+        pipeline { agent none
+          parameters { uiParameter(name: 'CFG', sandbox: ${sandbox}, runtime: 'none', defaultJson: '{"from":"default"}',
+            module: '${module}') }
+          stages { stage('s') { steps { echo "CFG=\${params.CFG}" } } } }`);
+      await build(request, name);
+      const root = page.locator('.build-ui-root');
+      const textarea = page.locator('textarea.build-ui-value');
+      const asJson = page.getByRole('button', { name: 'Enter the value as JSON instead' });
 
-    if (sandbox) await page.route(moduleURL, () => {});
-    await page.goto(`job/${name}/build?delay=0sec`);
-    await expect(root).toHaveAttribute('aria-busy', 'true');
-    await expect(asJson).toBeVisible({ timeout: 10_000 });
-    if (sandbox) await expect(root.getByText('Still loading.')).toBeVisible();
-    await asJson.click();
-    await expect(textarea).toBeVisible();
-    await expect(textarea).toBeFocused();
-    await expect(root).not.toHaveAttribute('aria-busy');
-    await expect(asJson).toHaveCount(0);
-    await textarea.fill('{"from":"json"}');
-    await page.getByRole('button', { name: 'Build', exact: true }).click();
-    await waitForBuild(request, name, 2);
-    expect(await consoleText(request, name, 2)).toContain('CFG={"from":"json"}');
-  });
+      if (stall === 'module') await page.route(moduleURL, () => {});
+      await page.goto(`job/${name}/build?delay=0sec`, { waitUntil: 'domcontentloaded' });
+      await expect(root).toHaveAttribute('aria-busy', 'true');
+      await expect(asJson).toBeVisible({ timeout: 10_000 });
+      if (stall === 'module') await expect(root.getByText('Still loading.')).toBeVisible();
+      await expect.poll(() => page.evaluate(() => document.readyState), { message: 'the page\'s load must not wait for the form' })
+        .toBe('complete');
+      await asJson.click();
+      await expect(textarea).toBeVisible();
+      await expect(textarea).toBeFocused();
+      await expect(root).not.toHaveAttribute('aria-busy');
+      await expect(asJson).toHaveCount(0);
+      await textarea.fill('{"from":"json"}');
+      await page.getByRole('button', { name: 'Build', exact: true }).click();
+      await waitForBuild(request, name, 2);
+      expect(await consoleText(request, name, 2)).toContain('CFG={"from":"json"}');
+    });
+  }
 
   test(`ui.setValue(undefined) throws and says so under the form, and the value stays what it was, ${where}`, async ({ page, request }) => {
     // JSON has no undefined. The page used to put the text "undefined" in the field, which the controller
