@@ -13,8 +13,9 @@ pnpm --dir js install   # once; the checker needs esbuild
 pnpm --dir js check path/to/Jenkinsfile
 ```
 
-Run it from the root of this repository; `--help` prints the usage and the
-exit codes. To run it where your Jenkinsfile lives, see
+Run it from the root of this repository, with Node 24.24.0 or a newer 24.x
+and pnpm 12.26.0 (pnpm refuses an older Node); `--help` prints the usage and
+the exit codes. To run it where your Jenkinsfile lives, see
 [In your own repository](#in-your-own-repository). Pass Jenkinsfiles, not folders. Paths are relative to the
 directory you run the command from. A `formFrom` path is relative to the
 repository root of the Jenkinsfile: the Git top level of the

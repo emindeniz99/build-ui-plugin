@@ -146,8 +146,14 @@ pnpm --dir js preview examples/reference.Jenkinsfile \
   --data examples/preview-data.json
 ```
 
-Run them from the root of this repository. `check` reports mistakes with
-Jenkinsfile line numbers. `preview` shows each `uiParameter` of the file at
+Run them from the root of a clone of this repository, with Node 24.24.0 or
+a newer 24.x and pnpm 12.26.0 (`devEngines` and `packageManager` in
+`js/package.json`); pnpm refuses to run them on Node 22. With a release you
+need no clone and no pnpm: its `build-ui-tools.tar.gz` holds `check`,
+`preview` and `typecheck` for Node 22.13 or newer and npm
+([In your own repository](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/tools.md#in-your-own-repository)).
+
+`check` reports mistakes with Jenkinsfile line numbers. `preview` shows each `uiParameter` of the file at
 `http://127.0.0.1:4380/`, with no Jenkins and no build, next to its JSON
 value and the answer the controller would give.
 [Check, preview and type-check a form](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/tools.md) says what each tool
