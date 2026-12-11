@@ -49,6 +49,9 @@ history.
   cancelled in the queue, with the time, the reason and what started them,
   for everyone who may read the job. The list is kept in memory until
   Jenkins restarts.
+- Each field of `uiParameter` on the job configuration page, and each
+  argument of `uiPanel` in Pipeline Syntax, has a help text that ends with
+  a link to its section of the form reference.
 - Job DSL and Configuration as Code: a seed script or JCasC's `jobs:`
   section defines a `uiParameter` with the same fields
   (`parameters { uiParameter { name('X'); ... } }`), and the job has its form

@@ -1,0 +1,18 @@
+<div>
+  <p>
+    A JSON Schema that Jenkins checks every value against, whatever starts
+    the build: the form, <code>buildWithParameters</code>, the
+    <code>build</code> step or the queue. It is a subset: <code>type</code>,
+    <code>enum</code>, <code>const</code>, <code>required</code>,
+    <code>properties</code>, <code>additionalProperties</code>,
+    <code>minProperties</code>, <code>maxProperties</code>,
+    <code>items</code>, <code>minItems</code>, <code>maxItems</code>,
+    <code>uniqueItems</code>, <code>minLength</code>, <code>maxLength</code>,
+    <code>pattern</code>, <code>minimum</code>, <code>maximum</code>,
+    <code>exclusiveMinimum</code> and <code>exclusiveMaximum</code>, plus
+    annotations such as <code>title</code> and <code>description</code> and
+    <code>x-</code> extensions such as <code>x-git-ref</code>. Any other
+    keyword fails when the job is configured.
+  </p>
+  <p>See <a href="https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/reference.md#validation-and-limits">Validation and limits</a> in the form reference.</p>
+</div>
