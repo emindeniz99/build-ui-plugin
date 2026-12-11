@@ -345,8 +345,13 @@ a Java option when you start Jenkins
 (`-Dio.jenkins.plugins.buildui.SharedCalls.maxWaiting=20`). The other
 numbers are constants in the code. A Git listing that hangs keeps a thread
 of the shared pool until git-client's own timeout, 10 minutes by default.
-The rows above bound how many such threads there can be (`docs/design.md`,
-section 17; the hang itself was not tested).
+For listings that forms start, the rows above bound how many such threads
+there can be: forms start at most 16 in 60 s, so about 160 can hang at
+one time. No row bounds the listings that the check of a queued build
+starts. When such a listing is given up after 60 s, the next queued build
+of a job with that repository starts another, and the old one keeps its
+thread for git-client's 10 minutes [`SharedCalls`, `RefGuard`;
+`docs/design.md`, section 17; the hang itself was not tested].
 
 Configured data sources and ArgoCD [`HttpJson`, `HttpDataSource`,
 `AnswerCache`, `ArgoCdAppProvider`]:
@@ -442,9 +447,12 @@ lists [`Refusals`, `RefusalsTest`].
 
 ## In an incident
 
-**A Git server, ArgoCD or a data source is in trouble, and Jenkins must
-stop calling it.** Pause the calls forms make to other servers. Run this
-under *Manage Jenkins* » *Script Console*:
+**A Git server, ArgoCD or a data source is in trouble, and forms must stop
+calling it.** Pause the calls forms make to other servers. The pause does
+not stop builds from calling Git: a queued build of a job whose schema has
+`x-git-ref` still lists that job's refs, as the list below says. Only
+disabling those jobs stops those calls. To pause, run this under
+*Manage Jenkins* » *Script Console*:
 
 ```groovy
 io.jenkins.plugins.buildui.SharedCalls.maxWaiting = 0
