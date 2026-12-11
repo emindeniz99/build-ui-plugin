@@ -3,8 +3,8 @@
 Recipes you can copy into a Jenkinsfile. Every `groovy` block on this page is
 checked by `pnpm --dir js check` and mounted in the local preview by
 `js/preview/cookbook.spec.mjs`, under the Content Security Policy Jenkins
-enforces. The Pipeline code in the blocks that hold a whole `pipeline` ran on
-Jenkins 2.541.1 with Pipeline Utility Steps installed.
+enforces. `ReadUiParameterStepTest` runs the Pipeline code of each block that
+holds a whole `pipeline` on Jenkins, with no other plugin to read the value.
 
 Three rules hold for every recipe:
 
