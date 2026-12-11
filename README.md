@@ -163,7 +163,7 @@ the first; it was not published yet on 2026-12-11. Until it is, the
 downloads below answer 404 and you [build from source](#build-from-source).
 
 1. Check that the controller runs Jenkins 2.541.1 or newer and has the
-   required plugins below.
+   required plugins below, at least at the versions listed.
 2. Download the plugin and its checksum, and check one against the other:
 
    ```bash
@@ -178,11 +178,28 @@ downloads below answer 404 and you [build from source](#build-from-source).
    plugins already installed, the plugin loads without a restart (observed
    on 2.541.1).
 
-- Jenkins 2.541.1 or newer (`jenkins.version` in `pom.xml`).
-- Required plugins: `jackson2-api`, `workflow-step-api`, `plain-credentials`
-  and `script-security`.
-- Optional plugins: `git` for the `gitRefs` data provider, `scm-api`,
-  `workflow-job` and `workflow-cps` for Pipeline jobs and `formFrom`.
+The plugin needs Jenkins 2.541.1 or newer (`jenkins.version` in `pom.xml`)
+and these plugins, at least at the versions 0.1.0 is built against (the
+`Plugin-Dependencies` line of the manifest in `build-ui.hpi`):
+
+| Plugin | Minimum version | Needed |
+|---|---|---|
+| `jackson2-api` | `2.22.2-445.vdc613f1d8012` | Required |
+| `plain-credentials` | `199.v9f8e1f741799` | Required |
+| `script-security` | `1412.v7737b_3405f86` | Required |
+| `workflow-step-api` | `724.v538c2362b_dfb_` | Required |
+| `git` | `5.10.1` | Optional, for the `gitRefs` data provider |
+| `scm-api` | `728.vc30dcf7a_0df5` | Optional, for `formFrom` |
+| `workflow-cps` | `4376.v30c8c00684a_3` | Optional, for Pipeline jobs and `formFrom` |
+| `workflow-job` | `1571.1580.v18e46842c125` | Optional, for Pipeline jobs and `formFrom` |
+
+Jenkins does not load build-ui while a required plugin is missing or
+older than listed, or while an optional one is installed at an older
+version: update that plugin first. A controller that reaches its update
+site installs missing required plugins along with the upload (Jenkins's
+own behaviour, not tested with this plugin). An air-gapped controller
+cannot: install the required plugins first, each with the plugins it
+needs in turn, or the deploy fails with "Plugin is missing".
 
 ### Build from source
 
