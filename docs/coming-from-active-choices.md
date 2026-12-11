@@ -32,7 +32,7 @@ a job with one parameter, for example `DEPLOY`, whose value is
 | Show a field only for some choices | `x-show-if` with `schema-form`, or a condition in form code. [Cookbook: Show or hide a field](./cookbook.md#show-or-hide-a-field) |
 | **Filter** box on a long list | Your own input in the form. For branches and tags, the `search` argument of `gitRefs` filters on the controller. [Cookbook: Pick a branch or tag](./cookbook.md#pick-a-branch-or-tag-gitrefs) |
 | **Fallback script** when the main script fails | The form code handles a failed `ui.query` itself, as the branch recipe does. If the form code fails to load, the page shows the error and a JSON text field, so a build can still start |
-| Scripts kept in **Scriptler** | `formFrom` keeps the form's files in a folder of the job's repository (README, "Forms in the repository") |
+| Scripts kept in **Scriptler** | `formFrom` keeps the form's files in a folder of the job's repository ([Form reference: Forms in the repository](./reference.md#forms-in-the-repository-formfrom)) |
 | Read the choices in the Pipeline as `params.ENVIRONMENT`, `params.CLUSTER` | Parse `params.DEPLOY` once. [Cookbook: Read the value in the Pipeline](./cookbook.md#read-the-value-in-the-pipeline) |
 
 Where options come from, since no Groovy script produces them:
@@ -81,8 +81,8 @@ Read [security.md](./security.md) before you move a job.
 **The form does not depend on the markup of the Jenkins page.** The Active
 Choices README says the plugin "relies heavily on the HTML/DOM of the
 Jenkins UI". A Build UI form draws into its own element and reads and writes
-its value through `ui.value` and `ui.setValue` (README, "The module
-contract").
+its value through `ui.value` and `ui.setValue` ([Form reference: The module
+contract](./reference.md#the-module-contract)).
 
 ## What Build UI does not do
 
@@ -138,7 +138,7 @@ version": SECURITY-1350, SECURITY-1351, SECURITY-2232 and SECURITY-2617.
 |---|---|
 | Single Select, Multi Select, Check Boxes | `schema-form` with an `enum`, or an array of `enum`. No code needed |
 | Multi-Level Single Select and Multi-Level Multi Select | A cascade in form code. [Cookbook: Dependent options](./cookbook.md#dependent-options-cascade) |
-| A form that json-editor generates from a JSON Schema | `schema-form` draws a form from the schema. It supports the subset listed in the README under "Runtimes" and "Validation and limits", not all of JSON Schema |
+| A form that json-editor generates from a JSON Schema | `schema-form` draws a form from the schema. It supports the subset listed in the form reference under [Runtimes](./reference.md#runtimes) and [Validation and limits](./reference.md#validation-and-limits), not all of JSON Schema |
 | Options from a property file or a Groovy script | Fixed options in the schema or the form code, or a data provider |
 
 The same lasting differences apply: one JSON value, a schema the controller

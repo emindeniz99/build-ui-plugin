@@ -1,5 +1,5 @@
-// Types for build-ui form modules: the mount contract (README, "The module
-// contract"; docs/design.md section 2) and what each runtime passes as
+// Types for build-ui form modules: the mount contract (docs/reference.md,
+// "The module contract"; docs/design.md section 2) and what each runtime passes as
 // `runtime`. Self-contained, so a copy works in any repository.
 //
 // In a module file:
@@ -11,7 +11,7 @@
 /** JSON as the controller stores it. */
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
-/** The controller's JSON Schema subset (README, "Validation and limits"), plus annotations and x- extensions. */
+/** The controller's JSON Schema subset (docs/reference.md, "Validation and limits"), plus annotations and x- extensions. */
 export interface JsonSchema {
   type?: JsonSchemaType | JsonSchemaType[];
   enum?: Json[];

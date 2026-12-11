@@ -520,7 +520,7 @@ did not mount and the test failed; with the fixed file served to Chromium
 - `params.BUILD_CONFIG` is a compact JSON string. Values over 32 KiB are not
   exported as an environment variable.
 - A 32 KiB value in the `buildWithParameters` query string did not start a
-  build; in the POST body it did (Measured). The README says to use the body.
+  build; in the POST body it did (Measured). docs/reference.md says to use the body.
 
 ## 6. Measurements
 
@@ -790,7 +790,7 @@ Jenkins.
 - Two forms that register the same `Alpine.data` name: each top-level
   component kept its own data, but a component created later inside the
   first form (by `x-if`) got the second form's definition. Names are global
-  to the page; the README tells authors to name components per form.
+  to the page; docs/reference.md tells authors to name components per form.
 - `Alpine.destroyTree(root)` calls `destroy()`, stops `$watch` callbacks and
   `x-text` updates, and detaches `x-model`. Removing a form's DOM without it
   calls no `destroy()`, and its watchers keep running.
@@ -1009,7 +1009,7 @@ test in Chromium, Firefox and WebKit on both.
 The problem, in the owner's words: "I changed the HTML in the Jenkinsfile
 and pushed to git. The UI does not come up with the new version right
 away." Jenkins keeps a job's parameter definitions in its configuration, and
-only a build that runs the new Jenkinsfile replaces them (README, "When a
+only a build that runs the new Jenkinsfile replaces them (docs/reference.md, "When a
 changed form shows up"). The owner chose to read the form's files from the
 branch head when *Build with Parameters* opens.
 
@@ -1811,14 +1811,14 @@ code: Jenkinsfiles, Job DSL seed scripts and Configuration as Code (JCasC).
 |---|---|---|
 | Job DSL support | No Job DSL code in the plugin. Job DSL's dynamic DSL builds `uiParameter { ... }` from the `@DataBoundConstructor`, the `@DataBoundSetter` fields and the `@Symbol` that the Jenkinsfile already uses, so every field works under its own name (Tested, below) | One set of fields for every surface. A hand-written DSL extension would be a second contract to keep in step with section 11 |
 | Dependencies | `job-dsl` (the BOM's 3732.v9a_c49a_61a_313) joins `configuration-as-code` as a test-scoped dependency. The plugin needs neither at runtime | A Jenkins without them installs nothing extra |
-| Examples | `examples/jenkins-as-code/seed.groovy` holds a Pipeline job and a freestyle job with inline forms; `jenkins.yaml` holds two credentials, an ArgoCD server, a data source and a job whose form comes from `formFrom`. `JobDslTest` loads both files as they are, and checks that each code block in the README's "Jenkins as code" section appears in them | As with the README's YAML, a test reads the text users copy, so the two cannot drift |
-| One owner per parameter | The README tells users to define each parameter either in the seed or in the Jenkinsfile | A parameter defined in both changes hands on every build and every seed run (Limits) |
+| Examples | `examples/jenkins-as-code/seed.groovy` holds a Pipeline job and a freestyle job with inline forms; `jenkins.yaml` holds two credentials, an ArgoCD server, a data source and a job whose form comes from `formFrom`. `JobDslTest` loads both files as they are, and checks that each code block in the "Jenkins as code" section of docs/reference.md appears in them | As with the README's YAML, a test reads the text users copy, so the two cannot drift |
+| One owner per parameter | docs/reference.md tells users to define each parameter either in the seed or in the Jenkinsfile | A parameter defined in both changes hands on every build and every seed run (Limits) |
 | Forms that change without a seed run | For a job built from SCM, the seed sets `formFrom`, and the form follows the branch head (section 14) | A seed script, like a Jenkinsfile, changes an inline form only when it runs again |
-| `${...}` in JCasC | The README and the comment at the top of `jenkins.yaml` say to write `^${` inside `jobs:`, or to keep the form out of the YAML | JCasC empties an unknown `${...}` and only logs a warning (Limits), and form modules are full of them. The plugin cannot help: JCasC substitutes before Job DSL runs |
+| `${...}` in JCasC | docs/reference.md and the comment at the top of `jenkins.yaml` say to write `^${` inside `jobs:`, or to keep the form out of the YAML | JCasC empties an unknown `${...}` and only logs a warning (Limits), and form modules are full of them. The plugin cannot help: JCasC substitutes before Job DSL runs |
 
 ### Tested (2026-12-03)
 
-`JobDslTest` (six JenkinsRule tests, and one that compares the README with
+`JobDslTest` (six JenkinsRule tests, and one that compares docs/reference.md with
 the example files) covers this section on Jenkins 2.541.1
 with Job DSL 3732.v9a_c49a_61a_313 and Configuration as Code
 2121.v86fe99d4b_b_a_b_.

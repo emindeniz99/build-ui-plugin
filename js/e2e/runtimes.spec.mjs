@@ -8,10 +8,10 @@ import {
   pipelineJob, build, waitForBuild, lastNumber, consoleText, watch, allowEvalRuntimes, cspHeader,
 } from './jenkins.mjs';
 
-const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
-/** The README's alpine3-csp example, wrapped in a pipeline that echoes the value. */
+const reference = readFileSync(new URL('../../docs/reference.md', import.meta.url), 'utf8');
+/** The alpine3-csp example of docs/reference.md, wrapped in a pipeline that echoes the value. */
 const alpineExample = `pipeline { agent none
-  parameters { ${readme.match(/```groovy\n(uiParameter\((?:(?!```)[\s\S])*?alpine3-csp[\s\S]*?)```/)[1]} }
+  parameters { ${reference.match(/```groovy\n(uiParameter\((?:(?!```)[\s\S])*?alpine3-csp[\s\S]*?)```/)[1]} }
   stages { stage('s') { steps { echo "DEPLOY=\${params.DEPLOY}" } } } }`;
 
 async function submit(page, request, job) {
@@ -35,7 +35,7 @@ test.afterEach(async ({ request }) => {
   await cspHeader(request, null);
 });
 
-test('alpine3-csp: the README form works under enforced CSP and its value reaches params', async ({ page, request }) => {
+test('alpine3-csp: the docs/reference.md form works under enforced CSP and its value reaches params', async ({ page, request }) => {
   await pipelineJob(request, 'alpine-csp', alpineExample);
   await build(request, 'alpine-csp');
   const problems = await watch(page);

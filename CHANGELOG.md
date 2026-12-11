@@ -323,7 +323,7 @@ history.
   in WebKit, which reads `'self'` there as the frame's opaque origin.
 - Tested in Chromium, Firefox and WebKit (Playwright's builds, not Safari).
   In WebKit the frame's image requests to Jenkins carry the viewer's cookies;
-  see the README's sandbox section.
+  see the sandbox section of docs/reference.md.
 
 Known limit: with approval and the sandbox off, anyone who can push a
 Jenkinsfile can run JavaScript in the browser of every user who opens the

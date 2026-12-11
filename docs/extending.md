@@ -298,7 +298,7 @@ enforced (`js/e2e/plugin-library.spec.mjs` pins it):
   no CSP violation.
 - The import of a plugin that is not installed fails with a `TypeError`,
   which the form catches, as above.
-- In a [sandboxed form](../README.md#sandboxed-forms-optional) the import
+- In a [sandboxed form](./reference.md#sandboxed-forms-optional) the import
   fails. The frame has an opaque origin, so the browser loads modules in
   CORS mode, and Jenkins serves plugin files without
   `Access-Control-Allow-Origin`. Chromium logs "Access to script at '…' from
@@ -325,7 +325,7 @@ content type, and the Jetty inside Jenkins 2.541.1 serves both as
 What the form gets is the library of the plugin version that is installed;
 the URL carries no version. Keep its exports compatible, or put a version
 into the file name (`charts-2.js`). With
-[approval](../README.md#approval-of-form-code-optional) on, the admin
+[approval](./reference.md#approval-of-form-code-optional) on, the admin
 approves the form's code, not your library: an admin installed your plugin,
 and your library is trusted as your plugin is. The local preview serves no
 other plugin's files, so there the form shows its fallback.
