@@ -11,6 +11,7 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -57,11 +58,99 @@ public final class Schema {
         this.patterns = patterns;
     }
 
-    /** Compiles a schema or throws {@link IllegalArgumentException} naming the first problem. */
+    /**
+     * Compiles a schema or throws {@link IllegalArgumentException}: every
+     * unknown keyword up to the first other problem, then that problem.
+     */
     public static Schema compile(JsonNode schema) {
         Map<JsonNode, Pattern> patterns = new IdentityHashMap<>();
-        check(schema, "", patterns);
+        List<String[]> unknown = new ArrayList<>();
+        try {
+            check(schema, "", patterns, unknown);
+        } catch (IllegalArgumentException e) {
+            if (unknown.isEmpty()) {
+                throw e;
+            }
+            throw new IllegalArgumentException(unknownKeywords(unknown) + "; " + e.getMessage(), e);
+        }
+        if (!unknown.isEmpty()) {
+            throw new IllegalArgumentException(unknownKeywords(unknown));
+        }
         return new Schema(schema, patterns);
+    }
+
+    /** At most this many unknown keywords are named in one message. */
+    static final int MAX_UNKNOWN = 10;
+
+    /**
+     * One message for the unknown keywords, each {@code {at, keyword}}: a part
+     * per keyword with its pointer and a suggestion where one is near, then
+     * the list of what is supported once, if a keyword has no suggestion. A
+     * single keyword reads as js/scripts/check.mjs words it.
+     */
+    private static String unknownKeywords(List<String[]> unknown) {
+        List<String> parts = new ArrayList<>();
+        boolean list = false;
+        boolean conditional = false;
+        for (String[] u : unknown.subList(0, Math.min(unknown.size(), MAX_UNKNOWN))) {
+            String near = CONDITIONAL.contains(u[1]) ? null : suggest(u[1]);
+            parts.add("schema" + (u[0].isEmpty() ? "" : " at " + u[0]) + ": keyword '" + u[1] + "' is not supported"
+                    + (near == null ? "" : " (did you mean '" + near + "'?)"));
+            list |= near == null;
+            conditional |= CONDITIONAL.contains(u[1]);
+        }
+        if (unknown.size() > MAX_UNKNOWN) {
+            parts.add("and " + (unknown.size() - MAX_UNKNOWN) + " more unknown keywords");
+        }
+        return String.join("; ", parts) + (list ? "; " + SUPPORTED : "") + (conditional
+                ? ". The subset has no conditional keyword: leave the dependent property out of the value until"
+                        + " it is valid, so that required refuses the value, or check it in the Pipeline"
+                : "");
+    }
+
+    /**
+     * The supported keyword or annotation an unknown one was most likely meant
+     * to be, or null: the nearest by edit distance, ignoring case and counting
+     * two swapped letters as one edit, within 1 edit for a keyword of up to
+     * five characters and 2 for a longer one. Validation keywords win a tie.
+     * The checker's {@code suggestKeyword} is the same rule.
+     */
+    static String suggest(String keyword) {
+        String key = keyword.toLowerCase(Locale.ROOT);
+        int bound = key.length() <= 5 ? 1 : 2;
+        String best = null;
+        int bestDistance = bound + 1;
+        List<String> known = new ArrayList<>(Contract.SCHEMA_VALIDATIONS);
+        known.addAll(Contract.SCHEMA_ANNOTATIONS);
+        for (String candidate : known) {
+            int d = distance(key, candidate.toLowerCase(Locale.ROOT));
+            if (d < bestDistance) {
+                best = candidate;
+                bestDistance = d;
+            }
+        }
+        return best;
+    }
+
+    /** Edit distance where two adjacent letters swapped count as one edit (optimal string alignment). */
+    static int distance(String a, String b) {
+        int[][] d = new int[a.length() + 1][b.length() + 1];
+        for (int i = 0; i <= a.length(); i++) {
+            d[i][0] = i;
+        }
+        for (int j = 0; j <= b.length(); j++) {
+            d[0][j] = j;
+        }
+        for (int i = 1; i <= a.length(); i++) {
+            for (int j = 1; j <= b.length(); j++) {
+                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                d[i][j] = Math.min(Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1), d[i - 1][j - 1] + cost);
+                if (i > 1 && j > 1 && a.charAt(i - 1) == b.charAt(j - 2) && a.charAt(i - 2) == b.charAt(j - 1)) {
+                    d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+                }
+            }
+        }
+        return d[a.length()][b.length()];
     }
 
     public JsonNode node() {
@@ -87,7 +176,7 @@ public final class Schema {
         }
     }
 
-    private static void check(JsonNode s, String at, Map<JsonNode, Pattern> patterns) {
+    private static void check(JsonNode s, String at, Map<JsonNode, Pattern> patterns, List<String[]> unknown) {
         if (s.isBoolean()) {
             return;
         }
@@ -114,10 +203,9 @@ public final class Schema {
                 continue;
             }
             if (!VALIDATIONS.contains(k)) {
-                throw bad(at, "keyword '" + k + "' is not supported; " + SUPPORTED + (CONDITIONAL.contains(k)
-                        ? ". The subset has no conditional keyword: leave the dependent property out of the value until"
-                                + " it is valid, so that required refuses the value, or check it in the Pipeline"
-                        : ""));
+                // Collected, so that one save names every typo and not only the first.
+                unknown.add(new String[] {at, k});
+                continue;
             }
             switch (k) {
                 case "type" -> {
@@ -140,9 +228,9 @@ public final class Schema {
                 }
                 case "properties" -> {
                     if (!v.isObject()) throw bad(at, "properties must be an object");
-                    v.properties().forEach(p -> check(p.getValue(), at + "/properties/" + p.getKey(), patterns));
+                    v.properties().forEach(p -> check(p.getValue(), at + "/properties/" + p.getKey(), patterns, unknown));
                 }
-                case "additionalProperties", "items" -> check(v, at + "/" + k, patterns);
+                case "additionalProperties", "items" -> check(v, at + "/" + k, patterns, unknown);
                 case "pattern" -> {
                     if (!v.isTextual()) throw bad(at, "pattern must be a string");
                     if (v.asText().length() > MAX_PATTERN_LENGTH) throw bad(at, "pattern is longer than " + MAX_PATTERN_LENGTH);

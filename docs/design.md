@@ -527,7 +527,17 @@ did not mount and the test failed; with the fixed file served to Chromium
   owner's leave, reversible: Jenkins and the checker should refuse a
   keyword alike, and the annotations are what the schema accepts too;
   Tested: `SchemaTest`, `js/test/check.test.mjs`). Before, the controller
-  listed the validation keywords only, sorted.
+  listed the validation keywords only, sorted. A keyword within a small edit
+  distance of a supported keyword or annotation, ignoring case and
+  counting two swapped letters as one edit (1 edit for up to five
+  characters, 2 for longer), gets "(did you mean 'required'?)" instead of
+  the list; conditional keywords never get a guess. Both tools use the same
+  rule (`Schema.suggest`, `suggestKeyword` in check.mjs) and word a single
+  keyword alike. The controller names every unknown keyword it meets before
+  another problem, up to 10, with the list once at the end when one of them
+  has no guess; the checker reports each at its own line (round 5, Tested:
+  `SchemaTest`, `js/test/check.test.mjs`). Before, "requried" got the whole
+  list, and the controller stopped at the first unknown keyword.
 - `schema` and `defaultJson` must parse when the job is configured. The
   default is checked against the schema when a build uses it, and by the form
   check on the freestyle configuration page; `QueueGuard` refuses a build

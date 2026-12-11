@@ -116,6 +116,51 @@ class SchemaTest {
     }
 
     @Test
+    void suggestsTheKeywordATypoWasMeantToBe() {
+        // "requried" failed with the whole list of keywords, which left the author to spot the typo in it.
+        // js/test/check.test.mjs asserts the same lines from the checker.
+        for (String[] typo : new String[][] {{"requried", "required"}, {"minlength", "minLength"}, {"minLenght", "minLength"},
+                {"maxItem", "maxItems"}, {"enums", "enum"}, {"descripton", "description"}, {"Type", "type"}, {"id", "$id"}}) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                    () -> Schema.compile(Json.parse("{\"type\":\"object\",\"" + typo[0] + "\":1}", "schema")));
+            assertEquals("schema: keyword '" + typo[0] + "' is not supported (did you mean '" + typo[1] + "'?)", e.getMessage(), typo[0]);
+        }
+        // Nothing near: the list, and no guess. A conditional keyword gets its own advice instead of a guess.
+        for (String far : List.of("label", "maxLen", "$ref", "nullable", "not")) {
+            assertEquals(null, Schema.suggest(far), far);
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                    () -> Schema.compile(Json.parse("{\"" + far + "\":1}", "schema")));
+            assertFalse(e.getMessage().contains("did you mean"), e.getMessage());
+            assertTrue(e.getMessage().contains("; " + SUPPORTED), e.getMessage());
+        }
+    }
+
+    @Test
+    void namesEveryUnknownKeywordAndTheListOnce() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> Schema.compile(Json.parse(
+                "{\"type\":\"object\",\"requried\":[\"a\"],\"properties\":{\"a\":{\"type\":\"string\",\"minlength\":1,\"label\":\"A\"}}}",
+                "schema")));
+        assertEquals("schema: keyword 'requried' is not supported (did you mean 'required'?)"
+                + "; schema at /properties/a: keyword 'minlength' is not supported (did you mean 'minLength'?)"
+                + "; schema at /properties/a: keyword 'label' is not supported; " + SUPPORTED, e.getMessage());
+
+        // Another problem after them still stops the check, and comes after the unknown keywords.
+        IllegalArgumentException both = assertThrows(IllegalArgumentException.class, () -> Schema.compile(Json.parse(
+                "{\"requried\":[],\"properties\":{\"a\":{\"type\":\"strin\"}}}", "schema")));
+        assertEquals("schema: keyword 'requried' is not supported (did you mean 'required'?); schema at /properties/a: unknown type \"strin\"",
+                both.getMessage());
+
+        StringBuilder many = new StringBuilder("{");
+        for (int i = 0; i < 12; i++) {
+            many.append(i == 0 ? "" : ",").append("\"k").append(i).append("\":1");
+        }
+        IllegalArgumentException capped = assertThrows(IllegalArgumentException.class,
+                () -> Schema.compile(Json.parse(many.append("}").toString(), "schema")));
+        assertTrue(capped.getMessage().contains("keyword 'k9' is not supported; and 2 more unknown keywords; supported: "), capped.getMessage());
+        assertFalse(capped.getMessage().contains("'k10'"), capped.getMessage());
+    }
+
+    @Test
     void saysWhatToDoInsteadOfAConditionalKeyword() {
         for (String key : List.of("if", "then", "else", "oneOf", "anyOf", "allOf", "not", "dependentRequired")) {
             IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
