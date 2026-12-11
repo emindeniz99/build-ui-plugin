@@ -1270,6 +1270,15 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
   order, JSON Pointers and messages. The JSON limits come from the checker's
   `parseJson`. Differences: JavaScript regular expressions with no time
   budget, doubles instead of exact decimals.
+- Once the schema passes, the verdict checks each `x-git-ref` string as
+  `UiParameterDefinition.checkRefs` does, against the branches and tags of
+  every `gitRefs` answer in the data file (all cases together, failing cases
+  left out) in place of the job's repositories, with the same glob for
+  `x-git-repository`. Without a `gitRefs` answer it lists each such value as
+  not checked, and the page says the value is accepted only if its refs exist.
+  The round-3 author review saw "would accept" next to a tag the form marked
+  "(not in the list)"; `preview.test.mjs` and `preview.spec.mjs` pin both
+  cases.
 - The page script outside the forms polls each value textarea every 200 ms,
   because `host.js` sets `textarea.value`, which fires no event, and asks the
   server for the verdict. Reloads arrive over server-sent events from
@@ -1328,8 +1337,10 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
 
 - The preview loads no Jenkins stylesheet and shows `uiParameter` forms only;
   `ui.job` is `preview`.
-- The value check does not run `x-git-ref`, and its `pattern` can disagree
-  with Java's on syntax that only one of them accepts.
+- The value check takes the data file's `gitRefs` answers for the job's
+  repository: a ref missing from a fixture that lists only some refs is
+  refused here and accepted on Jenkins. Its `pattern` can disagree with
+  Java's on syntax that only one of them accepts.
 - No test compares the preview's split with `SingleFileHtml` on the same
   input. Both follow the rules in section 14, and the checker tests pin the
   JavaScript side.

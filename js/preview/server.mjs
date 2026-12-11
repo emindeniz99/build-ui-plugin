@@ -8,7 +8,8 @@
 // The page carries the markup of UiParameterDefinition/index.jelly, loads the
 // shipped host.js and runtime bundles from src/main/webapp, and is served with
 // Jenkins's Content Security Policy. ui.query is answered from the --data file.
-// Next to each form the page shows the value and the controller's verdict on it.
+// Next to each form the page shows the value and the controller's verdict on it;
+// an x-git-ref value is checked against the gitRefs answers of the data file.
 // The page reloads when the Jenkinsfile, a formFrom folder or the data file changes.
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -46,6 +47,14 @@ const blank = (s) => s == null || s.trim() === '';
  */
 const printable = (text) => String(text).replace(/[\u0000-\u001f\u007f-\u009f]/g, '?');
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+/**
+ * The target as the page's heading names it: relative to the directory the command ran from when it is under that
+ * directory, else in full. A path that climbs out with ../../ names neither the file nor where it is.
+ */
+function shownPath(target) {
+  const rel = path.relative(process.env.INIT_CWD ?? process.cwd(), target);
+  return rel === '' || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel) ? target : rel;
+}
 
 /** The parts the controller derives from a form's fields (FormCode.of): the html split, CSS joined after css. */
 function formCode({ module, html, css, schema, defaultJson }, files) {
@@ -408,6 +417,78 @@ export function fixtureWarnings(fixtures, dataFile) {
   return warnings;
 }
 
+// ---- x-git-ref ----------------------------------------------------------
+
+/**
+ * The branches and tags of every gitRefs answer in the data file, all cases together: the preview's stand-in for
+ * the job's repositories. [{ kind, name, repository }], or null when the file has no gitRefs answer to go by.
+ */
+export function fixtureRefs(fixtures) {
+  if (!isObject(fixtures) || !Object.hasOwn(fixtures, 'gitRefs')) return null;
+  let cases;
+  try { cases = casesOf('gitRefs', fixtures.gitRefs); } catch { return null; }
+  const answers = cases.filter((c) => c.error === undefined && isObject(c.answer));
+  if (answers.length === 0) return null;
+  return answers.flatMap(({ answer }) => [['branch', answer.branches], ['tag', answer.tags]].flatMap(([kind, list]) =>
+    (Array.isArray(list) ? list.filter(isObject) : []).map((ref) => ({ kind, name: ref.name, repository: ref.repository }))));
+}
+
+/** Globs.Glob.matches: * any run, ? one character, everything else literal, by code point, without a regular expression. */
+function globMatches(glob, name) {
+  const g = [...glob];
+  const s = [...name];
+  let p = 0;
+  let i = 0;
+  let star = -1;
+  let mark = 0;
+  while (i < s.length) {
+    if (p < g.length && g[p] !== '*' && (g[p] === '?' || g[p] === s[i])) {
+      p++;
+      i++;
+    } else if (p < g.length && g[p] === '*') {
+      star = p++;
+      mark = i;
+    } else if (star >= 0) {
+      p = star + 1;
+      i = ++mark;
+    } else {
+      return false;
+    }
+  }
+  while (p < g.length && g[p] === '*') p++;
+  return p === g.length;
+}
+
+/**
+ * UiParameterDefinition.checkRefs against the refs of the data file: each string under an x-git-ref keyword must
+ * name a branch or tag there, of a repository that x-git-repository matches. Without refs it lists the pointers it
+ * could not check. Pointers are joined as the controller joins them, without escaping.
+ */
+function checkRefs(schema, value, at, refs, out) {
+  if (!isObject(schema)) return;
+  const ref = schema['x-git-ref'];
+  if (ref !== undefined && typeof value === 'string') {
+    const pointer = at === '' ? '/' : at;
+    const kind = typeof ref === 'string' ? ref : 'any';
+    const repository = typeof schema['x-git-repository'] === 'string' ? schema['x-git-repository'] : null;
+    const what = kind === 'any' ? 'branch or tag' : kind;
+    if (refs === null) {
+      out.unchecked.push({ pointer, what });
+    } else if (!refs.some((r) => r.name === value && (kind === 'any' || r.kind === kind)
+        && (repository === null || (typeof r.repository === 'string' && globMatches(repository, r.repository))))) {
+      out.missing.push(`${pointer}: '${value}' is not a ${what} of the repository${repository === null ? '' : ` matching '${repository}'`}`);
+    }
+  }
+  const props = isObject(schema.properties) ? schema.properties : {};
+  if (isObject(value)) {
+    for (const [key, child] of Object.entries(value)) {
+      if (Object.hasOwn(props, key)) checkRefs(props[key], child, `${at}/${key}`, refs, out);
+      else if ('additionalProperties' in schema) checkRefs(schema.additionalProperties, child, `${at}/${key}`, refs, out);
+    }
+  }
+  if (Array.isArray(value) && 'items' in schema) value.forEach((item, i) => checkRefs(schema.items, item, `${at}/${i}`, refs, out));
+}
+
 function readFixtures(file) {
   if (!file) return null;
   const text = readFileSync(file, 'utf8');
@@ -537,7 +618,7 @@ export async function startPreview({ target, param, data, port = 4380, root, run
         }
         // The data file may have changed since the start; the page lists what the terminal listed then.
         try { dataWarnings = fixtureWarnings(readFixtures(data), dataName); } catch (e) { dataWarnings = [`${dataName}: error: ${e.message}`]; }
-        html(res, page({ title: path.relative(process.env.INIT_CWD ?? process.cwd(), target) || target, ...current, problems: [...current.problems, ...dataWarnings] }, store));
+        html(res, page({ title: shownPath(target), ...current, problems: [...current.problems, ...dataWarnings] }, store));
       } else if (req.method === 'GET' && p.startsWith('/build-ui/query/')) {
         let args;
         try {
@@ -614,7 +695,9 @@ export async function startPreview({ target, param, data, port = 4380, root, run
         const { name, value } = posted;
         const param = current.params.find((x) => x.name === name);
         if (!param) { json(res, 404, { error: `no parameter '${name}'` }); return; }
-        json(res, 200, { errors: valueErrors(param, String(value)) });
+        let fixtures = null;
+        try { fixtures = readFixtures(data); } catch { /* the page lists the data file's error; nothing to go by */ }
+        json(res, 200, valueVerdict(param, String(value), fixtures, dataName ?? null));
       } else if (req.method === 'POST' && p === '/_preview/form-error') {
         // What host.js caught while a form loaded: the message, and the line of the module from the error's stack.
         const posted = await jsonBody(req);
@@ -678,21 +761,69 @@ export function valueErrors(param, text) {
   return param.schema === null ? [] : validate(param.schema, value);
 }
 
+/**
+ * The verdict the page shows: valueErrors, then, as the controller does once the schema passes, x-git-ref against
+ * the branches and tags of the data file's gitRefs answers. `source` says where those come from, as the messages
+ * name it: the data file's name, or null when the preview has none. { errors, notes }: a note names an x-git-ref
+ * value that was not checked, because the data file has no gitRefs answer.
+ */
+export function valueVerdict(param, text, fixtures, source) {
+  const errors = valueErrors(param, text);
+  const notes = [];
+  if (errors.length === 0 && param.schema !== null) {
+    const out = { missing: [], unchecked: [] };
+    checkRefs(param.schema, JSON.parse(text), '', fixtureRefs(fixtures), out);
+    errors.push(...out.missing.map((message) => `${message}, going by the gitRefs answers in ${source}`));
+    const why = source === null ? 'the preview has no data file (--data)' : `${source} has no gitRefs answer`;
+    notes.push(...out.unchecked.map(({ pointer, what }) =>
+      `${pointer}: x-git-ref is not checked here, because ${why}. Jenkins refuses a ${what} that the job's repository does not have`));
+  }
+  return { errors, notes };
+}
+
+/** What `preview --help` prints; a wrong option or no target prints it too, after the reason. */
+export const USAGE = `usage: pnpm --dir js preview <Jenkinsfile | formFrom folder> [options]
+       node js/preview/server.mjs <Jenkinsfile | formFrom folder> [options]
+
+Draws the uiParameter forms of a Jenkinsfile, or one formFrom folder, the way
+Jenkins does, under Jenkins's Content Security Policy, with each value and the
+controller's verdict on it. No Jenkins needed. The page reloads when the
+Jenkinsfile, a formFrom folder or the data file changes.
+
+Options:
+  --param NAME    show only the uiParameter named NAME
+  --data FILE     a JSON object keyed by data provider id that answers ui.query
+  --port N        listen on port N of 127.0.0.1 (default 4380; 0 picks a free one)
+  --root DIR      the repository root that formFrom paths start from
+                  (default: the Git top level of the Jenkinsfile)
+  --runtime ID    the runtime of a formFrom folder given on its own
+  -h, --help      print this text
+
+Paths are relative to the directory you run the command from.
+Ctrl+C stops it. Exit status: 1 the preview could not start, 2 a wrong option
+or no target.`;
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const usage = 'usage: preview <Jenkinsfile | formFrom folder> [--param NAME] [--data fixtures.json] [--port N] [--root DIR] [--runtime ID]';
   let parsed;
   try {
     parsed = parseArgs({
       allowPositionals: true,
-      options: { param: { type: 'string' }, data: { type: 'string' }, port: { type: 'string' }, root: { type: 'string' }, runtime: { type: 'string' } },
+      options: {
+        param: { type: 'string' }, data: { type: 'string' }, port: { type: 'string' }, root: { type: 'string' }, runtime: { type: 'string' },
+        help: { type: 'boolean', short: 'h' },
+      },
     });
   } catch (e) {
-    console.error(`${e.message}\n${usage}`);
+    console.error(`${e.message}\n${USAGE}`);
     process.exit(2);
+  }
+  if (parsed.values.help) {
+    console.log(USAGE);
+    process.exit(0);
   }
   const { values, positionals } = parsed;
   if (positionals.length !== 1) {
-    console.error(usage);
+    console.error(USAGE);
     process.exit(2);
   }
   // `pnpm --dir js preview <file>` runs this in js/; pnpm puts the caller's directory in INIT_CWD.

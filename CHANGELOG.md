@@ -229,12 +229,21 @@ history.
   conditional schema keyword such as `if` or `oneOf` it says what to do
   instead. It warns when a form's module never mentions `setValue`, since
   that form would always submit the default. `--help` prints the usage. A
-  schema error points at the line and column of its keyword.
+  schema error points at the line and column of its keyword. For a keyword
+  it does not know, it lists the supported ones and the annotations, first
+  `title` and `description`, which label a `schema-form` field.
 - A local preview: `pnpm --dir js preview <Jenkinsfile or
   formFrom folder>` renders the forms with the plugin's own `host.js` and
   runtimes under Jenkins's enforced CSP, answers `ui.query` from a JSON file,
   shows the value with the controller's verdict, and reloads when a file
-  changes. No Jenkins needed.
+  changes. No Jenkins needed. `--help` prints the usage and the options.
+  The page's heading names the Jenkinsfile or folder relative to where you
+  ran the command, or by its full path when it lies outside that directory.
+- The preview's verdict checks an `x-git-ref` value against the branches and
+  tags of the `gitRefs` answers in its data file, as Jenkins checks it
+  against the job's repository. Without such an answer it says that the
+  value is accepted only if its Git refs exist, and names each one it did
+  not check.
 - The preview names the line of the Jenkinsfile, or of the `formFrom` file,
   for an error a form throws while it loads, on the page and in the terminal.
 - The preview says what JSON dropped from a value passed to `ui.setValue`
