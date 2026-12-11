@@ -1,0 +1,6 @@
+# Findings gitleaks reports that are not secrets. One fingerprint per line,
+# each with the reason on the line above it.
+
+# A Jenkins plugin version in a test manifest (jackson2-api 2.22.2-445.vdc613f1d8012),
+# matched by generic-api-key for its hex suffix. Public in the Jenkins update center.
+29a0cdebb4a010b75399258e425e23ac3bc32a53:js/test/plugin-deps.test.mjs:generic-api-key:24
