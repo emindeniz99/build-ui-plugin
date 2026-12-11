@@ -41,6 +41,23 @@ test('a form in core\'s in-page Build dialog mounts, although core loads host.js
   expect(problems, problems.join('\n')).toEqual([]);
 });
 
+test('the host fetches a form\'s module before it imports it, and the browser downloads the module once', async ({ page, request }) => {
+  // The fetch keeps a module that never arrives from holding the page's load event in Firefox and WebKit (design.md
+  // section 2, rule 6). The import after it must come from the browser's cache, or every form costs a second download.
+  await pipelineJob(request, 'fetched-once', `
+    pipeline { agent none
+      parameters { uiParameter(name: 'CFG', runtime: 'none', module: 'export default function mount({ root }) { root.textContent = "ready" }') }
+      stages { stage('s') { steps { echo 'ok' } } } }`);
+  await build(request, 'fetched-once');
+  await page.goto('job/fetched-once/build?delay=0sec');
+  await expect(page.locator('.build-ui-root[data-mounted="true"]')).toBeVisible();
+  // A resource the browser answered from its cache transfers 0 bytes.
+  const loads = await page.evaluate(() => performance.getEntriesByType('resource')
+    .filter((e) => /\/build-ui\/[0-9a-f]{64}\.mjs$/.test(new URL(e.name).pathname))
+    .map((e) => ({ by: e.initiatorType, bytes: e.transferSize })));
+  expect(loads.filter((load) => load.bytes > 0), JSON.stringify(loads)).toHaveLength(1);
+});
+
 for (const sandbox of [false, true]) {
   const where = sandbox ? 'in a sandboxed frame' : 'in the page';
   // The module of a form: from the content store on the page, through a one-time token in the frame.
