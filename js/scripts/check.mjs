@@ -189,6 +189,11 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 // Keywords an author reaches for to say "required when"; the list of supported keywords alone does not say what to do instead.
 const CONDITIONAL = ['if', 'then', 'else', 'oneOf', 'anyOf', 'allOf', 'not', 'dependentRequired'];
 
+// What the list of supported keywords says. title and description come first among the annotations: schema-form
+// draws them as a field's label and help, and an author who does not know them gets raw property names.
+const SUPPORTED = `supported: ${contract.schemaValidations.join(', ')}; annotations: title and description`
+  + ` (a field's label and help in schema-form), ${contract.schemaAnnotations.filter((k) => k !== 'title' && k !== 'description').join(', ')}`;
+
 // Mirrors Schema.check in the controller, which rejects these when the job is configured.
 // reportAt(level, message, path) also gets the keys from the root to the keyword at fault, for keyOffsets().
 export function checkSchema(schema, at, reportAt, path = []) {
@@ -213,7 +218,7 @@ export function checkSchema(schema, at, reportAt, path = []) {
     }
     if (contract.schemaAnnotations.includes(key) || key.startsWith('x-')) continue;
     if (!contract.schemaValidations.includes(key)) {
-      report('error', `${where}: keyword '${key}' is not supported; supported: ${contract.schemaValidations.join(', ')}`
+      report('error', `${where}: keyword '${key}' is not supported; ${SUPPORTED}`
         + (CONDITIONAL.includes(key) ? '. The subset has no conditional keyword: leave the dependent property out of the value until it is valid,'
           + ' so that required refuses the value, or check it in the Pipeline' : ''));
       continue;
