@@ -124,10 +124,28 @@ class UiParameterTest {
         assertEquals(400, answer.getStatusCode(), html);
         assertEquals("text/html", answer.getContentType());
         // Jelly escapes "<" and "&" in text; the line break in the name is a space, because the reason is also a header.
-        assertTrue(html.contains("<p>Invalid value for parameter 'CONFIG': /&lt;img src=x onerror=alert(1)> x: no value is allowed here"), html);
+        assertTrue(html.contains("<p>Invalid value for parameter 'CONFIG': /&lt;img src=x onerror=alert(1)> x: no value is allowed here."
+                + " Go back to the form: it keeps what you entered."), html);
         assertFalse(html.contains("<img src=x"), html);
         assertTrue(html.contains("id=\"breadcrumbBar\"") && html.contains("href=\"" + j.contextPath + "/job/strict/\""), html);
         assertFalse(html.contains("build-ui"), "the page must load nothing of the form: " + html);
+    }
+
+    /**
+     * The page tells a person who pressed Build that Back keeps the input, because core's page says only "Error".
+     * Where no form was submitted, Back leads to no form, and the sentence would send the person looking for one.
+     */
+    @Test
+    void onlyARefusedFormSubmitIsToldThatBackKeepsTheInput() throws Exception {
+        strictJob();
+        WebRequest req = new WebRequest(URI.create(j.getURL() + "job/strict/buildWithParameters?CONFIG=" + enc("{\"a\":1}")).toURL(), HttpMethod.POST);
+        req.setAdditionalHeader("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+        JenkinsRule.WebClient wc = browser();
+        WebResponse answer = wc.getPage(wc.addCrumb(req)).getWebResponse();
+        String html = answer.getContentAsString();
+        assertEquals(400, answer.getStatusCode(), html);
+        assertTrue(html.contains("<p>Invalid value for parameter 'CONFIG': /a: no value is allowed here"), html);
+        assertFalse(html.contains("Go back to the form"), html);
     }
 
     /**
@@ -146,6 +164,8 @@ class UiParameterTest {
         String html = answer.getContentAsString();
         assertTrue(html.contains("/p0: no value is allowed here; /p1: no value is allowed here"), html);
         assertFalse(html.contains("/p599:"), html);
+        // The cut leaves the sentence about Back whole.
+        assertTrue(html.contains(InvalidValueException.BACK_KEEPS_INPUT), html);
     }
 
     @Test
@@ -275,11 +295,16 @@ class UiParameterTest {
         WorkflowRun run = ask.scheduleBuild2(0).waitForStart();
         j.waitForMessage("Input requested", run);
 
-        WebResponse answer = submitAsBrowser(browser(), "job/ask/1/input/Go/submit", "{\"a\":1}");
+        JenkinsRule.WebClient wc = browser();
+        WebResponse answer = submitAsBrowser(wc, "job/ask/1/input/Go/submit", "{\"a\":1}");
         String html = answer.getContentAsString();
         assertEquals(400, answer.getStatusCode(), html);
-        assertTrue(html.contains("<p>Invalid value for parameter 'CONFIG': /a: no value is allowed here"), html);
+        // Back leads to the input step's page, whose form puts the value back as the job's form does.
+        assertTrue(html.contains("<p>Invalid value for parameter 'CONFIG': /a: no value is allowed here."
+                + " Go back to the form: it keeps what you entered."), html);
         assertTrue(html.contains("href=\"" + j.contextPath + "/job/ask/1/\""), html);
+        String question = wc.goTo("job/ask/1/input/").getWebResponse().getContentAsString();
+        assertTrue(question.contains("data-refused=\"true\""), question);
         run.doStop();
         j.waitForCompletion(run);
     }

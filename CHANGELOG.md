@@ -48,7 +48,9 @@ history.
 - A browser whose value the controller refuses gets the reason as a page in
   Jenkins's layout, under the job or the paused build, still with HTTP 400.
   Before, it got one line of plain text on an empty page. Scripts and
-  other clients that do not ask for `text/html` keep the plain text.
+  other clients that do not ask for `text/html` keep the plain text. After
+  a refused form, the page says "Go back to the form: it keeps what you
+  entered."
 - After a refused submit, the form opens again with what the user had
   entered, from the Back button or from the job's page, in a sandboxed frame
   too. Before, it opened with the default. The page keeps the submitted JSON
