@@ -183,9 +183,13 @@ GitHub Release, and starts the `release` workflow at the tag. That workflow
 builds the plugin at that version, runs its tests, packs the author tools
 ([In your own repository](./docs/tools.md#in-your-own-repository)), and attaches
 `build-ui.hpi`, `build-ui-tools.tar.gz` and the SHA-256 of each to the
-Release. While the version is below
-1.0, a breaking change raises the minor version; 1.0 needs a commit with a
-`Release-As: 1.0.0` footer. A `v*` tag pushed by hand also starts `release`.
+Release. Its last step puts
+[`.github/release-notes.md`](./.github/release-notes.md), the install notes,
+above the list of commits that release-please writes as the Release's notes;
+keep its Jenkins version and plugin table equal to README's Install. While
+the version is below 1.0, a breaking change raises the minor version; 1.0
+needs a commit with a `Release-As: 1.0.0` footer. A `v*` tag pushed by
+hand also starts `release`.
 
 The `release-please` workflow needs the repository setting *Allow GitHub
 Actions to create and approve pull requests* (Settings » Actions » General).
@@ -204,7 +208,7 @@ only for a tag, so it has not run yet. Before the first release:
 2. Check that the latest `CI` and `security` runs on `main` passed.
 3. Merge the `chore(release): release 0.1.0` pull request and check that the
    Release carries `build-ui.hpi`, `build-ui-tools.tar.gz` and a checksum
-   for each.
+   for each, and that its notes start with the install notes.
 
 `security` lints the workflows with zizmor 1.33.1 and scans the repository's
 history for secrets with gitleaks v8.30.1. Neither found anything in run
