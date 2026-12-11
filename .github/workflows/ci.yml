@@ -62,6 +62,17 @@ jobs:
             versions=(-Djenkins.baseline="$JENKINS_LINE" -Djenkins.version="$JENKINS_VERSION" -Dbom.version="$BOM_VERSION")
           fi
           mvn -B -ntp "${versions[@]}" verify
+      # README's Install, docs/admin.md and the install notes of a Release
+      # list the minimum Jenkins and plugin versions of the plugin built on
+      # the minimum line, which release.yml builds too. The versions come from
+      # the BOM, so a BOM bump fails here until the pages follow. The script
+      # needs no package; the runner's own Node runs it.
+      - name: Compare the documented plugin versions with the manifest
+        if: ${{ matrix.line == '2.541' }}
+        run: |
+          unzip -p target/build-ui.hpi META-INF/MANIFEST.MF > "$RUNNER_TEMP/MANIFEST.MF"
+          node js/scripts/plugin-deps.mjs "$RUNNER_TEMP/MANIFEST.MF" \
+            README.md docs/admin.md .github/release-notes.md
 
   runtimes:
     name: runtime bundles, checker and examples

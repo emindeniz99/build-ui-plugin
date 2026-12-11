@@ -186,7 +186,11 @@ builds the plugin at that version, runs its tests, packs the author tools
 Release. Its last step puts
 [`.github/release-notes.md`](./.github/release-notes.md), the install notes,
 above the list of commits that release-please writes as the Release's notes;
-keep its Jenkins version and plugin table equal to README's Install. While
+keep its Jenkins version and plugin table equal to README's Install. CI's
+plugin job on 2.541.1 compares README, `docs/admin.md` and that file with
+the manifest of the `build-ui.hpi` it built (`js/scripts/plugin-deps.mjs`),
+so a BOM bump that raises a plugin's version fails there until the three
+follow. While
 the version is below 1.0, a breaking change raises the minor version; 1.0
 needs a commit with a `Release-As: 1.0.0` footer. A `v*` tag pushed by
 hand also starts `release`.
