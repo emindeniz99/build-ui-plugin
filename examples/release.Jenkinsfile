@@ -104,6 +104,13 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
     const options = (list, value) => !refs ? html`<option value=${value}>${error ? 'Could not load' : 'Loading…'}</option>`
       : [list.some((r) => r.name === value) || html`<option key="" value=${value}>${value} (not in the list)</option>`,
         ...list.map((r) => html`<option key=${r.name}>${r.name}</option>`)]
+    // While a select holds a ref the list does not have, it says what Jenkins will do, and the review promises nothing.
+    const gone = {
+      branch: !!refs && !refs.branches.some((r) => r.name === c.branch),
+      baseTag: !!refs && !refs.tags.some((r) => r.name === c.baseTag),
+    }
+    const refusal = (name, kind) => gone[name]
+      && html`<p class="hint bad" id=${name + '-gone'}>Jenkins refuses a ${kind} the repository does not have. Pick one from the list.</p>`
     const target = c.override || next(c.baseTag, c.bump)
     const badOverride = c.override && !VERSION.test(c.override)
 
@@ -113,12 +120,20 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
       <fieldset class="step">
         <legend><span class="num">01</span> Start from</legend>
         <div class="pair">
-          <label class="field">Branch to build
-            <select name="branch" value=${c.branch} disabled=${!refs} onChange=${(e) => set({ branch: e.currentTarget.value })}>
-              ${options(refs?.branches, c.branch)}</select></label>
-          <label class="field">Count from tag
-            <select name="baseTag" value=${c.baseTag} disabled=${!refs} onChange=${(e) => set({ baseTag: e.currentTarget.value })}>
-              ${options(refs?.tags, c.baseTag)}</select></label>
+          <div class="field">
+            <label class="field">Branch to build
+              <select name="branch" value=${c.branch} disabled=${!refs} aria-describedby=${gone.branch ? 'branch-gone' : null}
+                onChange=${(e) => set({ branch: e.currentTarget.value })}>
+                ${options(refs?.branches, c.branch)}</select></label>
+            ${refusal('branch', 'branch')}
+          </div>
+          <div class="field">
+            <label class="field">Count from tag
+              <select name="baseTag" value=${c.baseTag} disabled=${!refs} aria-describedby=${gone.baseTag ? 'baseTag-gone' : null}
+                onChange=${(e) => set({ baseTag: e.currentTarget.value })}>
+                ${options(refs?.tags, c.baseTag)}</select></label>
+            ${refusal('baseTag', 'tag')}
+          </div>
         </div>
       </fieldset>
 
@@ -147,9 +162,9 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
           ${!c.override && html`<span class="from">${c.baseTag}</span><span class="arrow" aria-hidden="true">→</span>`}
           <output name="next-tag" class="to">${target || '–'}</output>
         </div>
-        <p class="caption">${target
+        ${!gone.branch && !gone.baseTag && html`<p class="caption">${target
           ? html`Builds <b class="mono">${c.branch}</b> and tags it <b class="mono">${target}</b>.`
-          : html`<b class="mono">${c.baseTag}</b> is not vX.Y.Z, so no version can be counted from it. Type a special version.`}</p>
+          : html`<b class="mono">${c.baseTag}</b> is not vX.Y.Z, so no version can be counted from it. Type a special version.`}</p>`}
       </section>
     </div>`
   }

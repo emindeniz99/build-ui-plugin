@@ -19,6 +19,11 @@ history.
 - A parameter with a `schema` and no `module` and no `html` needs no
   `runtime` line: `schema-form` draws it. The checker and the preview follow
   the same rule; the checker warns when a `runtime` line has no effect.
+- `schema-form` marks each property in its object's `required` list:
+  "(required)" after the label, and `required` and `aria-required` on the
+  input; a checkbox group or a nested object says it in its legend. A
+  boolean is not marked, because its box always sends `true` or `false`.
+  The marks do not stop a submit; the controller still checks the value.
 - Works in Pipeline and freestyle jobs, in `input` steps
   (`input parameters: [uiParameter(...)]`), and as panels on the build page
   (`uiPanel` step).
@@ -241,6 +246,10 @@ history.
   never that there is nothing. They fit a screen 320 px wide, and they show
   what is selected and where the keyboard focus is in forced colours
   (Windows High Contrast) too.
+- The release example keeps a branch or tag that its list lacks, marked
+  "(not in the list)", and while one is chosen it says under the select that
+  Jenkins refuses a ref the repository does not have; its review then
+  promises no build.
 
 #### Runtimes that need eval (experimental, optional)
 

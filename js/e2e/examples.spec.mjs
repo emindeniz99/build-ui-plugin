@@ -100,6 +100,9 @@ test('release: refs come from the job\'s repository, newest version first, and x
   await expect(page.locator('[name="next-tag"]')).toHaveText('1.0.nightly-rc');
   await page.locator('input[name="override"]').fill('');
   await page.locator('select[name="branch"]').selectOption('release/1.x');
+  // Both refs are in the lists, so no refusal hint shows and the review says what the build does.
+  await expect(page.locator('.hint.bad')).toHaveCount(0);
+  await expect(page.locator('.caption')).toHaveText('Builds release/1.x and tags it v1.11.0.');
 
   const log = await submit(page, request, 'release');
   expect(log).toContain('RELEASE={"branch":"release/1.x","baseTag":"v1.10.0","bump":"minor"}');

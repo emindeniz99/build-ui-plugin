@@ -74,14 +74,16 @@ test.describe('accessibility', () => {
   test('the schema-form runtime produces an accessible form', async ({ page, request }) => {
     await pipelineJob(request, 'a11y-schema', `
       pipeline { agent none
-        parameters { uiParameter(name: 'CFG', runtime: 'schema-form', defaultJson: '{"deploy":true}', schema: '''{
-          "type": "object", "properties": {
+        parameters { uiParameter(name: 'CFG', runtime: 'schema-form',
+          defaultJson: '{"deploy":true,"branch":"main","replicas":2,"env":"dev","services":["api"],"frontend":{"version":"1"}}', schema: '''{
+          "type": "object", "required": ["branch", "replicas", "deploy", "env", "services", "frontend"], "properties": {
             "branch": { "type": "string", "title": "Branch", "description": "Git branch to build" },
             "replicas": { "type": "integer", "title": "Replicas" },
             "deploy": { "type": "boolean", "title": "Deploy" },
             "env": { "enum": ["dev", "prod"], "title": "Environment", "x-show-if": { "deploy": true } },
             "services": { "type": "array", "title": "Services", "items": { "enum": ["api", "web"] } },
-            "frontend": { "type": "object", "title": "Frontend", "properties": { "version": { "type": "string", "title": "Version" } } },
+            "frontend": { "type": "object", "title": "Frontend", "required": ["version"],
+              "properties": { "version": { "type": "string", "title": "Version" } } },
             "backend": { "type": "object", "title": "Backend", "properties": { "version": { "type": "string", "title": "Version" } } } } }''') }
         stages { stage('s') { steps { echo 'ok' } } } }`);
     await build(request, 'a11y-schema');
@@ -89,6 +91,28 @@ test.describe('accessibility', () => {
     await expect(page.getByLabel('Environment')).toBeVisible();
     // Two nested objects share the key "version": each label must name its own field.
     await expect(page.getByLabel('Version')).toHaveCount(2);
+
+    // Properties in "required" say so after the label and in the input's state; the word itself is for
+    // the eye, so the field's name stays its title and a screen reader says "required" once.
+    for (const [role, name] of [['textbox', 'Branch'], ['spinbutton', 'Replicas'], ['combobox', 'Environment']]) {
+      const field = page.getByRole(role, { name, exact: true });
+      await expect(field).toHaveJSProperty('required', true);
+      await expect(field).toHaveAttribute('aria-required', 'true');
+      await expect(page.locator('label[for]').filter({ hasText: name })).toHaveText(`${name} (required)`);
+    }
+    // A boolean is never marked: its box always sends true or false.
+    await expect(page.getByLabel('Deploy')).toHaveJSProperty('required', false);
+    await expect(page.getByLabel('Deploy')).not.toHaveAttribute('aria-required');
+    await expect(page.locator('label').filter({ hasText: 'Deploy' })).not.toContainText('(required)');
+    // A group says it in its legend only: aria-required is not allowed on a fieldset.
+    for (const name of ['Services (required)', 'Frontend (required)']) {
+      await expect(page.getByRole('group', { name, exact: true })).not.toHaveAttribute('aria-required');
+    }
+    await expect(page.getByRole('group', { name: 'Backend', exact: true })).toBeVisible();
+    // "required" belongs to its own object: Frontend's version is required, Backend's is not.
+    const versions = page.getByRole('textbox', { name: 'Version', exact: true });
+    await expect(versions.nth(0)).toHaveJSProperty('required', true);
+    await expect(versions.nth(1)).toHaveJSProperty('required', false);
     expect(await axe(page)).toEqual([]);
   });
 

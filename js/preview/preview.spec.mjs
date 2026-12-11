@@ -271,6 +271,9 @@ test('the release example shows the tag it submits: with the shipped data, and w
     await expect(baseTag).toBeEnabled();
     await expect(baseTag.locator('option:checked')).toHaveText('v1.0.0');
     await expect.poll(async () => (await value(page, 'RELEASE')).baseTag).toBe('v1.0.0');
+    await expect(form.locator('.hint.bad')).toHaveCount(0);
+    await expect(baseTag).not.toHaveAttribute('aria-describedby');
+    await expect(form.locator('.caption')).toHaveText('Builds main and tags it v1.0.1.');
   });
   const dir = mkdtempSync(path.join(tmpdir(), 'build-ui-preview-e2e-'));
   try {
@@ -284,8 +287,17 @@ test('the release example shows the tag it submits: with the shipped data, and w
       // The default names a tag the list does not have. The form says so; it does not show v2.0.0 and send v1.0.0.
       await expect(baseTag.locator('option:checked')).toHaveText('v1.0.0 (not in the list)');
       await expect(baseTag).toHaveValue('v1.0.0');
+      // It also says what follows, tied to the select, and the review promises no build while it lasts.
+      const refusal = 'Jenkins refuses a tag the repository does not have. Pick one from the list.';
+      await expect(form.locator('#baseTag-gone')).toHaveText(refusal);
+      await expect(baseTag).toHaveAccessibleDescription(refusal);
+      await expect(form.locator('#branch-gone')).toHaveCount(0);
+      await expect(form.locator('.review')).not.toContainText('Builds');
       await baseTag.selectOption('v2.0.0');
       await expect.poll(async () => (await value(page, 'RELEASE')).baseTag).toBe('v2.0.0');
+      await expect(form.locator('#baseTag-gone')).toHaveCount(0);
+      await expect(baseTag).not.toHaveAttribute('aria-describedby');
+      await expect(form.locator('.caption')).toHaveText('Builds main and tags it v2.0.1.');
     });
   } finally {
     rmSync(dir, { recursive: true });
