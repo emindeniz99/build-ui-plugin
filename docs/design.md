@@ -252,10 +252,11 @@ Overall/Read only. It covers:
 - a sandboxed form, whose frame's requests carry no session cookie;
 - a refused value (400, the reason, no build).
 
-These eight passed on 2026-12-10 in Chromium 158 on Jenkins 2.541.1; not run
-in Firefox or WebKit, nor on 2.580.3.
+CI runs the suite in Chromium only, on Jenkins 2.541.1 and 2.580.3. In run
+48673208593 on d37408e (2026-12-11) all 11 tests passed on both lines. It
+does not run in Firefox or WebKit.
 
-The ninth test switches on the *New job page* experiment for the developer,
+One more test switches on the *New job page* experiment for the developer,
 which only a Jenkins with users can do, and builds from the dialog that the
 experiment puts on the job page. It needs a `host.js` that Jenkins core can
 load as a classic script. Against the file from before that fix the form
@@ -903,7 +904,7 @@ in `script-src` instead of `'self'`, and the same markup as `srcdoc`.
 
 ## 14. Forms from the repository and single-file forms (Tested)
 
-`FormFromTest` (JenkinsRule, 22 tests), `SingleFileHtmlTest` (15 plain unit
+`FormFromTest` (JenkinsRule, 22 tests), `SingleFileHtmlTest` (16 plain unit
 tests), eleven checker tests and `js/e2e/form-from.spec.mjs` cover this
 section, with local Git repositories. The measurements below were taken on
 Jenkins 2.541.1; CI runs the tests on 2.541.1 and 2.580.3, and the browser
@@ -1241,7 +1242,7 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
 
 ## 16. gitRefs, Git Parameter parity and other plugins (Tested)
 
-`GitRefsProviderTest` (21 tests), `GitParameterParityTest` (5) and
+`GitRefsProviderTest` (28 tests), `GitParameterParityTest` (5) and
 `IntegrationTest` (4), JenkinsRule with local Git repositories, cover this
 section. The measurements below were taken on Jenkins 2.541.1; CI runs the
 tests on 2.541.1 and 2.580.3.
@@ -1388,7 +1389,7 @@ quickly and shows them live, for example a cluster's state on a deploy form.
 | Projection | `items`: a JSON Pointer to a list; `fields`: lines of `name = /json/pointer`, where a `*` segment takes every element of an array. Without `items`, an answer that is an array is the list (a pointer cannot name the answer itself: `/` is the key ""), and any other answer gives one object (Tested: `HttpDataSourceTest`). Without `fields` the whole answer goes back | Keeps fields such as a pod's environment out of the browser. Nothing is evaluated |
 | ID clashes | A provider's ID beats a configured source's, and the settings page flags the clash. Of two sources with one ID, or two ArgoCD servers with one name, the first answers. The settings page refuses to save such a pair (`FormException`, before anything is set) and shows the error under the ID or name of a saved pair; a setter cannot refuse, so Configuration as Code and a file on disk get one WARNING per list when they are set or loaded (Tested: `DataSourcesTest`, `ArgoCdAppProviderTest`) | A source can never take over `jenkinsRuns` |
 | Settings that cannot work | The settings page shows an error under the field and saves anyway, and Configuration as Code checks nothing. After Jenkins has loaded its jobs (`@Initializer(after = JOB_LOADED)`, not fatal), `BuildUiConfiguration` logs one WARNING per source or server with an invalid URL template or body, a credential ID that is missing, or a *Visible to* that names no folder or job. A message names the problem and the credential ID, never the URL or the body. Patterns, fields and the kind of the credential are not checked, and a save or a reload of the YAML logs nothing (Tested: `SettingsAtStartTest`, which fails when the check runs before the jobs are loaded) | A refused apply at boot keeps Jenkins from starting, so a source that cannot work is logged, not refused. The check waits for the jobs because *Visible to* names one of them |
-| Shared plumbing | `HttpJson` (`GET` or `POST` with an optional JSON body and client certificate, a 15 s bound on the whole exchange, a 2 MB cap, no redirects, Jenkins's proxy settings) and `AnswerCache` (time-limited, at most 1000 entries) serve `argoCdApp` and configured sources. Both stay package-private | One tested copy of the risky code. Not public API until another plugin needs it |
+| Shared plumbing | `HttpJson` (`GET` or `POST` with an optional JSON body and client certificate, a 15 s bound on the whole exchange, a 2 MiB cap, no redirects, Jenkins's proxy settings) and `AnswerCache` (time-limited, at most 1000 entries) serve `argoCdApp` and configured sources. Both stay package-private | One tested copy of the risky code. Not public API until another plugin needs it |
 | Live data | `ui.watch(id, args, onAnswer, { every })` calls `onAnswer(answer, null)` or `onAnswer(undefined, error)` now and then every `every` ms (default 10 s, at least 5 s). It waits while the page is hidden, doubles the wait after each failure up to 5 minutes, and stops when its returned function runs or the form goes away. It is built on `ui.query`, in `host.js` and in the sandbox frame | Polling through Jenkins keeps the permission check and the cache, so many viewers cost the upstream one call per cache period. Server push (SSE, WebSocket) would hold a request thread per viewer |
 | Discovery | `ui.query('dataSources')` answers `{ providers, argoCdServers }`: the IDs a form can query and the names of the ArgoCD servers | A form shows live data where it is configured and stays quiet elsewhere |
 | Section 2's `subscribe` | Still not built | It was about value changes; `watch` is about data |
