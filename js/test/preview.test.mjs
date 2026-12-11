@@ -8,7 +8,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ANSWER_FIELDS, CSP, answerQuery, fixtureWarnings, startPreview, valueErrors } from '../preview/server.mjs';
+import { ANSWER_FIELDS, CSP, USAGE, answerQuery, fixtureWarnings, startPreview, valueErrors } from '../preview/server.mjs';
 import { validate } from '../preview/schema.mjs';
 
 const at = (p) => fileURLToPath(new URL(p, import.meta.url));
@@ -589,8 +589,27 @@ test('the CLI refuses a missing target and a parameter that does not exist, with
   const cli = (...args) => spawnSync(process.execPath, [at('../preview/server.mjs'), ...args], { encoding: 'utf8', env: { ...process.env, INIT_CWD: examples } });
   const none = cli();
   assert.equal(none.status, 2);
-  assert.match(none.stderr, /usage: preview <Jenkinsfile \| formFrom folder>/);
+  assert.match(none.stderr, /^usage: pnpm --dir js preview <Jenkinsfile \| formFrom folder>/);
   const wrong = cli('reference.Jenkinsfile', '--param', 'NOPE', '--port', '0');
   assert.equal(wrong.status, 1);
   assert.match(wrong.stderr, /no uiParameter named 'NOPE' in .*reference\.Jenkinsfile/);
+});
+
+test('preview --help prints the usage and every option, and exits 0', async () => {
+  // It printed "Unknown option '--help'" before the usage line and exited 2 (round-3 author review, AUTHOR-9).
+  const { spawnSync } = await import('node:child_process');
+  for (const flag of ['--help', '-h']) {
+    const run = spawnSync(process.execPath, [at('../preview/server.mjs'), flag], { encoding: 'utf8' });
+    assert.equal(run.status, 0, flag);
+    assert.equal(run.stderr, '', flag);
+    assert.equal(run.stdout, `${USAGE}\n`, flag);
+  }
+  for (const option of ['--param NAME', '--data FILE', '--port N', '--root DIR', '--runtime ID', '-h, --help']) {
+    assert.match(USAGE, new RegExp(`^  ${option} `, 'm'), option);
+  }
+  // A wrong option still says what was wrong, then the same usage.
+  const wrong = spawnSync(process.execPath, [at('../preview/server.mjs'), '--nope'], { encoding: 'utf8' });
+  assert.equal(wrong.status, 2);
+  assert.match(wrong.stderr, /^Unknown option '--nope'/);
+  assert.ok(wrong.stderr.endsWith(`\n${USAGE}\n`), wrong.stderr);
 });

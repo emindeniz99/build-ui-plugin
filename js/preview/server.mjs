@@ -678,21 +678,49 @@ export function valueErrors(param, text) {
   return param.schema === null ? [] : validate(param.schema, value);
 }
 
+/** What `preview --help` prints; a wrong option or no target prints it too, after the reason. */
+export const USAGE = `usage: pnpm --dir js preview <Jenkinsfile | formFrom folder> [options]
+       node js/preview/server.mjs <Jenkinsfile | formFrom folder> [options]
+
+Draws the uiParameter forms of a Jenkinsfile, or one formFrom folder, the way
+Jenkins does, under Jenkins's Content Security Policy, with each value and the
+controller's verdict on it. No Jenkins needed. The page reloads when the
+Jenkinsfile, a formFrom folder or the data file changes.
+
+Options:
+  --param NAME    show only the uiParameter named NAME
+  --data FILE     a JSON object keyed by data provider id that answers ui.query
+  --port N        listen on port N of 127.0.0.1 (default 4380; 0 picks a free one)
+  --root DIR      the repository root that formFrom paths start from
+                  (default: the Git top level of the Jenkinsfile)
+  --runtime ID    the runtime of a formFrom folder given on its own
+  -h, --help      print this text
+
+Paths are relative to the directory you run the command from.
+Ctrl+C stops it. Exit status: 1 the preview could not start, 2 a wrong option
+or no target.`;
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const usage = 'usage: preview <Jenkinsfile | formFrom folder> [--param NAME] [--data fixtures.json] [--port N] [--root DIR] [--runtime ID]';
   let parsed;
   try {
     parsed = parseArgs({
       allowPositionals: true,
-      options: { param: { type: 'string' }, data: { type: 'string' }, port: { type: 'string' }, root: { type: 'string' }, runtime: { type: 'string' } },
+      options: {
+        param: { type: 'string' }, data: { type: 'string' }, port: { type: 'string' }, root: { type: 'string' }, runtime: { type: 'string' },
+        help: { type: 'boolean', short: 'h' },
+      },
     });
   } catch (e) {
-    console.error(`${e.message}\n${usage}`);
+    console.error(`${e.message}\n${USAGE}`);
     process.exit(2);
+  }
+  if (parsed.values.help) {
+    console.log(USAGE);
+    process.exit(0);
   }
   const { values, positionals } = parsed;
   if (positionals.length !== 1) {
-    console.error(usage);
+    console.error(USAGE);
     process.exit(2);
   }
   // `pnpm --dir js preview <file>` runs this in js/; pnpm puts the caller's directory in INIT_CWD.

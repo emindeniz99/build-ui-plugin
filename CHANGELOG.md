@@ -231,7 +231,7 @@ history.
   formFrom folder>` renders the forms with the plugin's own `host.js` and
   runtimes under Jenkins's enforced CSP, answers `ui.query` from a JSON file,
   shows the value with the controller's verdict, and reloads when a file
-  changes. No Jenkins needed.
+  changes. No Jenkins needed. `--help` prints the usage and the options.
 - The preview names the line of the Jenkinsfile, or of the `formFrom` file,
   for an error a form throws while it loads, on the page and in the terminal.
 - The preview says what JSON dropped from a value passed to `ui.setValue`
