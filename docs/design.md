@@ -452,14 +452,22 @@ did not mount and the test failed; with the fixed file served to Chromium
   place for a link, so the way back is the breadcrumb to the job or run, or
   the browser's Back button. Core's page says only "Error" and the reason,
   so after the cut the plugin adds "Go back to the form: it keeps what you
-  entered." when the request names a job and carries the `json` field
-  that the job's form and an `input` step's form post (Tested,
-  `UiParameterTest`). A request without it, such as a `buildWithParameters`
-  call that asks for `text/html`, has no form to go back to and gets no
-  such sentence. The sentence is still wrong where rule 7 of section 2
-  puts nothing back: in the Build dialog of the "New job page" experiment
-  and for a parameter shown only as the JSON field, where the browser's
-  own form restore decides (Assumption: not measured).
+  entered." only where the refused value is kept (rule 7 of section 2).
+  Only the page knows that, so `index.jelly` tells the controller in a
+  hidden field `kept` among the parameter's form fields: `true` where it
+  loads `host.js` for the parameter (its form, or the simpler form drawn
+  from the schema) and the page names a job. A parameter shown only as the
+  JSON field (code waiting for approval with a schema that is not an
+  object, a runtime that needs eval while eval runtimes are off, a form
+  that cannot be read) sends `false`, and so does a form drawn without a
+  job, as core's lazy Build dialog draws it. A value over 256 KiB of
+  characters, which `host.js` does not keep, counts as not kept. A request
+  without the field, such as a `buildWithParameters` call that asks for
+  `text/html` or a script posting a form's fields, gets no such sentence
+  (Tested, `UiParameterTest`). Before 2026-12-11 any request with a
+  `json` field got it, where the browser's own form restore decided
+  whether anything came back. The field only chooses a sentence and where
+  a notice shows, so a client that sets it wrongly misleads only itself.
 - `x-git-ref` is checked before the build starts, never under the queue
   lock. `Queue.schedule2` calls every `QueueDecisionHandler` with the lock
   for the whole queue held (Fact: jenkins-core 2.541.1 bytecode), and listing

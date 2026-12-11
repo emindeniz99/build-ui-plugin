@@ -42,12 +42,27 @@ public class InvalidValueException extends IllegalArgumentException implements H
     /** Appended to the page's message where Back leads to a form that puts the entered value back. */
     static final String BACK_KEEPS_INPUT = " Go back to the form: it keeps what you entered.";
 
+    /**
+     * Whether the page the refused value came from keeps it for Back ({@link #fromForm}): set only for a value
+     * submitted from a form whose page ran host.js for this parameter with a job to keep it under.
+     */
+    private boolean kept;
+
     public InvalidValueException(String message) {
         super(message);
     }
 
     public InvalidValueException(String message, Throwable cause) {
         super(message, cause);
+    }
+
+    /**
+     * Marks this refusal as one of a value submitted from a form. {@code kept} says whether that form's page keeps
+     * the value for a refused submit, as it told the controller in the parameter's fields (index.jelly).
+     */
+    InvalidValueException fromForm(boolean kept) {
+        this.kept = kept;
+        return this;
     }
 
     @Override
@@ -72,10 +87,11 @@ public class InvalidValueException extends IllegalArgumentException implements H
             session.setAttribute(REFUSED, job.getFullName());
             // The restored form shows the reason without the sentence below: there it is already back.
             session.setAttribute(REFUSED_REASON, message);
-            // Core's page has no word that Back works. Said only where it does: a job's form, Build with
-            // Parameters or an input step's, posts its fields as "json", and with the mark set above the form
-            // puts back what was entered. A link or a typed URL (buildWithParameters?X=...) has no form to go back to.
-            if (req.getParameter("json") != null) {
+            // Core's page has no word that Back works. Said only where it does: a form whose page ran host.js for
+            // this parameter, under a job, kept the value at submit and with the mark set above puts it back. A
+            // parameter shown only as the JSON field, a form drawn without a job (core's lazy Build dialog), and a
+            // link or a typed URL (buildWithParameters?X=...) keep nothing.
+            if (kept) {
                 message += (message.endsWith(".") || message.endsWith("…") ? "" : ".") + BACK_KEEPS_INPUT;
             }
         }

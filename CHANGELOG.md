@@ -73,8 +73,9 @@ history.
   Jenkins's layout, under the job or the paused build, still with HTTP 400.
   Before, it got one line of plain text on an empty page. Scripts and
   other clients that do not ask for `text/html` keep the plain text. After
-  a refused form, the page says "Go back to the form: it keeps what you
-  entered."
+  a refused form whose page keeps the value, the page says "Go back to the
+  form: it keeps what you entered."; it does not say so for a parameter
+  shown only as the JSON field, or for a form drawn without a job.
 - A missing required property is named at its own place in the value, by
   the title its field is labelled with where the schema gives one:
   `/reason: Reason for the deploy is required`, or `/env: is required`.

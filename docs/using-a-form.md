@@ -92,11 +92,14 @@ Jenkins checks every value against the job's schema before a build starts.
   "Error" with the reason, and no build starts. The answer has HTTP status
   400. A reason longer than 2000 characters is cut. The page ends with "Go
   back to the form: it keeps what you entered." when you came from a form
+  that keeps it; a parameter shown only as the JSON field keeps nothing,
+  and its refusal does not say so
   [`js/e2e/host.spec.mjs`, "after a refused submit Jenkins shows the reason
   on a page of its own, and the form comes back with what was entered";
   `UiParameterTest.aBrowserGetsARefusalAsAJenkinsPageThatShowsTheReasonAsText`;
   `UiParameterTest.aLongReasonIsCutOnThePageInsteadOfBreakingIt`;
-  `UiParameterTest.onlyARefusedFormSubmitIsToldThatBackKeepsTheInput`].
+  `UiParameterTest.onlyARefusedFormSubmitIsToldThatBackKeepsTheInput`;
+  `UiParameterTest.theSentenceAboutBackComesOnlyWhereThePageKeepsTheValue`].
 - Press Back, or open *Build with Parameters* again from the job's page: the
   form comes back with what you entered, not with the default, in a sandboxed
   frame too, and the reason for the refusal stands above it. A reload keeps

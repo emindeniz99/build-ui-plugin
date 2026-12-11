@@ -521,13 +521,26 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         return new UiParameterValue(getName(), Json.write(Json.parse(value, "value")), getDescription());
     }
 
+    /**
+     * The field of a parameter's form fields that says whether its page keeps the submitted value for a refused
+     * submit: true where index.jelly loaded host.js for it with a job to keep it under (design.md section 2, rule 7).
+     */
+    static final String KEPT_FIELD = "kept";
+
     @Override
     public ParameterValue createValue(StaplerRequest2 req, JSONObject jo) {
         Object value = jo.get("value");
-        if (value == null) {
-            throw new InvalidValueException("No value for parameter '" + getName() + "'");
+        // host.js keeps at most 256 KiB of characters, the most a value may have.
+        boolean kept = "true".equals(jo.optString(KEPT_FIELD)) && value != null && value.toString().length() <= Json.MAX_CHARS;
+        ParameterValue created;
+        try {
+            if (value == null) {
+                throw new InvalidValueException("No value for parameter '" + getName() + "'");
+            }
+            created = createValue(value.toString());
+        } catch (InvalidValueException e) {
+            throw e.fromForm(kept);
         }
-        ParameterValue created = createValue(value.toString());
         // Accepted, so the page has nothing to put back (isRefused). A later parameter of the form may still be refused.
         HttpSession session = req.getSession(false);
         if (session != null) {

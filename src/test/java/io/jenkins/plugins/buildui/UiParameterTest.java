@@ -149,6 +149,42 @@ class UiParameterTest {
     }
 
     /**
+     * The page keeps the entered value only where host.js runs for the parameter. A parameter shown only as the
+     * JSON field (here a runtime that needs eval, which is off) keeps nothing, so its refusal must not send the
+     * person back for a value the form will not have; the page tells the controller which case it drew.
+     */
+    @Test
+    void theSentenceAboutBackComesOnlyWhereThePageKeepsTheValue() throws Exception {
+        WorkflowJob both = j.createProject(WorkflowJob.class, "both");
+        both.setDefinition(new CpsFlowDefinition("echo 'x'", true));
+        UiParameterDefinition drawn = new UiParameterDefinition("DRAWN");
+        drawn.setModule(MODULE);
+        drawn.setSchema("{\"type\":\"object\",\"additionalProperties\":false}");
+        UiParameterDefinition plain = new UiParameterDefinition("PLAIN");
+        plain.setRuntime(Runtimes.ALPINE);
+        plain.setModule(MODULE);
+        plain.setSchema("{\"type\":\"object\",\"additionalProperties\":false}");
+        both.addProperty(new ParametersDefinitionProperty(drawn, plain));
+
+        JenkinsRule.WebClient wc = browser();
+        String page = wc.goTo("job/both/build?delay=0sec").getWebResponse().getContentAsString();
+        assertTrue(page.contains("needs eval"), page);
+        assertEquals("true", keptField(page, "DRAWN"));
+        assertEquals("false", keptField(page, "PLAIN"));
+
+        WebResponse refused = submitAsBrowser(wc, "job/both/build?delay=0sec", "PLAIN", "{\"a\":1}", keptField(page, "PLAIN"));
+        assertEquals(400, refused.getStatusCode());
+        String html = refused.getContentAsString();
+        assertTrue(html.contains("<p>Invalid value for parameter 'PLAIN': /a: no value is allowed here"), html);
+        assertFalse(html.contains("Go back to the form"), html);
+        // A client that posts no such field, such as a script copying an old form, is not told either.
+        assertFalse(submitAsBrowser(wc, "job/both/build?delay=0sec", "DRAWN", "{\"a\":1}", null).getContentAsString()
+                .contains("Go back to the form"));
+        String kept = submitAsBrowser(wc, "job/both/build?delay=0sec", "DRAWN", "{\"a\":1}", keptField(page, "DRAWN")).getContentAsString();
+        assertTrue(kept.contains("/a: no value is allowed here. Go back to the form: it keeps what you entered."), kept);
+    }
+
+    /**
      * A value with many mistakes has a long reason. Core's error view repeats the reason in a response header,
      * and a header past Jetty's 8 KB would turn the refusal into a 500 that says nothing.
      */
@@ -398,13 +434,29 @@ class UiParameterTest {
         return j.createWebClient().withThrowExceptionOnFailingStatusCode(false).withJavaScriptEnabled(false);
     }
 
-    /** Posts a form's fields the way a browser does (the build form, or with "proceed" an input step's): it asks for a page. */
+    /**
+     * Posts a form's fields the way a browser does (the build form, or with "proceed" an input step's): it asks for a
+     * page. The fields are those of a form whose page runs host.js, which keeps the value for a refused submit.
+     */
     private WebResponse submitAsBrowser(JenkinsRule.WebClient wc, String path, String value) throws Exception {
+        return submitAsBrowser(wc, path, "CONFIG", value, "true");
+    }
+
+    /** As above, for parameter {@code name}, with the page's {@code kept} field as given (null: no such field). */
+    private WebResponse submitAsBrowser(JenkinsRule.WebClient wc, String path, String name, String value, String kept) throws Exception {
         WebRequest req = new WebRequest(URI.create(j.getURL() + path).toURL(), HttpMethod.POST);
         req.setAdditionalHeader("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
         req.setRequestParameters(new java.util.ArrayList<>(List.of(new NameValuePair("proceed", "Proceed"), new NameValuePair("json",
-                "{\"parameter\":[{\"name\":\"CONFIG\",\"value\":" + quote(value) + "}]}"))));
+                "{\"parameter\":[{\"name\":" + quote(name) + ",\"value\":" + quote(value)
+                        + (kept == null ? "" : ",\"" + UiParameterDefinition.KEPT_FIELD + "\":" + quote(kept)) + "}]}"))));
         return wc.getPage(wc.addCrumb(req)).getWebResponse();
+    }
+
+    /** The value of the {@code kept} field the form page renders for parameter {@code name}. */
+    private static String keptField(String page, String name) {
+        Matcher m = Pattern.compile("type=\"hidden\" value=\"" + name + "\"[\\s\\S]*?name=\"kept\"[^>]*value=\"(\\w+)\"").matcher(page);
+        assertTrue(m.find(), "no kept field for " + name + " in " + page);
+        return m.group(1);
     }
 
     private static String enc(String s) {

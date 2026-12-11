@@ -70,6 +70,9 @@
       </j:choose>
       <!-- The entry's title is not a label element, so the field carries its own name for screen readers. -->
       <textarea name="value" class="jenkins-input build-ui-value" rows="6" spellcheck="false" aria-label="${it.name} ${%as JSON}">${it.initialJson}</textarea>
+      <!-- Tells the controller whether this page keeps the value for a refused submit, so the refusal says
+           "it keeps what you entered" only where it does: host.js keeps it only where it runs, under a job. -->
+      <input type="hidden" name="kept" value="${(approved or simpler) and it.jobFullName != ''}"/>
       <j:if test="${approved or simpler}">
         <script type="module" src="${resURL}/plugin/build-ui/host.js"/>
       </j:if>
