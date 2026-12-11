@@ -10,9 +10,26 @@ Learnings entries; git history keeps them.
 Feature-complete for 0.1.0; not released (owner, 2026-12-09: no release
 yet). The 2026-12-10 role review (seven roles, two rounds, six builders)
 landed: what it built and left is in
-`docs/research/2026-12-10-role-review/README.md`. Open from it: round 3
-(roles review the result), the README cut to about 250 lines (C19), the
-owner's six questions in that note. CI builds 2.541.1 (Java 17) and 2.580.3
+`docs/research/2026-12-10-role-review/README.md`. Round 3 ran on
+2026-12-11 (`round3-*.md` there): security, devops, UX and author all
+moved their verdict up; their before-0.1.0 findings were handed to builders.
+
+Handoff, 2026-12-11 (the session's limit was running out). Owner answers:
+keep `requireApproval` off; keep `alpine3`/`vue3` as experimental; fail a
+build that reads a default failing its schema; add a step named
+`readUiParameter`; hosting: ship 0.1.0 on 2.541.1 from GitHub Releases,
+raise the baseline once when filing for jenkinsci, then publish to both.
+Branches that were in flight, each from main d37408e; any not on GitHub
+was lost with the session and must be redone from the round-3 reports:
+`work/docs2` (README cut, admin.md fixes, author doc items), `work/r3-form`
+(sticky bar in Firefox/WebKit, aborted fetch, loading line, restore keys,
+schema-form required), `work/r3-controller` (the two owner decisions,
+log lines, `requestQueuesABuild`, 400 page sentence, required wording,
+refusal reason on the restored form), `work/r3-tools` (CI install of the
+tools archive, preview x-git-ref verdict, preview --help). Merge each with
+`--no-ff`, run `mvn verify` and the browser suites, then push main. CI on
+main d37408e is red only in the sticky-bar test (Firefox, WebKit), one
+intermittent Firefox AbortError, and release-please (owner setting). CI builds 2.541.1 (Java 17) and 2.580.3
 (Java 21 and 25), runs the browser suite in three engines and the secured
 suite in Chromium. The JS tooling needs Node 24 (exact patch in
 `.tool-versions`) and pnpm 12.26.0. Locally only Chromium exists
