@@ -688,7 +688,7 @@ JenkinsRule tests, 8 browser tests).
 - A release: the workflow and `CHANGELOG.md` exist, and a local rehearsal of
   its steps built `build-ui.hpi` 0.1.0. `CI` and `security` pass on `main`;
   release-please opens the 0.1.0 pull request, and merging it tags the
-  release and starts the `release` workflow; neither has run yet. README »
+  release and starts the `release` workflow; neither has run yet. CONTRIBUTING »
   Release lists the steps before the first one.
 - Safari and mobile browsers: not tested.
 - `formFrom` with an SCM other than Git, or with a remote that needs

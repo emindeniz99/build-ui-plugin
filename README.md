@@ -38,7 +38,7 @@ plugin's theme (shown when your browser prefers dark).
 ## Status
 
 0.1.0 is ready to release (see [`CHANGELOG.md`](./CHANGELOG.md)) and has no
-tag yet; [Release](#release) lists the steps. CI runs every test on Jenkins
+tag yet; [Release](./CONTRIBUTING.md#release) lists the steps. CI runs every test on Jenkins
 2.541.1 and 2.580.3. CI run 48673208593 on commit d37408e (2026-12-11) ran:
 
 - `mvn verify`: 299 Java tests on each line, none failed, one skipped (a
@@ -148,66 +148,25 @@ value and the answer the controller would give.
 reports, how to answer `ui.query` in the preview, and how to run the tools
 in the repository that holds your Jenkinsfile.
 
-## How to run
+## Install
 
-You need Java 17 or newer and Maven 3.9; the JS tooling uses Node 24.24.0
-(`.tool-versions`) and pnpm 12.26.0 (`js/package.json`). Run the commands from the repository root.
+No release exists yet, so you build the plugin from source: `mvn verify`
+with Java 17 or newer and Maven 3.9 writes `target/build-ui.hpi`. Upload the
+file under *Manage Jenkins* » *Plugins* » *Advanced settings*.
 
-```bash
-mvn verify                   # build and test on 2.541.1
-mvn hpi:run \
-  -Dhudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT=true   # Jenkins at http://localhost:8080/jenkins/
-pnpm --dir js install
-pnpm --dir js e2e            # browser tests against hpi:run
-pnpm --dir js test           # checker, preview and type tests (Node)
-pnpm --dir js preview:e2e    # browser tests of the preview, no Jenkins
-pnpm --dir js vendor         # rebuild runtime bundles after editing js/runtimes
-```
+- Jenkins 2.541.1 or newer (`jenkins.version` in `pom.xml`).
+- Required plugins: `jackson2-api`, `workflow-step-api`, `plain-credentials`
+  and `script-security`.
+- Optional plugins: `git` for the `gitRefs` data provider, `scm-api`,
+  `workflow-job` and `workflow-cps` for Pipeline jobs and `formFrom`.
 
-The installable plugin is `target/build-ui.hpi`. Upload it under *Manage
-Jenkins* » *Plugins* » *Advanced settings*.
-
-### Release
-
-Releases come from a pull request. On every push to `main`, the
-`release-please` workflow opens or updates one pull request titled
-`chore(release): release <version>`, which sets the next version from the
-commit types (CONTRIBUTING » Commits) and adds its `CHANGELOG.md` entry.
-Merge it, and release-please tags the merge commit `v<version>`, creates the
-GitHub Release, and starts the `release` workflow at the tag. That workflow
-builds the plugin at that version, runs its tests, packs the author tools
-([In your own repository](./docs/tools.md#in-your-own-repository)), and attaches
-`build-ui.hpi`, `build-ui-tools.tar.gz` and the SHA-256 of each to the
-Release. While the version is below
-1.0, a breaking change raises the minor version; 1.0 needs a commit with a
-`Release-As: 1.0.0` footer. A `v*` tag pushed by hand also starts `release`.
-
-The `release-please` workflow needs the repository setting *Allow GitHub
-Actions to create and approve pull requests* (Settings » Actions » General).
-
-No release has been cut yet (2026-12-09). `CI` and `security` run on every
-push to `main` and pass there. On commit bb75bf9, CI run 48419856041 passed
-every job: the plugin on 2.541.1 (Java 17) and 2.580.3 (Java 21 and 25),
-the runtime bundles, and the browser tests in Chromium, Firefox and WebKit
-on both lines. Security run 48419856018 passed both of its jobs. The `release-please` run on the same
-commit failed with "GitHub Actions is not permitted to create or approve
-pull requests": the setting in step 1 below is still off. `release` runs
-only for a tag, so it has not run yet. Before the first release:
-
-1. Check that the repository's default workflow token is read-only, and
-   turn on *Allow GitHub Actions to create and approve pull requests*.
-2. Check that the latest `CI` and `security` runs on `main` passed.
-3. Merge the `chore(release): release 0.1.0` pull request and check that the
-   Release carries `build-ui.hpi`, `build-ui-tools.tar.gz` and a checksum
-   for each.
-
-`security` lints the workflows with zizmor 1.33.1 and scans the repository's
-history for secrets with gitleaks v8.30.1. Neither found anything in run
-48419856018.
+The settings, the limits the controller enforces, the logs, upgrades and
+removal are in [docs/admin.md](./docs/admin.md).
 
 ## Notes / learnings
 
 - [`MEMORY.md`](./MEMORY.md) holds the current state and the decisions log.
-- [`CONTRIBUTING.md`](./CONTRIBUTING.md) holds the commit, merge and test rules;
+- [`CONTRIBUTING.md`](./CONTRIBUTING.md) holds how to build, test and release
+  the plugin, and the commit and merge rules;
   [`CLAUDE.md`](./CLAUDE.md) points coding agents at it.
 - [`js/lab/`](./js/lab) holds the renderer lab behind the design's measurements.
