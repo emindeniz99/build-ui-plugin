@@ -151,6 +151,30 @@ test('a conditional keyword gets the way around it, not only the list of support
   assert.match(ref.message, /exclusiveMaximum; annotations: .*, format$/);
 });
 
+test('a keyword close to a supported one gets a "did you mean", in the controller\'s words', async () => {
+  // "requried" was refused with the whole keyword list, which hid the typo. SchemaTest.suggestsTheKeywordATypoWasMeantToBe
+  // asserts the same pairs from Schema.compile, so Jenkins and the checker guess alike.
+  const pairs = [['requried', 'required'], ['minlength', 'minLength'], ['minLenght', 'minLength'], ['maxItem', 'maxItems'],
+    ['enums', 'enum'], ['descripton', 'description'], ['Type', 'type'], ['id', '$id']];
+  for (const [typo, meant] of pairs) {
+    const p = errors(await checkSource(`uiParameter(name: 'C', runtime: 'schema-form', schema: '{"type":"object","${typo}":1}')`));
+    assert.deepEqual(p.map((x) => x.message), [`uiParameter 'C': schema: keyword '${typo}' is not supported (did you mean '${meant}'?)`], typo);
+  }
+  for (const far of ['label', 'maxLen', '$ref', 'nullable', 'not']) {
+    const [p] = errors(await checkSource(`uiParameter(name: 'C', runtime: 'schema-form', schema: '{"type":"object","${far}":1}')`));
+    assert.doesNotMatch(p.message, /did you mean/, far);
+    assert.match(p.message, /; supported: type, enum, /, far);
+  }
+  // Every unknown keyword is reported, each at its own place.
+  const all = errors(await checkSource(`uiParameter(name: 'C', runtime: 'schema-form',
+    schema: '{"type":"object","requried":["a"],"properties":{"a":{"type":"string","minlength":1,"label":"A"}}}')`));
+  assert.deepEqual(all.map((x) => x.message.replace(/; supported.*/, '')), [
+    "uiParameter 'C': schema: keyword 'requried' is not supported (did you mean 'required'?)",
+    "uiParameter 'C': schema at /properties/a: keyword 'minlength' is not supported (did you mean 'minLength'?)",
+    "uiParameter 'C': schema at /properties/a: keyword 'label' is not supported",
+  ]);
+});
+
 test('an x-git-ref kind the controller does not know is an error', async () => {
   const p = errors(await checkSource(`uiParameter(name: 'C', module: 'export default () => {}',
     schema: '{"type":"object","properties":{"a":{"type":"string","x-git-ref":"tag"},"b":{"type":"string","x-git-ref":"tga"}}}')`));
