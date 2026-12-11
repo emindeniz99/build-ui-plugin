@@ -853,6 +853,28 @@ class GitRefsProviderTest {
     }
 
     @Test
+    void aCredentialThatIsGoneOrNotUsableIsNamedWhenTheListingFails(JenkinsRule j) throws Exception {
+        // A remote whose credential was deleted, or that the build's identity may not use, was listed with no
+        // credential at all and failed like any other remote. Its ID is configuration, not a secret.
+        SystemCredentialsProvider.getInstance().getCredentials().add(
+                new UsernamePasswordCredentialsImpl(CredentialsScope.GLOBAL, "deploy-token", "", "deploy", "s3cr3t-password"));
+        HttpServer server = gitServer();
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/private/shop.git";
+            j.createFreeStyleProject("gone").setScm(new GitSCM(GitSCM.createRepoList(url, "deleted-token"), List.of(), null, null, List.of()));
+            j.createFreeStyleProject("refused").setScm(new GitSCM(GitSCM.createRepoList(url, "deploy-token"), List.of(), null, null, List.of()));
+
+            assertEquals("could not list refs of " + url + ": authentication failed;"
+                    + " the job's credential 'deleted-token' for this remote is missing or not usable by this build", errorOf(j, "gone"));
+            String refused = errorOf(j, "refused");
+            assertEquals("could not list refs of " + url + ": authentication failed", refused, "a credential that was sent is not named");
+            assertFalse(refused.contains("s3cr3t") || refused.contains("deploy:"), refused);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void theReasonIsBuiltFromTheCausesClassesAndNeverCopiesTheirText() {
         // JGit's and the JDK's messages can quote the URL with its token; only words built here reach the browser.
         String token = "https://deploy:s3cr3t@git.example.invalid/shop.git";

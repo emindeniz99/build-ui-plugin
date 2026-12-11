@@ -60,6 +60,12 @@ failure names the class of its innermost cause, such as
 `(SSLHandshakeException)`. A submitted `x-git-ref` value that cannot be
 checked is refused with the same message.
 
+A remote whose credential ID Jenkins cannot find, or whose credential the
+identity the job's builds run as may not use, is listed without one, as a
+checkout does, so a public remote still answers. When that listing fails,
+the message ends with `; the job's credential '<id>' for this remote is
+missing or not usable by this build`. It names the ID, never the secret.
+
 | Argument | Default | Meaning |
 |---|---|---|
 | `job` | required | Full name of the job, usually `ui.job` |

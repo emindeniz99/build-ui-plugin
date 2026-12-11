@@ -1470,6 +1470,12 @@ version), read in its source and run in the test.
    `(GitException)`, the class git-client wraps them all in (Tested:
    `GitRefsProviderTest`, against a local HTTP server that answers 401 and
    404, a closed port and an `.invalid` host).
+   When the remote has a credential ID and `credentials` finds nothing
+   (deleted, or not usable by the builds' identity), the listing runs
+   without a credential, as `GitSCM` does at checkout with a warning, and a
+   failure adds "the job's credential '<id>' for this remote is missing or
+   not usable by this build". The ID is configuration, not a secret; before,
+   such a remote failed like any other (Tested).
 5. `Globs` matches without `java.util.regex`. It walks the glob and keeps
    only the last `*` to retry from, so a match costs at most glob length
    times name length steps.

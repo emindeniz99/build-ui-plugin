@@ -277,11 +277,16 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
     /** Runs on a pool thread, as SYSTEM. */
     private static Map<String, String> list(String key, Job<?, ?> job, UserRemoteConfig remote) {
         String url = remote.getUrl();
+        String id = remote.getCredentialsId();
+        boolean missing = false;
         try {
             GitClient client = Git.with(TaskListener.NULL, new EnvVars()).using("jgit").getClient();
             StandardCredentials credentials = credentials(job, remote);
             if (credentials != null) {
                 client.addDefaultCredentials(credentials);
+            } else if (id != null && !id.isEmpty()) {
+                // As a checkout does, list without it: a public remote still answers.
+                missing = true;
             }
             Map<String, String> refs = new TreeMap<>();
             // Branches and tags only: a host's pull request and change refs can outnumber them many times.
@@ -296,7 +301,8 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
         } catch (Exception e) {
             // The message goes to the browser: the URL without its user and password, and words built here. The
             // messages of JGit and the JDK can quote the URL with its token, so none of their text goes along.
-            throw new IllegalArgumentException("could not list refs of " + withoutUserInfo(url) + reason(e), e);
+            throw new IllegalArgumentException("could not list refs of " + withoutUserInfo(url) + reason(e)
+                    + (missing ? "; the job's credential '" + id + "' for this remote is missing or not usable by this build" : ""), e);
         }
     }
 
