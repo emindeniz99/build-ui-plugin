@@ -441,8 +441,9 @@ read.
 
 ## Read the value in the Pipeline
 
-`params.NAME` is a JSON string. `readJSON` from the Pipeline Utility Steps
-plugin parses it. Pass `returnPojo: true` to get plain maps and lists.
+`params.NAME` is a JSON string. The `readUiParameter` step of this plugin
+parses it into plain maps and lists, which the Pipeline sandbox allows with
+no script approval and no other plugin.
 
 ```groovy
 pipeline {
@@ -468,7 +469,7 @@ pipeline {
     stage('Deploy') {
       steps {
         script {
-          def deploy = readJSON text: params.DEPLOY, returnPojo: true
+          def deploy = readUiParameter('DEPLOY')
           echo "Deploying ${deploy.services.join(', ')} to ${deploy.environment}"
 
           // One stage per chosen service.
@@ -487,7 +488,7 @@ pipeline {
     }
     stage('Production only') {
       when {
-        expression { readJSON(text: params.DEPLOY, returnPojo: true).environment == 'production' }
+        expression { readUiParameter('DEPLOY').environment == 'production' }
       }
       steps {
         echo 'This stage runs for production only'
@@ -497,11 +498,18 @@ pipeline {
 }
 ```
 
-### Why `returnPojo: true`
+A build started without a value gets `defaultJson`. When that default fails
+the schema, the step fails the build with a message that names the
+parameter, what is wrong and how to fix it (Tested:
+`ReadUiParameterStepTest`, which also runs this recipe).
 
-Without it, `readJSON` returns json-lib objects (`JSONObject` and
-`JSONArray`; Pipeline Utility Steps reference on jenkins.io, read
-2026-12-10), and the Pipeline sandbox refuses ordinary calls on them.
+### With `readJSON`
+
+`readJSON` from the Pipeline Utility Steps plugin parses the string too. Pass
+it `returnPojo: true`. Without it, `readJSON` returns json-lib objects
+(`JSONObject` and `JSONArray`; Pipeline Utility Steps reference on
+jenkins.io, read 2026-12-10), and the Pipeline sandbox refuses ordinary
+calls on them.
 `deploy.services.join(',')` failed the build on the test Jenkins with:
 
 ```text

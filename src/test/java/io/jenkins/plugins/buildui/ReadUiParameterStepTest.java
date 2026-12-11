@@ -10,6 +10,8 @@ import hudson.model.Result;
 import hudson.model.StringParameterValue;
 import io.jenkins.plugins.buildui.json.Json;
 import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -61,6 +63,30 @@ class ReadUiParameterStepTest {
         j.assertLogContains("count=true price=true on=true none=true", second);
         j.assertLogContains("nested=500m", second);
         assertTrue(ScriptApproval.get().getPendingSignatures().isEmpty(), "the step must need no approval");
+    }
+
+    /** The recipe under "Read the value in the Pipeline" in docs/cookbook.md, as the page shows it. */
+    @Test
+    void theCookbookRecipeRuns(JenkinsRule j) throws Exception {
+        String page = Files.readString(Path.of("docs", "cookbook.md"));
+        int section = page.indexOf("## Read the value in the Pipeline");
+        int start = page.indexOf("```groovy\n", section) + "```groovy\n".length();
+        String recipe = page.substring(start, page.indexOf("```", start));
+        assertTrue(section >= 0 && recipe.contains("readUiParameter('DEPLOY')"), recipe);
+        WorkflowJob job = j.createProject(WorkflowJob.class, "cookbook");
+        job.setDefinition(new CpsFlowDefinition(recipe, true));
+        // Build #1 defines the parameter and reads its default.
+        WorkflowRun first = j.buildAndAssertSuccess(job);
+        j.assertLogContains("Deploying api to staging", first);
+        j.assertLogNotContains("This stage runs for production only", first);
+
+        String value = "{\"environment\":\"production\",\"services\":[\"api\",\"worker\"],\"message\":\"it's done\"}";
+        WorkflowRun second = j.assertBuildStatusSuccess(job.scheduleBuild2(0, new ParametersAction(new StringParameterValue("DEPLOY", value))));
+        j.assertLogContains("Deploying api, worker to production", second);
+        j.assertLogContains("Deploying worker to production", second);
+        j.assertLogContains("message: it's done", second);
+        j.assertLogContains("This stage runs for production only", second);
+        assertTrue(ScriptApproval.get().getPendingSignatures().isEmpty(), "the recipe must need no approval");
     }
 
     @Test
