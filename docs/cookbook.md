@@ -258,8 +258,8 @@ export default function mount({ root, ui, runtime: { html, render, useState } })
 ```
 
 When someone presses Build for production without a ticket, Jenkins answers
-HTTP 400 with `Invalid value for parameter 'DEPLOY': /: is missing required
-property 'ticket'`. The message next to the field tells the person what to
+HTTP 400 with `Invalid value for parameter 'DEPLOY': /ticket: is required`.
+The message next to the field tells the person what to
 do, so show one.
 
 ## Choose several values

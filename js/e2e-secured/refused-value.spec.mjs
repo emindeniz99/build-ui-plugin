@@ -22,7 +22,7 @@ test('a value the schema refuses gets 400 with the reason and starts no build', 
   const answer = dev.waitForResponse((response) => response.request().method() === 'POST' && response.url().includes('/job/secured-refused/build'));
   await build.click();
   expect((await answer).status()).toBe(400);
-  await expect(dev.locator('body')).toContainText("is missing required property 'env'");
+  await expect(dev.locator('body')).toContainText('/env: is required');
 
   // A refused submit that had started a build would have taken number 2.
   await dev.goto('job/secured-refused/build?delay=0sec');

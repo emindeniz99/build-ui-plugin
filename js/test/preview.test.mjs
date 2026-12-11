@@ -343,7 +343,24 @@ test('the value verdict uses the controller\'s schema subset and messages', () =
     '/replicas: must be < 10',
     '/a~1b~0c: must be 5',
   ]);
-  assert.deepEqual(validate(schema, { services: ['api'] }), ["/: is missing required property 'branch'"]);
+  assert.deepEqual(validate(schema, { services: ['api'] }), ['/branch: is required']);
+
+  // The same lines as SchemaTest.namesAMissingPropertyByItsPointerAndByTheTitleItsFieldIsLabelledWith.
+  const titled = {
+    type: 'object', required: ['env', 'reason', 'a/b~c', 'blank', 'count', 'nested'],
+    properties: {
+      env: { type: 'string' },
+      reason: { type: 'string', title: 'Reason for the deploy' },
+      blank: { title: '' },
+      count: { title: 3 },
+      nested: { type: 'object', required: ['ticket'], properties: { ticket: { title: 'Ticket' } } },
+    },
+  };
+  assert.deepEqual(validate(titled, {}), ['/env: is required', '/reason: Reason for the deploy is required', '/a~1b~0c: is required',
+    '/blank: is required', '/count: is required', '/nested: is required']);
+  assert.deepEqual(validate(titled, { env: 'x', reason: 'y', 'a/b~c': 1, blank: 1, count: 1, nested: {} }), ['/nested/ticket: Ticket is required']);
+  // A key that only the prototype has is not a property of the schema: no title from Object.prototype.
+  assert.deepEqual(validate({ required: ['constructor'] }, {}), ['/constructor: is required']);
 
   // The same lines as SchemaTest.aCountOfOneIsWrittenAsEnglishWritesIt: one wording in Jenkins, the preview and the checker.
   const counts = { properties: {

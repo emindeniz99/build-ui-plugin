@@ -395,6 +395,14 @@ did not mount and the test failed; with the fixed file served to Chromium
   the message, which may quote a URL with its token. A cause is shown as
   its own short description, which can name an upstream job. `RefusalsTest`
   (JenkinsRule, 5 tests).
+- Each message starts with the JSON Pointer of what failed. A missing
+  required property is reported at its own pointer and named by its
+  `title` where its schema has a non-empty one: `/reason: Reason for the
+  deploy is required`, else `/env: is required` (Tested: `SchemaTest`,
+  `js/test/preview.test.mjs`, one set of lines for both). Before, it read
+  `/: is missing required property 'reason'`: the pointer named the whole
+  value and the message the key, while `schema-form` labels the field with
+  its title (round 3, R3-UX-3). Other messages keep the pointer alone.
 - Limits: 256 KiB per document, nesting depth 32, 1000 array items, 1000
   object properties, no duplicate keys, patterns up to 256 characters. All
   patterns of one document share a 50 ms budget: a per-string budget let a

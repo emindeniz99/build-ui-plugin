@@ -106,7 +106,7 @@ class UiParameterTest {
         assertEquals(400, page.getWebResponse().getStatusCode());
         // A script that posts the form's fields reads the reason as text; only a browser gets a page.
         assertEquals("text/plain", page.getWebResponse().getContentType());
-        assertEquals("Invalid value for parameter 'BUILD_CONFIG': /: is missing required property 'branch'\n",
+        assertEquals("Invalid value for parameter 'BUILD_CONFIG': /branch: is required\n",
                 page.getWebResponse().getContentAsString());
         assertEquals(2, lastBuildAfterQueue().getNumber());
     }
@@ -255,7 +255,7 @@ class UiParameterTest {
         assertEquals(403, postAs("author", descriptor + "checkDefaultJson", args).getWebResponse().getStatusCode());
         Page checked = postAs("author", "job/p/" + descriptor + "checkDefaultJson", args);
         assertEquals(200, checked.getWebResponse().getStatusCode());
-        assertTrue(checked.getWebResponse().getContentAsString().contains("missing required property"),
+        assertTrue(checked.getWebResponse().getContentAsString().contains("/branch: is required"),
                 checked.getWebResponse().getContentAsString());
     }
 

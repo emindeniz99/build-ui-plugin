@@ -51,6 +51,11 @@ history.
   other clients that do not ask for `text/html` keep the plain text. After
   a refused form, the page says "Go back to the form: it keeps what you
   entered."
+- A missing required property is named at its own place in the value, by
+  the title its field is labelled with where the schema gives one:
+  `/reason: Reason for the deploy is required`, or `/env: is required`.
+  Before, it read `/: is missing required property 'env'`. Jenkins, the
+  checker and the preview word it the same.
 - After a refused submit, the form opens again with what the user had
   entered, from the Back button or from the job's page, in a sandboxed frame
   too. Before, it opened with the default. The page keeps the submitted JSON

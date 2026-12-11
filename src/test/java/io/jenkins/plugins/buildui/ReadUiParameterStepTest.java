@@ -68,7 +68,7 @@ class ReadUiParameterStepTest {
         WorkflowJob job = job(j, "bad", null, "readUiParameter('CFG')\necho 'after'\n");
         WorkflowRun run = j.buildAndAssertStatus(Result.FAILURE, job);
         j.assertLogContains("readUiParameter('CFG'): Parameter 'CFG' has no value in this build, and its default fails the schema:"
-                + " /: is missing required property 'env'. Change defaultJson in the Jenkinsfile", run);
+                + " /env: is required. Change defaultJson in the Jenkinsfile", run);
         j.assertLogNotContains("after", run);
     }
 
