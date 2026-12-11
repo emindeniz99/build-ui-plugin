@@ -379,6 +379,97 @@ class UiParameterTest {
     }
 
     /**
+     * The refusal belongs to the form that was refused and to the parameter whose value it was. Before, the session
+     * kept only the job's name: an input step's refusal stood above Build with Parameters and every uiParameter on
+     * it, and the other way round. Every uiParameter of the refused form still gets its value back.
+     */
+    @Test
+    void aRefusalShowsOnlyOnTheFormItCameFromAndAboveTheParameterItWasFor() throws Exception {
+        String strict = "{\"type\":\"object\",\"additionalProperties\":false}";
+        WorkflowJob both = j.createProject(WorkflowJob.class, "forms-of-one-job");
+        both.setDefinition(new CpsFlowDefinition("input id: 'Go', message: 'go', parameters: [uiParameter(name: 'A', module: '"
+                + MODULE.replace("'", "\\'") + "', schema: '" + strict + "')]", true));
+        UiParameterDefinition a = new UiParameterDefinition("A");
+        a.setModule(MODULE);
+        a.setSchema(strict);
+        UiParameterDefinition b = new UiParameterDefinition("B");
+        b.setModule(MODULE);
+        b.setSchema(strict);
+        both.addProperty(new ParametersDefinitionProperty(a, b));
+        WorkflowRun run = both.scheduleBuild2(0).waitForStart();
+        j.waitForMessage("Input requested", run);
+        JenkinsRule.WebClient wc = browser();
+        String form = "job/forms-of-one-job/build?delay=0sec";
+        String input = "job/forms-of-one-job/1/input/";
+
+        assertEquals(400, submitAsBrowser(wc, form, "A", "{\"x\":1}", "true").getStatusCode());
+        String page = wc.goTo(form).getWebResponse().getContentAsString();
+        // Both of the form's values come back; the reason stands once, above A.
+        assertEquals(2, count(page, "data-refused=\"true\""), page);
+        assertEquals(1, count(page, "build-ui-refused"), page);
+        assertTrue(page.indexOf("build-ui-refused") < page.indexOf("data-name=\"A\""), page);
+        String question = wc.goTo(input).getWebResponse().getContentAsString();
+        assertTrue(question.contains("data-refused=\"false\""), question);
+        assertFalse(question.contains("build-ui-refused"), question);
+
+        assertEquals(400, submitAsBrowser(wc, "job/forms-of-one-job/1/input/Go/submit", "A", "{\"y\":1}", "true").getStatusCode());
+        question = wc.goTo(input).getWebResponse().getContentAsString();
+        assertTrue(question.contains("data-refused=\"true\""), question);
+        assertTrue(question.contains("/y: no value is allowed here"), question);
+        page = wc.goTo(form).getWebResponse().getContentAsString();
+        assertEquals(0, count(page, "data-refused=\"true\""), page);
+        assertFalse(page.contains("build-ui-refused"), page);
+
+        // A value the build form accepts leaves the input step's refusal alone.
+        WebRequest ok = new WebRequest(URI.create(j.getURL() + form).toURL(), HttpMethod.POST);
+        ok.setAdditionalHeader("Accept", "text/html");
+        ok.setRequestParameters(new java.util.ArrayList<>(List.of(new NameValuePair("json", "{\"parameter\":["
+                + "{\"name\":\"A\",\"value\":\"{}\"},{\"name\":\"B\",\"value\":\"{}\"}]}"))));
+        assertTrue(wc.getPage(wc.addCrumb(ok)).getWebResponse().getStatusCode() < 400);
+        question = wc.goTo(input).getWebResponse().getContentAsString();
+        assertTrue(question.contains("data-refused=\"true\""), question);
+        for (WorkflowRun r : both.getBuilds()) {
+            j.waitForMessage("Input requested", r);
+            r.doStop();
+            j.waitForCompletion(r);
+        }
+    }
+
+    /**
+     * A refused value that no form sent (a link to buildWithParameters, here with the job's trigger token, the one
+     * GET that starts a build) has no form to come back to, so it marks none: before, its reason stood above the
+     * job's form the next time anyone in that session opened it.
+     */
+    @Test
+    void aRefusalThatNoFormSentMarksNoForm() throws Exception {
+        strictJob();
+        WorkflowJob strict = j.jenkins.getItemByFullName("strict", WorkflowJob.class);
+        java.lang.reflect.Field token = WorkflowJob.class.getDeclaredField("authToken");
+        token.setAccessible(true);
+        token.set(strict, new hudson.model.BuildAuthorizationToken("trigger"));
+        JenkinsRule.WebClient wc = browser();
+        WebRequest get = new WebRequest(URI.create(j.getURL() + "job/strict/buildWithParameters?token=trigger&CONFIG="
+                + enc("{\"a\":1}")).toURL(), HttpMethod.GET);
+        get.setAdditionalHeader("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+        WebResponse answer = wc.getPage(get).getWebResponse();
+        assertEquals(400, answer.getStatusCode(), answer.getContentAsString());
+        WebRequest post = new WebRequest(URI.create(j.getURL() + "job/strict/buildWithParameters?CONFIG=" + enc("{\"b\":1}")).toURL(), HttpMethod.POST);
+        post.setAdditionalHeader("Accept", "text/html");
+        assertEquals(400, wc.getPage(wc.addCrumb(post)).getWebResponse().getStatusCode());
+        String page = wc.goTo("job/strict/build?delay=0sec").getWebResponse().getContentAsString();
+        assertTrue(page.contains("data-refused=\"false\""), page);
+        assertFalse(page.contains("build-ui-refused"), page);
+    }
+
+    private static int count(String text, String part) {
+        int n = 0;
+        for (int at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + part.length())) {
+            n++;
+        }
+        return n;
+    }
+
+    /**
      * The first form an administrator writes is a schema. It must draw without a runtime line and without any
      * JavaScript, and a runtime that has nothing to run must not turn it into "needs a module" or "needs eval".
      */

@@ -19,7 +19,6 @@ import io.jenkins.plugins.buildui.json.Json;
 import io.jenkins.plugins.buildui.json.Schema;
 import hudson.security.ACL;
 import hudson.security.ACLContext;
-import jakarta.servlet.http.HttpSession;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -539,41 +538,47 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
             }
             created = createValue(value.toString());
         } catch (InvalidValueException e) {
-            throw e.fromForm(kept);
+            throw e.fromForm(getName(), kept);
         }
-        // Accepted, so the page has nothing to put back (isRefused). A later parameter of the form may still be refused.
-        HttpSession session = req.getSession(false);
-        if (session != null) {
-            session.removeAttribute(InvalidValueException.REFUSED);
-            session.removeAttribute(InvalidValueException.REFUSED_REASON);
+        // Accepted, so this form's page has nothing to put back (isRefused); another form's refusal stays. A later
+        // parameter of the form may still be refused, and marks the form again.
+        InvalidValueException.Refusal refusal = InvalidValueException.Refusal.of(req);
+        Job<?, ?> job = req.findAncestorObject(Job.class);
+        if (refusal != null && job != null && refusal.job().equals(job.getFullName())
+                && refusal.form().equals(InvalidValueException.formPath(req))) {
+            req.getSession().removeAttribute(InvalidValueException.REFUSED);
         }
         return created;
     }
 
     /**
-     * True from when this session's browser had a value of this job's form refused until a form it submits is
-     * accepted. host.js then puts back what the user had entered, which it keeps in sessionStorage at every submit.
+     * True from when this session's browser had a value of this form refused until a submit of this form is
+     * accepted: the form of this job, and of this page of it (Build with Parameters, or an input step of a build).
+     * host.js then puts back what the user had entered, which it keeps in sessionStorage at every submit. Every
+     * uiParameter of the refused form is marked, so each gets its value back.
      */
     public boolean isRefused() {
-        StaplerRequest2 req = Stapler.getCurrentRequest2();
-        Job<?, ?> job = requestJob();
-        HttpSession session = req == null ? null : req.getSession(false);
-        return job != null && session != null && job.getFullName().equals(session.getAttribute(InvalidValueException.REFUSED));
+        return refusal() != null;
     }
 
     /**
-     * While {@link #isRefused()}, why the controller refused that submit, as its error page said it; else null. The
-     * form's page shows it next to the form it puts back, so whoever pressed Back still sees what to change.
+     * While {@link #isRefused()} and the refused value was this parameter's, why the controller refused it, as its
+     * error page said it; else null. The form's page shows it above this parameter, so whoever pressed Back still
+     * sees what to change, and no other parameter or form claims the reason.
      */
     @CheckForNull
     public String getRefusedReason() {
-        if (!isRefused()) {
-            return null;
-        }
+        InvalidValueException.Refusal refusal = refusal();
+        return refusal != null && refusal.parameter().equals(getName()) ? refusal.reason() : null;
+    }
+
+    /** The refusal of the form this request draws, or null. */
+    @CheckForNull
+    private static InvalidValueException.Refusal refusal() {
         StaplerRequest2 req = Stapler.getCurrentRequest2();
-        HttpSession session = req == null ? null : req.getSession(false);
-        Object reason = session == null ? null : session.getAttribute(InvalidValueException.REFUSED_REASON);
-        return reason instanceof String s ? s : null;
+        InvalidValueException.Refusal refusal = InvalidValueException.Refusal.of(req);
+        Job<?, ?> job = requestJob();
+        return refusal != null && job != null && refusal.isOf(job, InvalidValueException.formPath(req)) ? refusal : null;
     }
 
     /**

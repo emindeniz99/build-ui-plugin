@@ -84,7 +84,9 @@ history.
 - After a refused submit, the form opens again with what the user had
   entered, from the Back button or from the job's page, and again after a
   reload, in a sandboxed frame too, with the reason for the refusal above
-  it. Before, it opened with the default. A value entered in the JSON field
+  the parameter it was for. The reason shows only on the form that was
+  refused: Build with Parameters, or that input step. Before, it opened with
+  the default. A value entered in the JSON field
   comes back as well, and a text there that is not JSON comes back as typed
   in the JSON field. The page keeps the submitted value in the browser's
   `sessionStorage` until the form loads without a refusal, and every page

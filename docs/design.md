@@ -185,23 +185,33 @@ Lifecycle rules:
      job's form or panel opened later, and by whoever signed in next in
      that tab (round-3 security review, R3-SEC-3). A sandboxed form cannot
      read `sessionStorage` at all.
-   - The controller remembers a refusal in the HTTP session: the job's
-     full name, set when `InvalidValueException` answers a browser, removed
-     when a value submitted from a form is accepted. `index.jelly` renders
-     `data-refused` from it. Next to the name the session keeps the reason
-     as the 400 page showed it (one line, at most 2000 characters), set and
-     removed with it; while the form is marked refused, `index.jelly` shows
-     it above the form, outside the form's root, escaped like any text
-     there (Tested: `UiParameterTest`, with a reason that holds markup;
-     `e2e/host.spec.mjs` and an axe check in `e2e/accessibility.spec.mjs`).
-     Before, whoever came back to the form saw what they had entered but
-     not what was wrong with it (round-3 author review, AUTHOR-1 and
-     R3-AUTHOR-3). With two `uiParameter`s on one form, each shows the
-     reason, which names the parameter.
+   - The controller remembers one refusal in the HTTP session: the job's
+     full name, the form, the parameter and the reason as the 400 page
+     showed it (one line, at most 2000 characters). `InvalidValueException`
+     sets it when it answers a browser for a value a form submitted
+     (`createValue(req, jo)`); a link or a typed URL, such as a GET of
+     `buildWithParameters?X=...` with the job's trigger token, sets nothing.
+     The form is the path Stapler walked below the job: empty for Build
+     with Parameters, `/3/input/Approve` for an input step's submit. A
+     submit of that form that is accepted removes it; another form's
+     accepted submit leaves it. `index.jelly` renders `data-refused` on
+     every `uiParameter` of the refused form, so each gets its value back,
+     and shows the reason above the refused parameter only, outside the
+     form's root, escaped like any text there. The page that lists every
+     waiting input of a build (`/3/input`) counts as the form of each of
+     them. Before 2026-12-11 the session kept only the job's name: an input
+     step's refusal stood above Build with Parameters and every
+     `uiParameter` on it, and the other way round, and a refused link
+     marked the form too (Tested: `UiParameterTest`, with a reason that
+     holds markup, a job with a build form and an input step, and a GET
+     with the trigger token; `e2e/host.spec.mjs` and an axe check in
+     `e2e/accessibility.spec.mjs`). Before that, whoever came back to the
+     form saw what they had entered but not what was wrong with it
+     (round-3 author review, AUTHOR-1 and R3-AUTHOR-3).
    So an accepted value stays in the tab's `sessionStorage` until the form
    loads again in that tab, a page of another job loads there, or the tab
    closes, and is never put back. A refused value stays as long as the
-   session marks the job refused: it goes when the form loads after an
+   session marks its form refused: it goes when the form loads after an
    accepted submit or in another session (the next sign-in), when a page of
    another job loads, or when the tab closes. The review panel's rule was
    "store on a refused submit only"; storing earlier and restoring only on
@@ -210,7 +220,12 @@ Lifecycle rules:
    (the flag is one per session); a root without a job, as in core's lazy
    Build dialog; a parameter that shows only the JSON textarea, where
    `host.js` does not run; the code of a panel of the same job, which can
-   still read that job's entry.
+   still read that job's entry. `host.js` keys an entry by job and
+   parameter, not by form, so another form of the job with a parameter of
+   the same name, opened between the refusal and Back, removes the entry:
+   the refused form then comes back with its default and the reason. Two
+   inputs of one build waiting on one page, each with a parameter of that
+   name, both show the reason.
 8. Characters typed in a field of the form stay in the form. Outside the
    shadow root a key event's target is the form's element, not the field,
    so page shortcuts that skip typing in fields (Jenkins's "/" focuses
@@ -466,8 +481,8 @@ did not mount and the test failed; with the fixed file served to Chromium
   `text/html` or a script posting a form's fields, gets no such sentence
   (Tested, `UiParameterTest`). Before 2026-12-11 any request with a
   `json` field got it, where the browser's own form restore decided
-  whether anything came back. The field only chooses a sentence and where
-  a notice shows, so a client that sets it wrongly misleads only itself.
+  whether anything came back. The field only chooses that sentence, so a
+  client that sets it wrongly misleads only itself.
 - `x-git-ref` is checked before the build starts, never under the queue
   lock. `Queue.schedule2` calls every `QueueDecisionHandler` with the lock
   for the whole queue held (Fact: jenkins-core 2.541.1 bytecode), and listing
