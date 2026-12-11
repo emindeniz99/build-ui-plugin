@@ -20,6 +20,9 @@ the host), F3 to F7, the tools leftovers, `work/docs2`, and the README
 cut to about 200 lines (reference moved to `docs/reference.md`,
 `docs/data-providers.md`, `docs/tools.md`; How to run and Release to
 CONTRIBUTING.md). Research and plans: `docs/research/2026-12-10-role-review/`.
+On branch `work/r4-submit`, not merged (2026-12-11): a value entered in
+the JSON field is kept for a refused submit, and a kept text that is not
+JSON comes back as typed in the JSON field (design.md section 2, rule 7).
 
 Open, for the owner to decide:
 - F4: in Firefox and WebKit a module that never arrives holds the page's
@@ -31,7 +34,6 @@ Open, for the owner to decide:
   lists only validation keywords; the checker now names annotations too.
 - Links from README into docs/ are relative; C19 asked for absolute ones
   in case plugins.jenkins.io does not resolve them (untested).
-- After the 5 s JSON button is used, a refused submit keeps no value.
 - The other cookbook recipes and three examples still use `readJSON`.
 
 CI builds 2.541.1 (Java 17) and 2.580.3 (Java 21 and 25), runs the
@@ -113,7 +115,9 @@ settings only the owner can change are listed in CONTRIBUTING » Release.
 - 2026-12-10: `hpi:run` starts Jenkins as a child process inside its home, so `CASC_JENKINS_CONFIG` and `-DJENKINS_HOME` need full paths; with `-DJENKINS_HOME=target/x` Jenkins ran in `target/x/target/x` with no plugins and security off. Jenkins 2.541.1 answers a login POST without the login page's crumb with a redirect to `loginError`, so the secured suite signs in on the page and uses that browser's session for its API calls. Playwright reports no request for the sandbox frame's `boot.js`, only for the module
 - 2026-12-10: the gitRefs listing cache is static and lives 30 s, so two JenkinsRule tests in one class that list the same repository for jobs of the same name share it: the second test finds its tag without a call. Give each test its own job name
 - 2026-12-10: an input step with parameters prints "Input requested", not its message; wait for it by ID through `InputAction.getExecutions()`
+- 2026-12-11: in host.js, a listener registered with the form's `signal` goes when the JSON button gives up the form (`toJson` calls unmount); the sessionStorage listener had to leave the signal, guarded by `el.isConnected`
 
 ## Done
 
 - 2026-12-10: role review landed (role-review note); locally on 2.541.1: `mvn verify` 299 Java tests (1 skipped), SpotBugs clean after one fix, 84 Node tests; browser suites left to CI
+- 2026-12-11: JSON-field value kept for a refused submit (`work/r4-submit`): the new host.spec test failed in all three engines on both lines without the fix (CI 48759856075) and passed with it (CI 48760995163, every job green); locally on 2.541.1 `mvn verify` 316 Java tests (1 skipped, InjectedTest), SpotBugs clean, 88 Node tests; host.js 6038 of 6144 gzip bytes
