@@ -128,6 +128,65 @@ for (const sandbox of [false, true]) {
     expect(await consoleText(request, name, 2)).toContain('CFG={"from":"json"}');
   });
 
+  test(`a value entered in the JSON field after 5 s comes back after a refused submit, as it was typed, ${where}`, async ({ page, request }) => {
+    // The JSON button gives up the form, and with it went the listener that keeps the value for a refusal:
+    // the 400 page said "it keeps what you entered" and the form came back with its default. A text that is
+    // not JSON was lost after any JSON field, because only JSON was put back.
+    const name = `stalled-refused-${sandbox ? 'boxed' : 'direct'}`;
+    const module = sandbox
+      ? 'export default function mount({ root }) { root.textContent = "ready" }'
+      : 'export default function mount({ root }) { root.textContent = "starting"; return new Promise(() => {}) }';
+    await pipelineJob(request, name, `
+      pipeline { agent none
+        parameters { uiParameter(name: 'CFG', sandbox: ${sandbox}, runtime: 'none', defaultJson: '{"name":"start"}',
+          schema: '{"type":"object","properties":{"name":{"type":"string","maxLength":5}}}',
+          module: '${module}') }
+        stages { stage('s') { steps { echo "CFG=\${params.CFG}" } } } }`);
+    await build(request, name);
+    const textarea = page.locator('textarea.build-ui-value');
+    const asJson = page.getByRole('button', { name: 'Enter the value as JSON instead' });
+    const kept = () => page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('build-ui:')));
+    const toJson = async () => {
+      await expect(asJson).toBeVisible({ timeout: 10_000 });
+      await asJson.click();
+      await expect(textarea).toBeVisible();
+    };
+    const submit = async () => {
+      const [answer] = await Promise.all([
+        page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes(`/job/${name}/build`)),
+        page.getByRole('button', { name: 'Build', exact: true }).click(),
+      ]);
+      return answer.status();
+    };
+
+    if (sandbox) await page.route(moduleURL, () => {});
+    await page.goto(`job/${name}/build?delay=0sec`);
+    await toJson();
+    await textarea.fill('{"name":"far too long"}');
+    expect(await submit()).toBe(400);
+    await expect(page.locator('#main-panel')).toContainText('Go back to the form: it keeps what you entered.');
+    expect(await kept()).toEqual([`build-ui:${name}:CFG`]);
+    // The form loads again with that value as its start, and its JSON field holds it.
+    await page.goto(`job/${name}/build?delay=0sec`);
+    await expect(page.locator('.build-ui-refused')).toContainText('/name: must have at most 5 characters');
+    await toJson();
+    expect(JSON.parse(await textarea.inputValue())).toEqual({ name: 'far too long' });
+
+    // Not JSON: no form can show it, so the JSON field comes back at once with the text as it was.
+    await textarea.fill('{"name": "ok",');
+    expect(await submit()).toBe(400);
+    await expect(page.locator('#main-panel')).toContainText('is not valid JSON');
+    await page.goto(`job/${name}/build?delay=0sec`);
+    await expect(textarea).toBeVisible();
+    await expect(textarea).toHaveValue('{"name": "ok",');
+    await expect(page.locator('.build-ui-root')).not.toHaveAttribute('aria-busy');
+
+    await textarea.fill('{"name":"ok"}');
+    expect(await submit()).toBeLessThan(400);
+    await waitForBuild(request, name, 2);
+    expect(await consoleText(request, name, 2)).toContain('CFG={"name":"ok"}');
+  });
+
   test(`ui.setValue(undefined) throws and says so under the form, and the value stays what it was, ${where}`, async ({ page, request }) => {
     // JSON has no undefined. The page used to put the text "undefined" in the field, which the controller
     // refuses as "not JSON" on submit; the frame kept the old value and told nobody. Either way the form
