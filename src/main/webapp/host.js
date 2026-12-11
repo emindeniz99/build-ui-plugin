@@ -78,6 +78,8 @@ function makeUi(el, textarea, signal) {
     schema: el.dataset.schema ? parseJson(el.dataset.schema, null) : null,
     get value() { return value; },
     setValue(next) {
+      // Given up (the JSON button, or gone from the page): the field is no longer the form's to write.
+      if (signal.aborted) return;
       refused?.remove();
       if (next === undefined) {
         // Under the form, until its next value.
@@ -88,7 +90,7 @@ function makeUi(el, textarea, signal) {
       value = next;
       textarea.value = JSON.stringify(next, null, 2);
     },
-    query: (id, args = {}, options = {}) => query(id, args, options.signal || signal),
+    query: (id, args = {}, options = {}) => (signal.aborted ? Promise.reject(signal.reason) : query(id, args, options.signal || signal)),
     watch: (id, args, onAnswer, options) => watch(ui.query, signal, id, args, onAnswer, options),
   };
   return ui;
@@ -100,6 +102,8 @@ function watch(ask, signal, id, args, onAnswer, { every = 10_000 } = {}) {
   const stop = new AbortController();
   const s = stop.signal;
   const done = () => stop.abort();
+  // An aborted signal fires no abort event: a watch started after the form went would never stop.
+  if (signal.aborted) return done;
   signal.addEventListener('abort', done, { once: true });
   const period = Math.max(Number(every) || 0, 5_000);
   let wait = period;
@@ -195,8 +199,8 @@ async function mountOne(el) {
       try { if (el.isConnected && textarea.value.length <= 262144) sessionStorage.setItem(key, textarea.value); } catch { /* no storage */ }
     });
   }
-  // Build pressed while the form loads would send a value nobody has seen.
-  textarea.form?.addEventListener('submit', (e) => el.ariaBusy && e.preventDefault(), { signal });
+  // Build pressed while the form loads would send a value nobody has seen. An input step's Abort sends none.
+  textarea.form?.addEventListener('submit', (e) => el.ariaBusy && e.submitter?.name !== 'abort' && e.preventDefault(), { signal });
   // Characters typed in a field stay out of the page's shortcuts (design.md 2, rule 8).
   el.addEventListener('keydown', (e) => {
     const t = e.composedPath()[0];

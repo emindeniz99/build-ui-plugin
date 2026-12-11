@@ -82,7 +82,19 @@ Lifecycle rules:
 2. The module waits for its own custom elements (`customElements.whenDefined`).
    The host cannot know which elements a module uses.
 3. If the form goes away before `mount` resolves, the host aborts `signal` and
-   calls the cleanup function as soon as the promise resolves.
+   calls the cleanup function as soon as the promise resolves. The "Enter
+   the value as JSON instead" button (rule 6) gives the form up the same way.
+   From the abort on, `ui.setValue` does nothing, `ui.query` rejects at once
+   (also with a signal of its own) and `ui.watch` asks nothing and returns
+   its stop function; in the frame too. Before, a `mount` that returned
+   after the button (one waiting for its custom elements or a slow import)
+   wrote over what the user had typed in the JSON field, so Build sent the
+   form's value, and a `ui.watch` it started polled for as long as the page
+   stayed open: an aborted signal fires no `abort` event, which was all
+   `watch` waited for (2026-12-11 review; Tested, `e2e/host.spec.mjs` in the
+   page, and `test/host.test.mjs`, which runs `makeUi` and `watch` from
+   `host.js` and `start` and `watch` from the boot script in Node, since the
+   button removes the frame and a `mount` there never returns).
 4. If `mount` throws or rejects, the host shows the error and the JSON
    textarea, so the user can still start a build. The browser does not check
    that JSON: the controller checks it against the schema when the build is
@@ -103,7 +115,12 @@ Lifecycle rules:
    While any form on the page is busy, the host holds the submit of the
    form around it: before, Build pressed under "Loading the form…" started
    a build with the default nobody had seen (round-3 UX review, R3-UX-2;
-   Tested, `e2e/host.spec.mjs`, on the page and in the frame). A form
+   Tested, `e2e/host.spec.mjs`, on the page and in the frame). A submit by
+   a button named `abort` goes through: pipeline-input-step puts its Abort
+   (`<f:submit name="abort">`) in the form with Proceed, and Abort sends no
+   value, so holding it only kept someone from stopping the build until the
+   form had loaded (2026-12-11 review; Tested, `e2e/host.spec.mjs`, on the
+   page and in the frame). A form
    still busy after 5 s, because its code has not arrived or its `mount`
    has not returned, gets a button "Enter the value as JSON instead" after
    it, the control the page draws next to a simpler form (section 3), and
@@ -770,22 +787,33 @@ serving plugins for it (about a year back), or when a needed API is newer.
 Java follows the baseline. CI always tests the minimum line and the current
 LTS line. Every raise goes in `CHANGELOG.md`.
 
-Size budgets (gzip): host 6 KB, sandbox boot script 2.5 KB, `preact11-htm3`
+Size budgets (gzip): host 32 KB, sandbox boot script 8 KB, `preact11-htm3`
 8 KB, `schema-form` 9 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 68 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 5.9, 2.4, 6.7, 7.6, 23.4, 19.5 and 66.7 KB
-(Vue 3.5.46 and Alpine 3.17.6). The host
-budget went from 3 to 4 KB with the sandbox, whose frame setup and message
-handling added 1 KB to `host.js`, and to 4.5 KB with `jenkins-look.css`,
-whose loading and wiring took `host.js` to 4217 bytes. `ui.watch` took
-`host.js` to 4593 of its 4608 bytes and the boot script from 1838 to 2206
-bytes, past its 2 KB, so the boot budget went to 2.5 KB. The host budget
-went to 6 KB (6144 bytes) on 2026-12-10, a decision of that day's review:
-the function that lets Jenkins core load `host.js` as a classic script
-(section 4) took it to 4692 bytes, and the room left is for what a person
-sees while a form loads, fails or comes back after a refused value.
-On 2026-12-11 `host.js` was 6019 bytes, after the fetch before the
-module import (section 2, rule 6).
+taken in the commit that raises it. Today: 6.0, 2.4, 6.7, 7.6, 23.4, 19.5 and 66.7 KB
+(Vue 3.5.46 and Alpine 3.17.6).
+
+The host's and the boot script's budgets are a guard against a library
+bundled into them by mistake, not a design constraint: owner decision
+2026-12-11, in the owner's words "the limit is pointless, even 1 MB would
+be fine, browsers and networks are strong now". So they went to 32 KB and
+8 KB, from 6 KB and 2.5 KB, with `host.js` at 6128 and the boot script at
+2485 bytes. A change to either no longer has to fit in the bytes left.
+The runtime bundles keep their budgets; the decision does not cover
+them.
+
+History of the host's budget before that decision: it went from 3 to 4 KB
+with the sandbox, whose frame setup and message handling added 1 KB to
+`host.js`, and to 4.5 KB with `jenkins-look.css`, whose loading and wiring
+took `host.js` to 4217 bytes. `ui.watch` took `host.js` to 4593 of its
+4608 bytes and the boot script from 1838 to 2206 bytes, past its 2 KB, so
+the boot budget went to 2.5 KB. The host budget went to 6 KB (6144 bytes)
+on 2026-12-10, a decision of that day's review: the function that lets
+Jenkins core load `host.js` as a classic script (section 4) took it to
+4692 bytes, and the room left was for what a person sees while a form
+loads, fails or comes back after a refused value. On 2026-12-11 `host.js`
+was 6019 bytes after the fetch before the module import (section 2,
+rule 6), and 6128 bytes before the budget went to 32 KB.
 
 ## 12. Alpine and Vue runtimes (Tested)
 
@@ -1862,7 +1890,8 @@ synthetic refs, 175 bytes a ref).
 - One watcher shared by the forms on a page. The cache already keeps the
   upstream at one call per period (Limits), so sharing would save only
   requests to Jenkins, and `host.js` had 15 bytes of its budget left that
-  day (section 11). Revisit when a page with many forms watching one query
+  day (section 11; since 2026-12-11 the budget is only a guard and no
+  longer a reason). Revisit when a page with many forms watching one query
   loads the controller.
 
 ## 18. Jenkins as code (Job DSL, JCasC) (Tested)

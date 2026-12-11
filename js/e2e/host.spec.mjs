@@ -153,6 +153,85 @@ for (const sandbox of [false, true]) {
     });
   }
 
+  test(`a form whose mount returns after the JSON button leaves the JSON field alone and starts no query, ${where}`, async ({ page, request }) => {
+    // The JSON button gives up the form by aborting its signal, but a mount still running (one that waits for
+    // its custom elements or a slow import) went on. When it returned, its ui.setValue wrote over what was
+    // typed in the JSON field, so Build sent the form's value, and the ui.watch it started polled
+    // /build-ui/query for as long as the page stayed open; a ui.query with a signal of its own went out too.
+    // In the frame the button removes the frame, and a mount there never returns: that is what keeps the
+    // frame's copy out of this.
+    const name = `late-mount-${sandbox ? 'boxed' : 'direct'}`;
+    await pipelineJob(request, name, `
+      pipeline { agent none
+        parameters { uiParameter(name: 'CFG', sandbox: ${sandbox}, runtime: 'none', defaultJson: '{"from":"default"}',
+          module: '''export default async function mount({ root, ui }) {
+            root.textContent = "starting"
+            await new Promise((resume) => { globalThis.resumeMount = resume })
+            ui.setValue({ from: "form" })
+            ui.query("jenkinsRuns", { job: ui.job, limit: 1 }, { signal: new AbortController().signal }).catch(() => {})
+            ui.watch("jenkinsRuns", { job: ui.job, limit: 1 }, () => {}, { every: 5000 })
+            globalThis.mountReturned = true
+          }''') }
+        stages { stage('s') { steps { echo "CFG=\${params.CFG}" } } } }`);
+    await build(request, name);
+    const textarea = page.locator('textarea.build-ui-value');
+    const asJson = page.getByRole('button', { name: 'Enter the value as JSON instead' });
+    const queries = [];
+    page.on('request', (r) => { if (r.url().includes('/build-ui/query/')) queries.push(r.url()); });
+
+    await page.goto(`job/${name}/build?delay=0sec`);
+    await expect(asJson).toBeVisible({ timeout: 10_000 });
+    await asJson.click();
+    await textarea.fill('{"from":"json"}');
+    if (sandbox) {
+      await expect(page.locator('.build-ui-root iframe')).toHaveCount(0);
+    } else {
+      await page.evaluate(() => window.resumeMount());
+      await expect.poll(() => page.evaluate(() => window.mountReturned)).toBe(true);
+    }
+    // A query would have started at once; give its request time to show.
+    await page.waitForTimeout(1000);
+    expect(queries).toEqual([]);
+    await expect(textarea).toHaveValue('{"from":"json"}');
+    await page.getByRole('button', { name: 'Build', exact: true }).click();
+    await waitForBuild(request, name, 2);
+    expect(await consoleText(request, name, 2)).toContain('CFG={"from":"json"}');
+  });
+
+  test(`an input step's Abort goes through while its form is still loading, and Proceed waits for the form, ${where}`, async ({ page, request }) => {
+    // The host holds the submit of the form around a form that is still loading, so that Build cannot send a
+    // default nobody has seen. On an input step the same form holds Abort (pipeline-input-step's
+    // <f:submit name="abort">), which sends no value: whoever wanted to stop the build had to wait for the
+    // form, and for good when its code never came.
+    const name = `input-abort-${sandbox ? 'boxed' : 'direct'}`;
+    await pipelineJob(request, name, `
+      def cfg = input message: 'Configure the release', parameters: [uiParameter(name: 'CFG', sandbox: ${sandbox}, runtime: 'none',
+        module: 'export default function mount({ root }) { root.textContent = "ready" }')]
+      echo "INPUT=\${cfg}"`);
+    const n = await build(request, name, { finished: false });
+    await expect.poll(async () => (await consoleText(request, name, n)).includes('Input requested'),
+      { timeout: 60_000 }).toBe(true);
+    const root = page.locator('.build-ui-root');
+
+    await page.route(moduleURL, () => {});
+    await page.goto(`job/${name}/${n}/input/`, { waitUntil: 'domcontentloaded' });
+    await expect(root).toHaveAttribute('aria-busy', 'true');
+    // Jenkins adds the crumb to its forms on load.
+    await expect.poll(() => page.evaluate(() => document.readyState)).toBe('complete');
+    await page.evaluate(() => document.querySelector('.build-ui-root').closest('form')
+      .addEventListener('submit', (e) => { window.held = [...(window.held || []), e.defaultPrevented]; }));
+    await page.getByRole('button', { name: 'Proceed' }).click();
+    await expect.poll(() => page.evaluate(() => window.held)).toEqual([true]);
+    await Promise.all([
+      page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/submit'), { timeout: 10_000 }),
+      page.getByRole('button', { name: 'Abort' }).click(),
+    ]);
+    await waitForBuild(request, name, n);
+    const { result } = await (await request.get(`job/${name}/${n}/api/json?tree=result`)).json();
+    expect(result).toBe('ABORTED');
+    expect(await consoleText(request, name, n)).not.toContain('INPUT=');
+  });
+
   test(`a value entered in the JSON field after 5 s comes back after a refused submit, as it was typed, ${where}`, async ({ page, request }) => {
     // The JSON button gives up the form, and with it went the listener that keeps the value for a refusal:
     // the 400 page said "it keeps what you entered" and the form came back with its default. A text that is

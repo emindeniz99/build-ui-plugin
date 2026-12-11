@@ -127,7 +127,7 @@ export interface Ui<V = any> {
   /**
    * Replaces the value the form submits. Jenkins submits what this got last, not what the fields show, so
    * pass everything the form shows. Throws a TypeError for `undefined`, which JSON cannot hold, and
-   * leaves the value as it was; pass `null` or `{}` for an empty value.
+   * leaves the value as it was; pass `null` or `{}` for an empty value. Does nothing once `signal` has fired.
    */
   setValue(next: V): void;
   /** Calls a data provider on the controller as the current user; rejects with the provider's error message. */
@@ -158,7 +158,10 @@ export interface MountContext<R = Runtime, V = any> {
   root: HTMLElement;
   ui: Ui<V>;
   runtime: R;
-  /** Aborts when the form goes away. */
+  /**
+   * Aborts when the form goes away, also when the user takes the JSON field instead. From then on
+   * `ui.setValue` does nothing, `ui.query` rejects and `ui.watch` asks nothing.
+   */
   signal: AbortSignal;
 }
 
