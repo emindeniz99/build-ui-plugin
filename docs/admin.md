@@ -611,7 +611,11 @@ parameters {
 }
 ```
 
-`readJSON text: params.DEPLOY` in the Pipeline keeps working, and callers
+`readUiParameter('DEPLOY')`, which the cookbook and the examples use, is a
+step of this plugin and goes with it. Replace each call with
+`readJSON(text: params.DEPLOY, returnPojo: true)` from the Pipeline Utility
+Steps plugin, which also returns plain maps and lists (not tested after a
+removal). `readJSON text: params.DEPLOY` in the Pipeline keeps working, and callers
 that send the JSON with `curl` or the `build` step keep working. Run each
 job once, so the build writes the new parameter into the job. From then on
 nothing checks the value: on the test Jenkins the job accepted
