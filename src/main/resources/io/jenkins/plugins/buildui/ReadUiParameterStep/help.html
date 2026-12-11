@@ -1,0 +1,8 @@
+<div>
+  Returns the value of a <code>uiParameter</code> as plain Groovy values: a Map for an
+  object, a List for an array, and strings, numbers, booleans and null as they are.
+  <code>params.NAME</code> stays the JSON string. A build started without a value gets
+  the parameter's default, which must pass the schema, or the step fails with the reason.
+  <pre>def cfg = readUiParameter('DEPLOY')
+echo "env=${cfg.env}, services=${cfg.services.join(', ')}"</pre>
+</div>
