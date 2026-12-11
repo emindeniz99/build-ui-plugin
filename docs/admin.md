@@ -336,7 +336,7 @@ configured data sources [`BuildUiAction`, `SharedCalls`, `GitRefsProvider`,
 | How long a failed call is remembered | 10 s. Viewers get the failure without a new call |
 | A call that does not answer | Given up after 60 s. The next request starts a new call, and the old one's late failure is not remembered |
 | Git listings that forms started and that have not finished | 16, and 4 per signed-in user. A listing that hangs gives its place back after 60 s |
-| Git listings that checks of queued builds started and that have not finished | 16, counted apart from the forms', and 8 for one repository. A listing that hangs gives its place back after 60 s. A build over that waits in the queue as "Waiting to check its parameters" and is checked again about 5 s later; it is not cancelled for it |
+| Git listings that checks of queued builds started and that have not finished | 16 of their own, and 8 for one repository. Forms never take these places and queue checks never take the forms', so a Git server that hangs for one side does not stop the other. A listing that hangs gives its place back after 60 s. A build over that waits in the queue as "Waiting to check its parameters" and is checked again about 5 s later; it is not cancelled for it |
 | The check of a queued build against the repository | Never turned away by the forms' limits above. A check whose listing started waits at most 60 s, then Jenkins cancels the build and logs the reason |
 | Queries `/build-ui/query` answers at one time, all providers together | 100. The next one gets the same 503 |
 
@@ -349,9 +349,16 @@ of the shared pool until git-client's own timeout, 10 minutes by default.
 For listings that forms start, the rows above bound how many such threads
 there can be: forms start at most 16 in 60 s, so about 160 can hang at
 one time. Checks of queued builds have the same bound of their own, so
-together about 320 threads can hang [`SharedCalls`, `RefGuard`,
+together about 320 threads can hang. The two bounds are kept apart on
+purpose (decided 2026-12-11): one shared bound would let builds queued
+on a server that hangs turn forms away, or the other way round. The
+threads come from a pool without a limit, so they take no thread that
+agents or web requests need; each costs about 0.3 to 0.4 MB of memory
+and one socket, so the second 160 cost about 60 MB [`SharedCalls`,
+`RefGuard`,
 `GitRefsProviderTest.queueChecksStartABoundedNumberOfListingsAndABuildOverTheBoundWaitsItsTurn`;
-`docs/design.md`, section 17; the hang itself was not tested].
+`docs/design.md`, section 17; the cost was measured with JGit listings
+outside Jenkins, the hang inside Jenkins was not tested].
 
 Configured data sources and ArgoCD [`HttpJson`, `HttpDataSource`,
 `AnswerCache`, `ArgoCdAppProvider`]:

@@ -1734,12 +1734,33 @@ configured source make:
   on the controller for git-client's 10 minutes. Rejected: cancelling the
   build over the bound; a full count says nothing about its value.
   Limits: the two counts together bound hung listing threads at about
-  320, not 160. A queued build whose listing already runs still waits
-  for it on a pool thread of its own, at most 60 s, one per such build,
-  and a build that waits for a place takes a pool thread for a moment
-  every 5 s. Which waiting build gets a freed place first is not defined
+  320, not 160 (decision below). A queued build whose listing already
+  runs still waits for it on a pool thread of its own, at most 60 s, one
+  per such build, and a build that waits for a place takes a pool thread
+  for a moment every 5 s. Which waiting build gets a freed place first is not defined
   (Assumption: about queue order, since the queue asks blocked items in
   order; not tested).
+- One budget for both, or two. Decision, 2026-12-11 (open for the owner
+  to overturn): the forms' count and the queue checks' count stay apart,
+  so up to about 320 listing threads can hang at once, not 160. A hung
+  listing parks a thread of core's `Computer.threadPoolForRemoting`,
+  which `Executors.newCachedThreadPool` builds without a bound (Fact:
+  jenkins-core 2.541.1), so it takes no place that an agent channel or a
+  request needs. Each one costs about 50 KB of heap, 0.3 to 0.4 MB of the
+  process's memory and one socket (Measured, 2026-12-11: 160 and 320
+  git-client 6.6.1 JGit listings against a loopback server that accepts
+  and never answers, Java 21: heap +8 and +16 MB, resident memory +60 and
+  +96 MB; `HungListings`, a throwaway program, not committed). The second
+  160 therefore cost at most about 60 MB and 160 sockets, and only after
+  ten minutes of a hanging server under steady demand from forms and from
+  the queue. Rejected: one count of 16 for both, which lets either side's
+  hang turn the other away (queued builds answering forms with 503, or
+  forms holding deploy builds in the queue; reasons above). Rejected: 8
+  places each, which keeps 160 without that, but halves the listings each
+  side may run against servers that answer, and with them the room a
+  hang on one server leaves for the others. Revisit when a controller
+  runs short of threads, sockets or memory while a Git server hangs; then
+  give the queue checks a smaller number of their own rather than share.
 - The log gets two lines per outage, not one per call. `SharedCalls` keeps
   what fails by the name of the work and the server ("asking data source
   'pods'", "listing refs of <URL without its user part>"). The first
