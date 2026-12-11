@@ -10,36 +10,31 @@ Learnings entries; git history keeps them.
 Feature-complete for 0.1.0; not released (owner, 2026-12-09: no release
 yet). Owner answers of 2026-12-11: keep `requireApproval` off; keep
 `alpine3`/`vue3` as experimental; ship 0.1.0 on 2.541.1 from GitHub
-Releases, raise the baseline once when filing for jenkinsci.
+Releases, raise the baseline once when filing for jenkinsci; host.js has
+no real size limit any more (budget 32 KB as a guard only).
 
-2026-12-11: rounds 3 and 4 are on main. Round 4, decided with the
-owner's leave and reversible (see Decisions): a JSON-field value is kept
-for a refused submit; F4 fixed (host fetches a module before importing
-it); C7 bounds stay apart; the unknown-keyword message is the checker's;
-README links are absolute; recipes and examples use `readUiParameter`.
+2026-12-11: rounds 3, 4 and 5 are on main. Round 5 fixed every item the
+review and the first-user audit found: late `mount` after the JSON
+button, Abort while a form loads, the release example's "missing" ref,
+Back's "keeps what you entered", the refusal notice's scope, the C1
+message, Install from a GitHub Release with plugin minimum versions
+(checked against the manifest in CI), install notes in the Release body,
+Node 24 for the tools, Git listing errors in plain words, gitRefs without
+Git, "did you mean" for schema typos, help files, `<runtime>` missing.
 
-Next, from the 2026-12-11 review (not fixed yet):
-- Bug: a form whose `mount` returns after the JSON button can still
-  `setValue` over the JSON field, and a `ui.watch` started then never
-  stops (host.js `makeUi`/`watch` ignore an already aborted signal).
-- Bug: `examples/release.Jenkinsfile` says Jenkins refuses a ref that is
-  only missing from its 50-entry `v*` list; use the answer's `total`.
-- "Go back to the form: it keeps what you entered" shows where the host
-  keeps nothing (JSON-only parameter, root without a job; design.md 2.7).
-- The refusal notice shows on every form of the job (session keeps only
-  the job name); the busy-submit guard also blocks an input step's Abort.
-- C1's message offers "start the build with a value", impossible in
-  build #1; docs/reference.md:226 still says a kept value goes on reload.
-
-Next, for a first 0.1.0 user (audit 2026-12-11): Install in README,
-admin.md and tools.md still says no release exists (download, sha256,
-Deploy Plugin); list the required plugins' minimum versions (an offline
-upload fails without them); release notes body; name Node 24 for
-check/preview; Git listing errors give no cause (a missing credential is
-not named); `gitRefs` without the Git plugin answers "unknown data
-provider"; "did you mean" for a schema typo; help files on the
-parameter's config page; a config.xml without `<runtime>` warns at every
-start.
+Open:
+- After 0.1.0 is published, drop the dated "not published yet on
+  2026-12-11" sentences (README Status and Install, admin.md, tools.md,
+  coming-from-active-choices.md); SECURITY.md "Supported versions" is the
+  owner's policy call. The release.yml install-notes step runs only at a
+  tag: check the first Release's notes.
+- The e2e tests for the late `mount` (page) and Abort-while-loading were
+  never seen failing without their fixes: the unit tests were, but a side
+  branch to show the e2e failing was not allowed in that session.
+- host.js keys kept values by job and parameter, not by form: opening
+  another form of the job with a same-named parameter before Back drops
+  the kept value.
+- The README's test counts quote CI run 48673208593 on d37408e.
 
 CI builds 2.541.1 (Java 17) and 2.580.3 (Java 21 and 25), runs the
 browser suite in three engines and the secured suite in Chromium.
@@ -104,6 +99,13 @@ settings only the owner can change are listed in CONTRIBUTING » Release.
 - 2026-12-11 (owner's leave, reversible): recipes and examples read the value with readUiParameter; "With readJSON" stays as the alternative — copied code needs no other plugin (design.md 5)
 - 2026-12-11 (owner's leave, reversible): F4 — host.js fetches a form's module before importing it, so a module that never arrives no longer holds load (and Build) in Firefox/WebKit; WebKit reports a second download (design.md 2, rule 6)
 - 2026-12-11 (owner's leave, reversible): C7 — the forms' and queue checks' Git listing counts stay apart (about 320 hung threads at worst, about 60 MB measured for the second 160); one shared count lets one side's hang turn the other away (design.md 17)
+- 2026-12-11 (owner): host.js and sandbox boot gzip budgets raised to 32 KB / 8 KB as a guard against an accidentally bundled library only, not a design constraint ("the limit is pointless"); runtime bundle budgets unchanged (design.md 11)
+- 2026-12-11: once a form's signal has fired, `setValue` does nothing, `ui.query` rejects and `watch` returns at once (host.js and boot.js); the busy-submit guard lets an input step's `abort` submit through
+- 2026-12-11: release example — a ref missing from the 50-entry list is checked with gitRefs `search`; called missing only when the complete answer lacks it, otherwise "Jenkins checks it when you build"
+- 2026-12-11: index.jelly sends a hidden `kept` field; the refusal page promises Back keeps the value only when it is true; the session holds one Refusal (job, form path, parameter, reason), set only by a form's submit; the reason shows above the refused parameter of that form only
+- 2026-12-11: Git listing errors say a plain reason built from exception classes (never JGit/JDK text); an unresolved credentialsId is listed without a credential, as checkout does, and named only on failure; the "started to fail" WARNING carries the causes for every server kind
+- 2026-12-11: schema typo rule shared by Schema.suggest and check.mjs: ignore case, swapped letters one edit, ≤1 edit up to 5 characters, ≤2 longer, no guess for conditional keywords; the controller names up to 10 unknown keywords at once
+- 2026-12-11: Install is the GitHub Release (`build-ui.hpi` + `.sha256`, Deploy Plugin); README and admin.md list plugin minimum versions, checked against the built manifest in CI on the 2.541 job; release.yml puts `.github/release-notes.md` above the Release body
 
 ## Learnings
 
@@ -121,8 +123,10 @@ settings only the owner can change are listed in CONTRIBUTING » Release.
 - 2026-12-10: an input step with parameters prints "Input requested", not its message; wait for it by ID through `InputAction.getExecutions()`
 - 2026-12-11: WebKit (Playwright) reports a dynamic import that follows a `fetch()` of the same immutable URL with full transferSize; Chromium and Firefox report 0
 - 2026-12-11: in host.js, a listener registered with the form's `signal` goes when the JSON button gives up the form (`toJson` calls unmount); the sessionStorage listener had to leave the signal, guarded by `el.isConnected`
+- 2026-12-11: CI browser jobs can fail in the 10-minute `playwright install --with-deps` step (slow apt) before any test runs; rerun the failed jobs. In JenkinsRule, remove a DataProvider by `instanceof` in `ExtensionList.lookup(DataProvider.class)`; `lookupSingleton` gave an instance `remove()` did not find
 
 ## Done
 
 - 2026-12-10: role review landed (role-review note); locally on 2.541.1: `mvn verify` 299 Java tests (1 skipped), SpotBugs clean after one fix, 84 Node tests; browser suites left to CI
 - 2026-12-11: round 4 merged (work/r4-submit, work/r4-schema-docs, work/r4-f4-c7): each new test failed first in CI; CI green on each branch and on the merge; locally on 2.541.1 `mvn verify` and 89 Node tests; host.js at its 6.0 KB budget
+- 2026-12-11: round 5 merged (work/r5-host, r5-java, r5-errors, r5-docs): CI green on each branch; unit tests failed first, the late-mount page e2e and Abort e2e were not seen failing; host.js 6.1 KB
