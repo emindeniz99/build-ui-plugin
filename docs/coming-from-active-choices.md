@@ -102,8 +102,9 @@ contract](./reference.md#the-module-contract)).
   and `x-widget`. A branch picker or dependent options need form code.
 - **No converter.** Nothing turns an Active Choices job into a Build UI
   job. You write the form and change the Pipeline.
-- **No release yet.** You build the plugin from source
-  ([admin.md](./admin.md#install)).
+- **A first release.** 0.1.0 is the first release of the plugin. It was
+  not published yet on 2026-12-11; until it is, you build the plugin from
+  source ([admin.md](./admin.md#install)).
 
 ## Move one job at a time
 

@@ -13,15 +13,56 @@ the build page, with that person's Jenkins session.
 
 ## Install
 
-No release exists yet, so you build the plugin from source: `mvn verify`
-with Java 17 or newer and Maven 3.9 writes `target/build-ui.hpi`. Upload the
-file under *Manage Jenkins* » *Plugins* » *Advanced settings*.
+Each release on the repository's Releases page
+(`https://github.com/emindeniz99/build-ui-plugin/releases`) carries the
+plugin as `build-ui.hpi` and its SHA-256 as `build-ui.hpi.sha256`. 0.1.0 is
+the first; it was not published yet on 2026-12-11. Until it is, the
+downloads below answer 404: build the plugin from source as described at
+the end of this section.
 
-- Jenkins 2.541.1 or newer (`jenkins.version` in `pom.xml`).
-- Required plugins: `jackson2-api`, `workflow-step-api`, `plain-credentials`
-  and `script-security`.
-- Optional plugins: `git` for the `gitRefs` data provider, `scm-api`,
-  `workflow-job` and `workflow-cps` for Pipeline jobs and `formFrom`.
+1. Check that the controller runs Jenkins 2.541.1 or newer and has the
+   required plugins below, at least at the versions listed.
+2. Download the plugin and its checksum, and check one against the other:
+
+   ```bash
+   release=https://github.com/emindeniz99/build-ui-plugin/releases/download/v0.1.0
+   curl -fsSLO "$release/build-ui.hpi"
+   curl -fsSLO "$release/build-ui.hpi.sha256"
+   sha256sum -c build-ui.hpi.sha256   # prints "build-ui.hpi: OK"
+   ```
+
+3. Under *Manage Jenkins* » *Plugins* » *Advanced settings* » *Deploy
+   Plugin*, choose `build-ui.hpi` and press *Deploy*. With the required
+   plugins already installed, the plugin loads without a restart (observed
+   on 2.541.1).
+
+The plugin needs Jenkins 2.541.1 or newer (`jenkins.version` in `pom.xml`)
+and these plugins, at least at the versions 0.1.0 is built against (the
+`Plugin-Dependencies` line of the manifest in `build-ui.hpi`):
+
+| Plugin | Minimum version | Needed |
+|---|---|---|
+| `jackson2-api` | `2.22.2-445.vdc613f1d8012` | Required |
+| `plain-credentials` | `199.v9f8e1f741799` | Required |
+| `script-security` | `1412.v7737b_3405f86` | Required |
+| `workflow-step-api` | `724.v538c2362b_dfb_` | Required |
+| `git` | `5.10.1` | Optional, for the `gitRefs` data provider |
+| `scm-api` | `728.vc30dcf7a_0df5` | Optional, for `formFrom` |
+| `workflow-cps` | `4376.v30c8c00684a_3` | Optional, for Pipeline jobs and `formFrom` |
+| `workflow-job` | `1571.1580.v18e46842c125` | Optional, for Pipeline jobs and `formFrom` |
+
+Jenkins does not load build-ui while a required plugin is missing or
+older than listed, or while an optional one is installed at an older
+version: update that plugin first. A controller that reaches its update
+site installs missing required plugins along with the upload (Jenkins's
+own behaviour, not tested with this plugin). An air-gapped controller
+cannot: install the required plugins first, each with the plugins it
+needs in turn, or the deploy fails with "Plugin is missing".
+
+To run code that has no release yet, clone the repository, check out the
+tag or commit you want, and run `mvn verify` with Java 17 or newer and
+Maven 3.9. It builds the plugin, runs its tests and writes
+`target/build-ui.hpi`; deploy that file as in step 3.
 
 ## What the plugin adds
 
@@ -563,8 +604,11 @@ by. Run the plugin on one controller. Nobody has tested it with more.
 
 ## Upgrade
 
-No release exists yet. To move to newer code, build the `.hpi` again, upload
-it, and restart Jenkins. `CHANGELOG.md` lists what changed.
+Read what changed in `CHANGELOG.md` first. Then download the new release's
+`build-ui.hpi` and `build-ui.hpi.sha256`, check them and deploy the file as
+under [Install](#install), or build the newer code from source and deploy
+that. Restart Jenkins afterwards: Jenkins replaces a plugin that is already
+loaded only at a restart.
 
 - Job configurations and build records need no migration so far. Settings
   saved by older code load with their old behaviour

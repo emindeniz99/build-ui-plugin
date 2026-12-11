@@ -5,8 +5,9 @@ name: release
 # too. The job builds the plugin at that version, runs its tests, packs
 # the author tools, and attaches build-ui.hpi, build-ui-tools.tar.gz and
 # their checksums to the tag's GitHub Release, creating the Release if
-# release-please did not. Neither file goes into git. release-please.yml
-# dispatches this file by name: rename both together.
+# release-please did not, and puts .github/release-notes.md (how to
+# install) above the Release's notes. Neither file goes into git.
+# release-please.yml dispatches this file by name: rename both together.
 
 on:
   push:
@@ -76,3 +77,26 @@ jobs:
           gh release upload "$TAG" target/build-ui.hpi target/build-ui.hpi.sha256 \
             target/build-ui-tools.tar.gz target/build-ui-tools.tar.gz.sha256 \
             --repo "$GITHUB_REPOSITORY" --clobber
+      # release-please writes a Release's notes as the commits since the last
+      # release, and the step above writes "See CHANGELOG.md."; neither tells
+      # a first user how to install. Put .github/release-notes.md above them,
+      # with {{VERSION}} and {{TAG}} filled in. The file's first line, which
+      # holds neither, marks the notes, so a rerun does not add them twice.
+      # VERSION and TAG passed the check in the first step, so sed sees
+      # only digits, dots and a v.
+      - name: Put the install notes above the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          marker=$(head -n 1 .github/release-notes.md)
+          body=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+          if grep -qxF -- "$marker" <<<"$body"; then
+            echo "The Release already holds the install notes."
+            exit 0
+          fi
+          notes="$RUNNER_TEMP/release-notes.md"
+          {
+            sed -e "s/{{VERSION}}/$VERSION/g" -e "s/{{TAG}}/$TAG/g" .github/release-notes.md
+            printf '\n%s\n' "$body"
+          } > "$notes"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$notes"
