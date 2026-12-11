@@ -123,15 +123,21 @@ Lifecycle rules:
    inferred). Decision, 2026-12-11: the host fetches the form's module
    first and imports it only when the fetch has answered. A `fetch()`
    does not hold `load`, and the content endpoint serves the module
-   `private, max-age=31536000, immutable`, so the import is answered from
-   the browser's cache: the form starts loading as early as before and
-   needs no second download (Assumption: the cache read costs no
-   noticeable time; not measured). Where the browser's cache is off, the
-   module is downloaded twice. Tested: `e2e/host.spec.mjs`, "a form still
-   loading after 5 s ... in the page, when its module stalls", asserts
-   that `load` fires and Build sends the JSON; without the change it
-   failed in Firefox and WebKit on both Jenkins lines, at that `load`
-   (CI run 48760325425). Rejected: loading form code only after `load`,
+   `private, max-age=31536000, immutable`, so the form starts loading as
+   early as before and the import can be answered from the browser's
+   cache. Chromium and Firefox do so: resource timing shows one download
+   of the module, the import 0 bytes (Measured, CI run 48772209492, both
+   Jenkins lines). WebKit reports the import with as many bytes as the
+   fetch, so a WebKit browser pays one more round trip to Jenkins for a
+   form's module, or does not report its cache hit as one (Measured in
+   the same run; Safari itself not tested). Where a browser's cache is
+   off, every engine downloads the module twice. Tested:
+   `e2e/host.spec.mjs`, "a form still loading after 5 s ... in the page,
+   when its module stalls", asserts that `load` fires and Build sends the
+   JSON; without the change it failed in Firefox and WebKit on both
+   Jenkins lines, at that `load` (CI run 48760325425). "the host fetches
+   a form's module before it imports it ..." asserts the downloads above
+   per engine. Rejected: loading form code only after `load`,
    which would make every form on every page wait for everything else the
    page loads; a timer after which the host wires the form itself, which
    would copy what core's `behavior.js` does on `load`. Limit: a runtime
