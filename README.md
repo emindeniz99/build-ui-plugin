@@ -39,16 +39,25 @@ plugin's theme (shown when your browser prefers dark).
 
 0.1.0 is ready to release (see [`CHANGELOG.md`](./CHANGELOG.md)) and has no
 tag yet; [Release](#release) lists the steps. CI runs every test on Jenkins
-2.541.1 and 2.580.3. On 2026-12-09 the project has 142 JenkinsRule tests,
-51 plain unit tests, 58 browser tests under enforced CSP, 50 Node tests of
-the checker, the preview and the types, and 3 browser tests of the preview;
-all passed on 2.541.1, the browser tests in Chromium. Maven reports 203 Java
-tests: our 193 plus 10 that the plugin parent generates, one of them
-skipped. The reference form is [`examples/reference.Jenkinsfile`](./examples/reference.Jenkinsfile)
+2.541.1 and 2.580.3. CI run 48673208593 on commit d37408e (2026-12-11) ran:
+
+- `mvn verify`: 299 Java tests on each line, none failed, one skipped (a
+  test the plugin parent generates);
+- 84 Node tests of the checker, the preview and the types, all passed;
+- the preview's browser suite: 18 tests per engine, 54 in Chromium, Firefox
+  and WebKit, all passed;
+- the browser suite against Jenkins: 74 tests per engine, 222 per Jenkins
+  line. On 2.541.1, 3 failed: the test that a focused field stays clear of
+  the sticky Build bar, in Firefox and WebKit, and the first sandbox test,
+  in Firefox. On 2.580.3, 1 failed: the sticky Build bar test in WebKit;
+- the browser suite with logins: 11 tests in Chromium on each line, all
+  passed.
+
+The reference form is [`examples/reference.Jenkinsfile`](./examples/reference.Jenkinsfile)
 (58 lines). Design, measurements and open questions:
 [`docs/design.md`](./docs/design.md).
 
-Browser support: the browser tests pass in CI in Chromium, Firefox and WebKit
+Browser support: CI runs the browser tests in Chromium, Firefox and WebKit
 on 2.541.1 and 2.580.3. CI uses Playwright 1.65.2's builds (Chromium 159,
 Firefox 159, WebKit 27.2); they passed with 1.64.1's builds (Chromium 156,
 Firefox 157, WebKit 27.2) and 1.56.1's (Chromium 141, Firefox 142, WebKit
@@ -67,10 +76,13 @@ with requests made without CORS, such as images.
 | [`examples/deploy-console.Jenkinsfile`](./examples/deploy-console.Jenkinsfile) | The showcase: a three-step deploy console in Jenkins's design language, light and dark. What runs where comes from the job's own deploys (`jenkinsRuns`); production checks that the ref passed staging, and a review spells out the plan. With an ArgoCD server named `default`, each service card shows the live health and sync of `<service>-<environment>` through `ui.watch` |
 | [`examples/release.Jenkinsfile`](./examples/release.Jenkinsfile) | Cut a release: branch and base tag from `gitRefs` (newest version first), patch, minor and major cards that each show the version they make, a special-version override, and `x-git-ref` so the controller rejects refs that do not exist |
 | [`examples/form-from/`](./examples/form-from) | A form kept in the repository with `formFrom`: one `form.html` with style, markup and module, plus `schema.json` and `default.json` |
+| [`examples/cascade.Jenkinsfile`](./examples/cascade.Jenkinsfile) | Dependent options: the cluster select lists only the clusters of the chosen environment, and the schema's `enum` is the one list of allowed pairs. [`docs/cookbook.md`](./docs/cookbook.md) explains it |
 | [`examples/preview-data.json`](./examples/preview-data.json) | Answers to the examples' `ui.query` calls for the [local preview](#preview-a-form-locally) |
 | [`examples/jenkins-as-code/`](./examples/jenkins-as-code) | [Jenkins as code](#jenkins-as-code): a Job DSL seed script with a Pipeline job and a freestyle job, and one `jenkins.yaml` with credentials, build-ui's settings and a job whose form lives in its repository |
 
-The browser suite runs all five forms against a real Jenkins. `JobDslTest`
+The browser suite runs the first five forms against a real Jenkins. The
+preview's browser suite mounts `cascade.Jenkinsfile` as the cookbook's
+first recipe, and no browser test runs it on Jenkins. `JobDslTest`
 creates the jobs of `jenkins-as-code/` and renders the seed's form pages
 without JavaScript; no browser test runs those forms.
 
@@ -82,9 +94,27 @@ pipeline {
   parameters {
     uiParameter(
       name: 'BUILD_CONFIG',
-      schema: '{"type":"object","required":["branch"],"properties":{"branch":{"type":"string","minLength":1}}}',
-      defaultJson: '{"branch":"main"}',
-      module: '''
+      schema: '{"type":"object","required":["branch"],"properties":{"branch":{"type":"string","title":"Branch","minLength":1}}}',
+      defaultJson: '{"branch":"main"}')
+  }
+  stages {
+    stage('Build') {
+      steps { echo "config: ${params.BUILD_CONFIG}" }
+    }
+  }
+}
+```
+
+A parameter with a `schema` and no code gets a form drawn from the schema
+([`schema-form`](#runtimes)). For a form of your own, add a `module`. This
+parameter draws the same field with Preact; put it in place of the one above:
+
+```groovy
+uiParameter(
+  name: 'BUILD_CONFIG',
+  schema: '{"type":"object","required":["branch"],"properties":{"branch":{"type":"string","minLength":1}}}',
+  defaultJson: '{"branch":"main"}',
+  module: '''
 export default function mount({ root, ui, runtime: { html, render, useState } }) {
   function App() {
     const [c, setC] = useState(ui.value)
@@ -94,13 +124,6 @@ export default function mount({ root, ui, runtime: { html, render, useState } })
   render(html`<${App} />`, root)
   return () => render(null, root)
 }''')
-  }
-  stages {
-    stage('Build') {
-      steps { echo "config: ${params.BUILD_CONFIG}" }
-    }
-  }
-}
 ```
 
 `params.BUILD_CONFIG` is a JSON string. Parse it with `readJSON text: params.BUILD_CONFIG`
@@ -320,9 +343,12 @@ While the runtime and your module load, the page shows "Loading the form…"
 where the form will be.
 When the controller refuses a submitted value, the form opens again with
 what the user entered as `ui.value`, in a sandboxed frame too, so draw the
-form from `ui.value`. The page keeps the submitted JSON in the browser's
-`sessionStorage` for this, per job and parameter and up to 256 KiB, and
-removes it the next time the form loads.
+form from `ui.value`. That value failed the check, so it may lack required
+properties: give each field a fallback. Whatever the form shows on screen,
+pass it to `ui.setValue` as well, because Jenkins submits what `setValue`
+got last, not what the fields show. The page keeps the submitted JSON in
+the browser's `sessionStorage` for this, per job and parameter and up to
+256 KiB, and removes it the next time the form loads.
 If `mount` throws, the page shows the error and a JSON textarea, so a build can
 still start. If your module renders custom elements, wait for them with
 `customElements.whenDefined` before you render.
@@ -367,15 +393,26 @@ for other forms"), and `ui.watch` asks again later.
   6.7 KB gzipped.
 - `none`: `runtime` is `{}`; write plain DOM code.
 - `schema-form`: needs no module, and no `runtime` line either: a parameter
-  with a `schema` and no `module` and no `html` gets it, so
-  `uiParameter(name: 'CFG', schema: '{"type":"object", ...}')` is a whole
-  form. It draws the form from `schema`: `enum` as a
-  select, `boolean` as a checkbox, numbers as number inputs, strings as text
-  inputs (`"x-widget": "textarea"` for several lines), arrays of `enum` as
-  checkbox groups, objects as fieldsets. A property with
-  `"x-show-if": { "deploy": true }` appears only while its sibling matches, and
-  its value is dropped while hidden, from the initial value too. A boolean
-  nobody touched is `false`, as its unchecked box shows.
+  with a `schema` and no `module` and no `html` gets it. This is a whole
+  form:
+
+  ```groovy
+  uiParameter(name: 'CFG', defaultJson: '{"env":"dev"}', schema: '''{"type": "object", "required": ["env"],
+    "properties": {"env": {"title": "Environment", "description": "Where the build deploys", "enum": ["dev", "prod"]}}}''')
+  ```
+
+  It draws the form from `schema`: `enum` as a select, `boolean` as a
+  checkbox, numbers as number inputs, strings as text inputs
+  (`"x-widget": "textarea"` for several lines), arrays of `enum` as checkbox
+  groups, objects as fieldsets. A field's label is its property's `title`,
+  or the property's name when it has none, and its `description` shows
+  under the field. Each property in `required` is marked as required. Give
+  the parameter a `defaultJson` that passes the schema: without one the
+  default is `{}`, which lacks every required property, and the checker
+  warns. A property with `"x-show-if": { "deploy": true }` appears only
+  while its sibling matches, and its value is dropped while hidden, from
+  the initial value too. A boolean nobody touched is `false`, as its
+  unchecked box shows.
 - `alpine3-csp`: Alpine 3.17.6, CSP build. `runtime` holds `Alpine` and
   `start(root)`, which starts Alpine inside the form and returns the cleanup.
   23.4 KB gzipped. Expressions in `html` are property paths and simple calls,
@@ -632,7 +669,7 @@ as a JSON string. For GraphQL, pass values in `variables` as above: inside
 the query text, a value with a quote could change the query, and the settings
 page warns about a placeholder there. A missing placeholder or an extra
 argument fails the query with 400. Jenkins follows no redirect, uses its
-proxy settings, waits at most 15 seconds and reads at most 2 MB. Errors name
+proxy settings, waits at most 15 seconds and reads at most 2 MiB. Errors name
 the source, never its URL or credential.
 
 Anyone with Overall/Read can query a source or ask an ArgoCD server, unless
@@ -734,7 +771,8 @@ uiPanel title: 'Deploy summary', data: '{"env":"staging","services":["api"]}',
 Its `html` may hold the whole panel, split by the same rules as a
 single-file form.
 `ui.job` is the build's job; `ui.schema` is `null`, because a panel has no
-schema.
+schema. When a panel's code fails, the page says "This panel could not
+load; its data is shown below." and shows `data` as indented JSON text.
 Each call stores its panel in the build's `build.xml`. The panels of one
 build hold at most 1 MiB together (titles, code and data); a call that would
 go over it fails the build, so a loop cannot fill the controller's disk.
@@ -743,7 +781,9 @@ go over it fails the build, so a loop cannot fill the controller's disk.
 
 `input parameters: [uiParameter(...)]` shows the same form when a run pauses
 for input, and returns the JSON string. `formFrom` does not work there; write
-the form inline.
+the form inline. Answer the step on the build's own page: a page of another
+plugin that names no job cannot check a Git ref, so a value whose schema has
+`x-git-ref` gets HTTP 400 there.
 
 ### Approval of form code (optional)
 
@@ -873,7 +913,7 @@ the job. Jenkins keeps the list in memory, so a restart empties it; the
 controller log keeps the reasons.
 
 - JSON: at most 256 KiB, nesting depth 32, 1000 items per array, 1000
-  properties per object, no duplicate keys.
+  properties per object, no duplicate keys, and nothing after the document.
 - Code: `module`, `html` and `css` are at most 512 KiB each, counted as
   UTF-8 bytes, in a `uiParameter` and in a `uiPanel`. A larger one fails the
   build that defines it, with the field, its size and the limit.
@@ -990,9 +1030,9 @@ string's lines are then not the module's.
 The page matches Jenkins where a form can break:
 
 - It loads `host.js` and the runtime bundles from `src/main/webapp`, uses the
-  markup of the parameter's Jelly view, and sends the Content Security Policy
-  that Jenkins 2.541.1 and 2.580.1 enforce. The page and the terminal list
-  every CSP violation.
+  markup of the parameter's Jelly view, and enforces the Content Security
+  Policy that Jenkins 2.541.1 and 2.580.1 send. The page and the terminal
+  list every CSP violation.
 - It splits a single-file `html` and reads a `formFrom` folder with the
   checker's rules. A form the controller would refuse shows the reason and
   the JSON field, as on Jenkins.
@@ -1219,6 +1259,10 @@ event handlers (`onclick="…"`) do not run, so a parameter and a panel refuse
 them. Attach handlers in the module. Put styles in
 `css` or in a `<style>` of a single-file `html`. Recommended: set Jenkins's Resource Root URL, so
 workspace files and artifacts are not served from the Jenkins origin.
+
+CI starts Jenkins 2.541.1 and 2.580.3 in development mode, which enforces
+the policy. A production Jenkins enforces it by default from weekly 2.591
+on, and no CI job runs such a line, so that case is not tested.
 
 Jenkins's stylesheet does not reach into a form's shadow root, so the plugin
 adds its own `jenkins-look.css` there first. It gives plain inputs, selects,

@@ -63,7 +63,7 @@ mvn -f build-ui-plugin/pom.xml versions:set -DnewVersion=0.1.0 -DgenerateBackupP
 mvn -f build-ui-plugin/pom.xml -DskipTests install
 ```
 
-On 2026-12-03 no release is tagged. Until one is, build `main` without
+On 2026-12-11 no release is tagged. Until one is, build `main` without
 `versions:set` and depend on `0.1.0-SNAPSHOT`.
 
 If your plugin should also run where build-ui is not installed, add

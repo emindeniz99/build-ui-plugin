@@ -12,14 +12,20 @@ async function submitBuildForm(page, request, job) {
   return consoleText(request, job, next);
 }
 
-test('the README example works as written', async ({ page, request }) => {
+test('the README examples work as written', async ({ page, request }) => {
+  // The first code a reader copies. The schema-only pipeline runs as it stands; the parameter with a
+  // module goes in place of the pipeline's own, as the README says.
   const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
   const example = readme.match(/```groovy\n(pipeline \{[\s\S]*?)```/)[1];
-  await pipelineJob(request, 'readme', example);
-  await build(request, 'readme');
-  await page.goto('job/readme/build?delay=0sec');
-  await page.getByLabel('Branch').fill('docs');
-  expect(await submitBuildForm(page, request, 'readme')).toContain('config: {"branch":"docs"}');
+  const withModule = readme.match(/```groovy\n(uiParameter\((?:(?!```)[\s\S])*?module:[\s\S]*?)```/)[1];
+  const jobs = { readme: example, 'readme-module': example.replace(/uiParameter\([\s\S]*?'\)\n/, () => withModule) };
+  for (const [job, script] of Object.entries(jobs)) {
+    await pipelineJob(request, job, script);
+    await build(request, job);
+    await page.goto(`job/${job}/build?delay=0sec`);
+    await page.getByLabel('Branch').fill('docs');
+    expect(await submitBuildForm(page, request, job)).toContain('config: {"branch":"docs"}');
+  }
 });
 
 test('the reference form fits the ease test: about 60 Jenkinsfile lines', () => {

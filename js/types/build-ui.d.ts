@@ -119,10 +119,14 @@ export type OnAnswer<T> = (answer: T | undefined, error: Error | null) => void;
 
 /** The value channel between the form and what Jenkins submits. */
 export interface Ui<V = any> {
-  /** The current value, parsed from the JSON field. */
+  /**
+   * The current value, parsed from the JSON field. After a refused submit it is the value the controller
+   * refused, so it may lack required properties.
+   */
   readonly value: V;
   /**
-   * Replaces the value the form submits. Throws a TypeError for `undefined`, which JSON cannot hold, and
+   * Replaces the value the form submits. Jenkins submits what this got last, not what the fields show, so
+   * pass everything the form shows. Throws a TypeError for `undefined`, which JSON cannot hold, and
    * leaves the value as it was; pass `null` or `{}` for an empty value.
    */
   setValue(next: V): void;

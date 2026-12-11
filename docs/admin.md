@@ -345,8 +345,13 @@ a Java option when you start Jenkins
 (`-Dio.jenkins.plugins.buildui.SharedCalls.maxWaiting=20`). The other
 numbers are constants in the code. A Git listing that hangs keeps a thread
 of the shared pool until git-client's own timeout, 10 minutes by default.
-The rows above bound how many such threads there can be (`docs/design.md`,
-section 17; the hang itself was not tested).
+For listings that forms start, the rows above bound how many such threads
+there can be: forms start at most 16 in 60 s, so about 160 can hang at
+one time. No row bounds the listings that the check of a queued build
+starts. When such a listing is given up after 60 s, the next queued build
+of a job with that repository starts another, and the old one keeps its
+thread for git-client's 10 minutes [`SharedCalls`, `RefGuard`;
+`docs/design.md`, section 17; the hang itself was not tested].
 
 Configured data sources and ArgoCD [`HttpJson`, `HttpDataSource`,
 `AnswerCache`, `ArgoCdAppProvider`]:
@@ -381,6 +386,24 @@ Forms from the repository [`FormFrom`, `ScmFormReader`]:
 | `form.mjs`, `form.html`, `form.css` | 512 KiB each |
 | `schema.json`, `default.json` | 256 KiB each |
 | Length of the folder path | 200 characters |
+
+A GET request never reads `default.json`, except a GET to
+`buildWithParameters`. Monitors poll the REST API with GETs, and each poll
+would cost calls to the repository. A GET that queues a build of a
+`formFrom` job whose parameter has no `defaultJson` gives that build the
+default as a form last read it, or `{}`. The queue refuses such a build,
+the job page lists it under *Builds that did not start*, and the log has a
+`QueueGuard` line: `its default was not read from the repository, because
+a GET request other than buildWithParameters never reads it`
+[`UiParameterDefinition`, `QueueGuard`,
+`FormFromTest.aGetThatQueuesABuildCannotRunItWithADefaultNobodyRead`, which
+uses a stand-in URL].
+
+The Git plugin's `git/notifyCommit?url=...&sha1=...` is likely such a
+request. Bitbucket Server add-ons and hand-written post-receive hooks call
+it. This comes from reading the Git plugin's bytecode; nobody has run it.
+Two ways out: give the parameter a `defaultJson`, or send the hook as a
+`POST`.
 
 Other stores in memory [`ContentStore`, `SandboxTokens`,
 `JenkinsRunsProvider`]:
@@ -442,9 +465,12 @@ lists [`Refusals`, `RefusalsTest`].
 
 ## In an incident
 
-**A Git server, ArgoCD or a data source is in trouble, and Jenkins must
-stop calling it.** Pause the calls forms make to other servers. Run this
-under *Manage Jenkins* » *Script Console*:
+**A Git server, ArgoCD or a data source is in trouble, and forms must stop
+calling it.** Pause the calls forms make to other servers. The pause does
+not stop builds from calling Git: a queued build of a job whose schema has
+`x-git-ref` still lists that job's refs, as the list below says. Only
+disabling those jobs stops those calls. To pause, run this under
+*Manage Jenkins* » *Script Console*:
 
 ```groovy
 io.jenkins.plugins.buildui.SharedCalls.maxWaiting = 0
