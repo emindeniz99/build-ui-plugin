@@ -20,16 +20,18 @@ const cli = (args, initCwd) => spawnSync(process.execPath, [script, ...args], {
   cwd: jsDir, encoding: 'utf8', env: { ...process.env, INIT_CWD: initCwd },
 });
 
-test('every example Jenkinsfile and the README example are clean', async () => {
+test('every example Jenkinsfile and the groovy blocks of the README and the docs are clean', async () => {
   for (const f of ['reference', 'parallel-envs', 'release']) {
     assert.deepEqual(await checkSource(read(`../../examples/${f}.Jenkinsfile`)), [], f);
   }
   // The formFrom example is a repository of its own: its folder paths start at examples/form-from.
   const formFromRoot = fileURLToPath(new URL('../../examples/form-from', import.meta.url));
   assert.deepEqual(await checkSource(read('../../examples/form-from/Jenkinsfile'), { root: formFromRoot }), []);
-  const readme = read('../../README.md');
-  for (const [, block] of readme.matchAll(/```groovy\n([\s\S]*?)```/g)) {
-    assert.deepEqual(errors(await checkSource(block)), [], block.slice(0, 80));
+  // The README's reference sections moved under docs/; their blocks stay checked there.
+  for (const page of ['README.md', 'docs/reference.md', 'docs/tools.md']) {
+    const blocks = [...read(`../../${page}`).matchAll(/```groovy\n([\s\S]*?)```/g)];
+    assert.ok(blocks.length > 0, `${page} shows no groovy block`);
+    for (const [, block] of blocks) assert.deepEqual(errors(await checkSource(block)), [], `${page}: ${block.slice(0, 80)}`);
   }
 });
 

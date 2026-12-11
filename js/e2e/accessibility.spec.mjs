@@ -116,9 +116,9 @@ test.describe('accessibility', () => {
     expect(await axe(page)).toEqual([]);
   });
 
-  test('the alpine3-csp README form has no axe violations, conditional field shown', async ({ page, request }) => {
-    const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
-    const param = readme.match(/```groovy\n(uiParameter\((?:(?!```)[\s\S])*?alpine3-csp[\s\S]*?)```/)[1];
+  test('the alpine3-csp form of docs/reference.md has no axe violations, conditional field shown', async ({ page, request }) => {
+    const reference = readFileSync(new URL('../../docs/reference.md', import.meta.url), 'utf8');
+    const param = reference.match(/```groovy\n(uiParameter\((?:(?!```)[\s\S])*?alpine3-csp[\s\S]*?)```/)[1];
     await pipelineJob(request, 'a11y-alpine', `pipeline { agent none
       parameters { ${param} }
       stages { stage('s') { steps { echo 'ok' } } } }`);

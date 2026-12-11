@@ -153,17 +153,17 @@ class JobDslTest {
 
     @Test
     void readmeShowsTheExampleFilesAsTheyAre() throws Exception {
-        String readme = Files.readString(Path.of("README.md"));
-        String section = readme.substring(readme.indexOf("### Jenkins as code"));
-        section = section.substring(0, section.indexOf("\n### "));
+        String reference = Files.readString(Path.of("docs/reference.md"));
+        String section = reference.substring(reference.indexOf("## Jenkins as code"));
+        section = section.substring(0, section.indexOf("\n## "));
         String examples = Files.readString(EXAMPLES.resolve("jenkins.yaml")) + Files.readString(EXAMPLES.resolve("seed.groovy"));
         Matcher block = Pattern.compile("```(?:yaml|groovy)\n(.*?)```", Pattern.DOTALL).matcher(section);
         int blocks = 0;
         while (block.find()) {
             blocks++;
-            assertTrue(examples.contains(block.group(1)), "this README block is not in examples/jenkins-as-code/:\n" + block.group(1));
+            assertTrue(examples.contains(block.group(1)), "this docs/reference.md block is not in examples/jenkins-as-code/:\n" + block.group(1));
         }
-        assertTrue(blocks > 0, "no code block in the README's Jenkins as code section");
+        assertTrue(blocks > 0, "no code block in the Jenkins as code section of docs/reference.md");
     }
 
     private static String secret(String id) {

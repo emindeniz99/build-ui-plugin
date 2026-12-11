@@ -520,7 +520,7 @@ did not mount and the test failed; with the fixed file served to Chromium
 - `params.BUILD_CONFIG` is a compact JSON string. Values over 32 KiB are not
   exported as an environment variable.
 - A 32 KiB value in the `buildWithParameters` query string did not start a
-  build; in the POST body it did (Measured). The README says to use the body.
+  build; in the POST body it did (Measured). docs/reference.md says to use the body.
 
 ## 6. Measurements
 
@@ -688,7 +688,7 @@ JenkinsRule tests, 8 browser tests).
 - A release: the workflow and `CHANGELOG.md` exist, and a local rehearsal of
   its steps built `build-ui.hpi` 0.1.0. `CI` and `security` pass on `main`;
   release-please opens the 0.1.0 pull request, and merging it tags the
-  release and starts the `release` workflow; neither has run yet. README »
+  release and starts the `release` workflow; neither has run yet. CONTRIBUTING »
   Release lists the steps before the first one.
 - Safari and mobile browsers: not tested.
 - `formFrom` with an SCM other than Git, or with a remote that needs
@@ -790,7 +790,7 @@ Jenkins.
 - Two forms that register the same `Alpine.data` name: each top-level
   component kept its own data, but a component created later inside the
   first form (by `x-if`) got the second form's definition. Names are global
-  to the page; the README tells authors to name components per form.
+  to the page; docs/reference.md tells authors to name components per form.
 - `Alpine.destroyTree(root)` calls `destroy()`, stops `$watch` callbacks and
   `x-text` updates, and detaches `x-model`. Removing a form's DOM without it
   calls no `destroy()`, and its watchers keep running.
@@ -1009,7 +1009,7 @@ test in Chromium, Firefox and WebKit on both.
 The problem, in the owner's words: "I changed the HTML in the Jenkinsfile
 and pushed to git. The UI does not come up with the new version right
 away." Jenkins keeps a job's parameter definitions in its configuration, and
-only a build that runs the new Jenkinsfile replaces them (README, "When a
+only a build that runs the new Jenkinsfile replaces them (docs/reference.md, "When a
 changed form shows up"). The owner chose to read the form's files from the
 branch head when *Build with Parameters* opens.
 
@@ -1489,7 +1489,7 @@ quickly and shows them live, for example a cluster's state on a deploy form.
 |---|---|---|
 | Configured sources | An admin adds HTTP JSON sources under *Manage Jenkins* » *System* » *Build UI*, or in JCasC: an ID, a URL template, a method and, for `POST`, a body template, a credential, argument patterns, an optional projection and a cache time. Forms call one with `ui.query('<id>', args)`, like any provider | Kubernetes, Prometheus, ArgoCD, GraphQL and internal APIs connect without a plugin release |
 | What the browser controls | Only the values of the template's `{placeholders}`. Scheme, host and port are literal text in the template, which the settings check. Each value must fully match its pattern (default `[A-Za-z0-9._-]{1,100}`), may not be empty or only dots (servers collapse an empty segment and resolve `..` upward), and is percent-encoded before it goes into the URL. In a `POST` body the same values go only into JSON string values (row *Body*). An unknown or missing argument fails the query | Keeps the rule that no provider takes a URL from the browser: the browser fills slots and never builds a URL |
-| Method | `GET` by default, or `POST`. Sources are for reads. The settings page and the README tell admins never to point a `POST` source at a mutation | GraphQL and other query APIs read over `POST`. The plugin cannot tell a read from a write, and `/build-ui/query` answers a plain `GET` without a crumb: anyone with Overall/Read, every form they open and any page that sends them to that URL can trigger a source |
+| Method | `GET` by default, or `POST`. Sources are for reads. The settings page and docs/data-providers.md tell admins never to point a `POST` source at a mutation | GraphQL and other query APIs read over `POST`. The plugin cannot tell a read from a write, and `/build-ui/query` answers a plain `GET` without a crumb: anyone with Overall/Read, every form they open and any page that sends them to that URL can trigger a source |
 | Body | JSON text the admin writes, sent with `Content-Type: application/json`. A placeholder may stand only inside a string value, never in a key or outside quotes. Each value passes the URL's checks and is then JSON-escaped, not percent-encoded: `"` and `\` get a backslash, and every character outside printable ASCII becomes `\uXXXX`. The settings page and every query refuse a body that is not JSON once each placeholder is a string, a placeholder outside a string value, a `GET` source with a body and a `POST` source without one. A placeholder that shares its string with other text gets a warning on the settings page. The filled body is part of the cache key | An escaped value cannot end its string, so it cannot add a key or change the JSON's shape. Inside a longer string the upstream reads the value as part of that text, for example a GraphQL query, where a value with a quote could change the query and with it what `fields` pick. The warning points to GraphQL `variables`; the default pattern lets no quote through |
 | Credential | *Secret text*, sent as `Authorization: Bearer <token>`, or as the bare value under a header the admin names. *Username with password*, sent as `Authorization: Basic`. *Certificate*, presented as the TLS client certificate through an `SSLContext` built for that query. One credential per source. A query refuses a header with a credential other than *Secret text*, a *Certificate* with an `http` URL, and a *Certificate* whose store holds no private key, which the credentials plugin accepts | As with `argoCdApp`, secrets stay on the controller. The JVM's trust store still decides which server certificates pass. `HttpJson` builds an HTTP client per exchange, so a connection that presented one source's certificate never carries another source's request |
 | Who may read | Anyone with Overall/Read, which the query endpoint already checks. With *Visible to* (`visibleTo`, also on an ArgoCD server) set to the full name of a folder or job: only people with Item/Read on it (below) | Without the field a source is as visible as Jenkins itself, and on a role-based controller nothing else is: the day an admin adds a source for one team's form, every user could read that team's data. The settings page says who can query, and the projection is how an admin keeps fields out |
@@ -1800,7 +1800,7 @@ code: Jenkinsfiles, Job DSL seed scripts and Configuration as Code (JCasC).
 
 - A Jenkinsfile declares `uiParameter` (Tested: `UiParameterTest`).
 - JCasC sets the admin settings under `unclassified.buildUi` (Tested:
-  `ConfigurationAsCodeTest` loads the README's YAML).
+  `ConfigurationAsCodeTest` loads the YAML of docs/data-providers.md).
 - Nobody had tried a Job DSL seed script or JCasC's `jobs:` section, and no
   example showed one YAML file that sets up the controller, its build-ui
   settings and its jobs.
@@ -1811,14 +1811,14 @@ code: Jenkinsfiles, Job DSL seed scripts and Configuration as Code (JCasC).
 |---|---|---|
 | Job DSL support | No Job DSL code in the plugin. Job DSL's dynamic DSL builds `uiParameter { ... }` from the `@DataBoundConstructor`, the `@DataBoundSetter` fields and the `@Symbol` that the Jenkinsfile already uses, so every field works under its own name (Tested, below) | One set of fields for every surface. A hand-written DSL extension would be a second contract to keep in step with section 11 |
 | Dependencies | `job-dsl` (the BOM's 3732.v9a_c49a_61a_313) joins `configuration-as-code` as a test-scoped dependency. The plugin needs neither at runtime | A Jenkins without them installs nothing extra |
-| Examples | `examples/jenkins-as-code/seed.groovy` holds a Pipeline job and a freestyle job with inline forms; `jenkins.yaml` holds two credentials, an ArgoCD server, a data source and a job whose form comes from `formFrom`. `JobDslTest` loads both files as they are, and checks that each code block in the README's "Jenkins as code" section appears in them | As with the README's YAML, a test reads the text users copy, so the two cannot drift |
-| One owner per parameter | The README tells users to define each parameter either in the seed or in the Jenkinsfile | A parameter defined in both changes hands on every build and every seed run (Limits) |
+| Examples | `examples/jenkins-as-code/seed.groovy` holds a Pipeline job and a freestyle job with inline forms; `jenkins.yaml` holds two credentials, an ArgoCD server, a data source and a job whose form comes from `formFrom`. `JobDslTest` loads both files as they are, and checks that each code block in the "Jenkins as code" section of docs/reference.md appears in them | As with the YAML of docs/data-providers.md, a test reads the text users copy, so the two cannot drift |
+| One owner per parameter | docs/reference.md tells users to define each parameter either in the seed or in the Jenkinsfile | A parameter defined in both changes hands on every build and every seed run (Limits) |
 | Forms that change without a seed run | For a job built from SCM, the seed sets `formFrom`, and the form follows the branch head (section 14) | A seed script, like a Jenkinsfile, changes an inline form only when it runs again |
-| `${...}` in JCasC | The README and the comment at the top of `jenkins.yaml` say to write `^${` inside `jobs:`, or to keep the form out of the YAML | JCasC empties an unknown `${...}` and only logs a warning (Limits), and form modules are full of them. The plugin cannot help: JCasC substitutes before Job DSL runs |
+| `${...}` in JCasC | docs/reference.md and the comment at the top of `jenkins.yaml` say to write `^${` inside `jobs:`, or to keep the form out of the YAML | JCasC empties an unknown `${...}` and only logs a warning (Limits), and form modules are full of them. The plugin cannot help: JCasC substitutes before Job DSL runs |
 
 ### Tested (2026-12-03)
 
-`JobDslTest` (six JenkinsRule tests, and one that compares the README with
+`JobDslTest` (six JenkinsRule tests, and one that compares docs/reference.md with
 the example files) covers this section on Jenkins 2.541.1
 with Job DSL 3732.v9a_c49a_61a_313 and Configuration as Code
 2121.v86fe99d4b_b_a_b_.

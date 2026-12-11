@@ -21,7 +21,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
-/** The YAML in the README must configure ArgoCD servers and data sources, and exporting must give it back. */
+/** The YAML in docs/data-providers.md must configure ArgoCD servers and data sources, and exporting must give it back. */
 @WithJenkins
 class ConfigurationAsCodeTest {
 
@@ -140,9 +140,9 @@ class ConfigurationAsCodeTest {
 
     @Test
     void theReadmeShowsTheYamlTheseTestsApply() throws Exception {
-        String readme = Files.readString(Path.of("README.md"));
+        String page = Files.readString(Path.of("docs/data-providers.md"));
         for (String yaml : List.of(YAML, DATA_SOURCES_YAML)) {
-            assertTrue(readme.contains("```yaml\n" + yaml + "```"), "README.md lacks this block:\n" + yaml);
+            assertTrue(page.contains("```yaml\n" + yaml + "```"), "docs/data-providers.md lacks this block:\n" + yaml);
         }
     }
 

@@ -141,3 +141,34 @@ for (const { heading: title, code } of recipes) {
     }
   });
 }
+
+test('the branch recipe keeps the current branch in the select, marked, when the list does not have it', async ({ page }) => {
+  // Two patterns for one problem: the recipe kept such a branch unmarked, examples/release.Jenkinsfile
+  // marked it (round3-author.md). The recipe now marks it as the example does.
+  const { code } = recipes.find((r) => r.heading === 'Pick a branch or tag (`gitRefs`)');
+  const dir = mkdtempSync(path.join(tmpdir(), 'build-ui-cookbook-'));
+  writeFileSync(path.join(dir, 'Jenkinsfile'), code);
+  writeFileSync(path.join(dir, 'data.json'), JSON.stringify({ gitRefs: {
+    branches: [{ name: 'release/1.4', sha: '9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c', repository: 'https://git.example.com/app.git' }],
+    tags: [], total: { branches: 1, tags: 0 },
+  } }));
+  const preview = await startPreview({
+    port: 0, target: path.join(dir, 'Jenkinsfile'), data: path.join(dir, 'data.json'), log: { log() {}, error() {} },
+  });
+  try {
+    await page.goto(preview.url);
+    const select = page.locator('select[name="branch"]');
+    await expect(select.locator('option')).toHaveText(['main (not in the list)', 'release/1.4']);
+    await expect(select).toHaveValue('main');
+    await expect.poll(() => value(page, 'SOURCE')).toEqual({ branch: 'main' });
+    // The preview checks x-git-ref against the data file, as the controller checks the repository.
+    await expect(panel(page, 'SOURCE')).toHaveAttribute('data-valid', 'false');
+    await select.selectOption('release/1.4');
+    await expect.poll(() => value(page, 'SOURCE')).toEqual({ branch: 'release/1.4' });
+    await expect(select.locator('option')).toHaveText(['release/1.4']);
+    await expect(panel(page, 'SOURCE')).toHaveAttribute('data-valid', 'true');
+  } finally {
+    await preview.close();
+    rmSync(dir, { recursive: true });
+  }
+});

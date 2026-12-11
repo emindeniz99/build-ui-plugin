@@ -34,7 +34,7 @@ The browser suite runs against a live Jenkins. Start one in a second
 terminal, wait for "Jenkins is fully up", then run the suite:
 
 ```bash
-mvn hpi:run -Dhudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT=true
+mvn hpi:run -Dhudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT=true   # Jenkins at http://localhost:8080/jenkins/
 pnpm --dir js e2e                                   # Chromium
 BROWSERS=chromium,firefox,webkit pnpm --dir js e2e  # what CI runs on the current LTS line
 ```
@@ -171,3 +171,41 @@ merge commit, which keeps every commit of the branch. Never squash and never
 rebase-merge, unless the maintainer asks for it on that pull request. Keep
 the source branch unless someone asks you to delete it. Never force-push
 `main`, and never amend a commit that is already pushed.
+
+## Release
+
+Releases come from a pull request. On every push to `main`, the
+`release-please` workflow opens or updates one pull request titled
+`chore(release): release <version>`, which sets the next version from the
+commit types ([Commits](#commits)) and adds its `CHANGELOG.md` entry.
+Merge it, and release-please tags the merge commit `v<version>`, creates the
+GitHub Release, and starts the `release` workflow at the tag. That workflow
+builds the plugin at that version, runs its tests, packs the author tools
+([In your own repository](./docs/tools.md#in-your-own-repository)), and attaches
+`build-ui.hpi`, `build-ui-tools.tar.gz` and the SHA-256 of each to the
+Release. While the version is below
+1.0, a breaking change raises the minor version; 1.0 needs a commit with a
+`Release-As: 1.0.0` footer. A `v*` tag pushed by hand also starts `release`.
+
+The `release-please` workflow needs the repository setting *Allow GitHub
+Actions to create and approve pull requests* (Settings » Actions » General).
+
+No release has been cut yet (2026-12-09). `CI` and `security` run on every
+push to `main` and pass there. On commit bb75bf9, CI run 48419856041 passed
+every job: the plugin on 2.541.1 (Java 17) and 2.580.3 (Java 21 and 25),
+the runtime bundles, and the browser tests in Chromium, Firefox and WebKit
+on both lines. Security run 48419856018 passed both of its jobs. The `release-please` run on the same
+commit failed with "GitHub Actions is not permitted to create or approve
+pull requests": the setting in step 1 below is still off. `release` runs
+only for a tag, so it has not run yet. Before the first release:
+
+1. Check that the repository's default workflow token is read-only, and
+   turn on *Allow GitHub Actions to create and approve pull requests*.
+2. Check that the latest `CI` and `security` runs on `main` passed.
+3. Merge the `chore(release): release 0.1.0` pull request and check that the
+   Release carries `build-ui.hpi`, `build-ui-tools.tar.gz` and a checksum
+   for each.
+
+`security` lints the workflows with zizmor 1.33.1 and scans the repository's
+history for secrets with gitleaks v8.30.1. Neither found anything in run
+48419856018.

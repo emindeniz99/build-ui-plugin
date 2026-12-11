@@ -49,7 +49,7 @@ intermittent Firefox AbortError, and release-please (owner setting). CI builds 2
 suite in Chromium. The JS tooling needs Node 24 (exact patch in
 `.tool-versions`) and pnpm 12.26.0. Locally only Chromium exists
 (`CHROMIUM_EXECUTABLE_PATH`, CONTRIBUTING). Repository settings only the
-owner can change are listed in README » Release.
+owner can change are listed in CONTRIBUTING » Release.
 
 ## Decisions
 

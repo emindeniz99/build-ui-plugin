@@ -118,7 +118,7 @@ history.
   limits that check to matching remotes. Remote URLs reach the browser
   without a user or token. Needs the Git plugin and Build
   permission. A test compares its lists with Git Parameter's for
-  equivalent settings; the README lists where they differ.
+  equivalent settings; docs/data-providers.md lists where they differ.
 - Works next to Git Parameter and Active Choices on one form, and after a
   job is renamed or moved into a folder (tested).
 - `argoCdApp` (experimental: it may change or be removed in a later
@@ -264,7 +264,7 @@ history.
   holds your Jenkinsfile. From the first release on, a Release carries
   `build-ui-tools.tar.gz` with its SHA-256: unpack it, run `npm ci`, and run
   the three tools with Node 22.13 or newer and no pnpm; see "In your own
-  repository" in the README.
+  repository" in docs/tools.md.
 - Examples: a reference form, parallel environment deploys, a release form
   and a `formFrom` folder, all run by the browser test suite. While a query
   is on its way or after it failed, they say "Loading…" or "Could not load",
@@ -323,7 +323,7 @@ history.
   in WebKit, which reads `'self'` there as the frame's opaque origin.
 - Tested in Chromium, Firefox and WebKit (Playwright's builds, not Safari).
   In WebKit the frame's image requests to Jenkins carry the viewer's cookies;
-  see the README's sandbox section.
+  see the sandbox section of docs/reference.md.
 
 Known limit: with approval and the sandbox off, anyone who can push a
 Jenkinsfile can run JavaScript in the browser of every user who opens the

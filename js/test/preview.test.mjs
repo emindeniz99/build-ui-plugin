@@ -78,7 +78,7 @@ test('the form gets index.jelly markup and the shipped host.js, runtime and cont
 
 test('the description sits above the form, where Jenkins shows it', async () => {
   // An author writes the description to introduce the form. The preview drew it below the form, so the
-  // order they checked here was not the order a user reads on Jenkins (README: "Shown above the form").
+  // order they checked here was not the order a user reads on Jenkins (docs/reference.md: "Shown above the form").
   await withPreview({ target: path.join(examples, 'release.Jenkinsfile') }, async ({ url }) => {
     const text = await (await fetch(url)).text();
     const order = ['<div class="jenkins-form-label">RELEASE</div>', '<div class="jenkins-form-description">Tag a new version.</div>',
@@ -252,7 +252,7 @@ test('a fixture keyword the preview does not read is refused with the place and 
 });
 
 test('an answer for a shipped provider that lacks a field Jenkins always sends gets a warning', async () => {
-  // The examples' own fixture had no gitRefs "total": a form that pages with it (README » Data providers)
+  // The examples' own fixture had no gitRefs "total": a form that pages with it (docs/data-providers.md)
   // worked on Jenkins and threw in the preview, where the author looks first.
   const ref = { name: 'main', sha: '3f2a9c1', repository: 'https://git.example.com/app.git' };
   const run = { number: 7, displayName: '#7', description: null, result: null, building: true, timestamp: 0, duration: 0, url: 'job/preview/7/' };
@@ -278,10 +278,10 @@ test('an answer for a shipped provider that lacks a field Jenkins always sends g
   // What the repository shows as a data file must not warn itself.
   const data = path.join(examples, 'preview-data.json');
   assert.deepEqual(fixtureWarnings(JSON.parse(readFileSync(data, 'utf8')), 'preview-data.json'), []);
-  const readme = readFileSync(at('../../README.md'), 'utf8');
-  const blocks = [...readme.slice(readme.indexOf('### Preview a form locally')).matchAll(/```json\n([\s\S]*?)```/g)];
-  assert.ok(blocks.length >= 2, 'the README shows data files');
-  for (const [, block] of blocks) assert.deepEqual(fixtureWarnings(JSON.parse(block), 'README'), [], block);
+  const tools = readFileSync(at('../../docs/tools.md'), 'utf8');
+  const blocks = [...tools.slice(tools.indexOf('## Preview a form locally')).matchAll(/```json\n([\s\S]*?)```/g)];
+  assert.ok(blocks.length >= 2, 'docs/tools.md shows data files');
+  for (const [, block] of blocks) assert.deepEqual(fixtureWarnings(JSON.parse(block), 'docs/tools.md'), [], block);
 
   // The terminal gets the warning when the preview starts, and the page lists it with the checker's findings.
   const dir = tempDir({

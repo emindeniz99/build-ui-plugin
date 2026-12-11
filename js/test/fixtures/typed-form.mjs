@@ -1,5 +1,5 @@
 // @ts-check
-// A form module typed with build-ui.d.ts, as the README shows it.
+// A form module typed with build-ui.d.ts, as docs/tools.md shows it.
 
 /** @typedef {{ branch: string, tag?: string }} Config */
 
@@ -12,7 +12,7 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
     useEffect(() => {
       ui.query('gitRefs', { job: ui.job, tags: 'v*', sort: 'version-desc' }, { signal })
         .then((refs) => setTags(refs.tags.map((t) => t.name)), () => {})
-      // The README's paging example: one repository, a search, a page, and whether another exists.
+      // The paging example of docs/data-providers.md: one repository, a search, a page, and whether another exists.
       ui.query('gitRefs', { job: ui.job, repository: '*/tools.git', tags: 'v*', search: 'rc',
         sort: 'version-desc', offset: 50, limit: 50 })
         .then((page) => 100 < page.total.tags, () => {})

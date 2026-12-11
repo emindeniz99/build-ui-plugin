@@ -90,7 +90,7 @@ unclassified:
 The three switches are `requireApproval`, `sandboxAll` and
 `allowEvalRuntimes`. All are off by default [`BuildUiConfiguration`,
 `ConfigurationAsCodeTest`]. The lists are `argoCdServers` and `dataSources`.
-The README shows their YAML under "Data providers", and
+[Data providers](./data-providers.md) shows their YAML, and
 `ConfigurationAsCodeTest` applies those blocks.
 
 ### Require approval of form code (`requireApproval`)
