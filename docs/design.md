@@ -1834,8 +1834,14 @@ configured source make:
   what fails by the name of the work and the server ("asking data source
   'pods'", "listing refs of <URL without its user part>"). The first
   failure logs one WARNING, "... started to fail: <the browser's
-  message>"; a request that gave up after 20 s on a call that hangs counts
-  as one ("no answer after 20 s"), unless the request spent its time on an
+  message>", followed by its chain of causes as at FINE (since round 5:
+  before, the WARNING held only the browser's message, which for a Git
+  remote read "(GitException)", and the cause was at FINE, which nobody
+  has on when an outage starts; Tested: `SharedCallsTest`). A failure
+  whose JDK message would quote a secret, a header value that HTTP cannot
+  send, is rebuilt without its cause in `HttpJson`, so neither line gets
+  it. A request that gave up after 20 s on a call that hangs counts as one
+  ("no answer after 20 s"), unless the request spent its time on an
   earlier call. One INFO, "... works again", follows the first answer that
   comes at least 10 s after the last failure, so one argument that fails
   among others that work does not fill the log. Every failed call is at

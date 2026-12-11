@@ -47,8 +47,9 @@ import org.springframework.security.core.Authentication;
  *       connection still hangs;</li>
  *   <li>a failure is remembered for {@link #FAILURE_MILLIS}, so a server that
  *       is down gets one call per period and not one per viewer;</li>
- *   <li>the log gets one WARNING when a server starts to fail and one INFO
- *       when it works again, and the cause of each failed call at FINE.</li>
+ *   <li>the log gets one WARNING with its causes when a server starts to
+ *       fail and one INFO when it works again, and the causes of each failed
+ *       call at FINE.</li>
  * </ul>
  *
  * <p>The answer does not depend on who asks: callers check permissions before
@@ -324,7 +325,8 @@ final class SharedCalls<T> {
      */
     private void failed(String what, String message, Throwable failure) {
         if (failing.put(what, System.currentTimeMillis()) == null) {
-            LOGGER.warning(() -> oneLine(what + " started to fail: " + message)
+            // With its causes: an admin who reads only this line should learn why, not only that.
+            LOGGER.warning(() -> oneLine(what + " started to fail: " + message) + causes(failure)
                     + ". Its next failures are logged at FINE until it works again.");
         }
         LOGGER.fine(() -> oneLine(what + " failed: " + message) + causes(failure));

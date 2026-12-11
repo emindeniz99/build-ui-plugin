@@ -221,9 +221,10 @@ item can query:
 environment, out of the browser.
 
 When a data source, an ArgoCD server or a Git remote starts to fail, the
-controller log gets one WARNING with the message the form shows, and one
-INFO when it works again. For the cause of each failed call, such as which
-certificate Jenkins refused, add a log recorder for
+controller log gets one WARNING with the message the form shows and the
+chain of causes behind it, and one INFO when it works again. For the causes
+of each later failed call, such as which certificate Jenkins refused, add a
+log recorder for
 `io.jenkins.plugins.buildui` at `FINE` under *Manage Jenkins* » *System
 Log*. A URL in the log has no user name, password or query. An answer about
 one request, such as HTTP 404 for a name the server does not have, is at

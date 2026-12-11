@@ -194,9 +194,10 @@ history.
   refuses an `x-git-ref` or `formFrom` value, because no repository and no
   queue could check it there; the build's own page checks it as before.
 - The controller log says when a data source, an ArgoCD server or a Git
-  remote starts to fail (one WARNING) and when it works again (one INFO).
-  A log recorder for `io.jenkins.plugins.buildui` at `FINE` shows the cause
-  of each failed call; a URL in it has no user name, password or query.
+  remote starts to fail (one WARNING, with the chain of causes) and when it
+  works again (one INFO). A log recorder for `io.jenkins.plugins.buildui`
+  at `FINE` shows the causes of each failed call; a URL in either line has
+  no user name, password or query.
   One INFO names the job and the form whose code waits for approval. A
   build the queue refuses or cancels is one WARNING line, even when a
   property name in its value holds a line break.

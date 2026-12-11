@@ -356,6 +356,25 @@ class SharedCallsTest {
     }
 
     @Test
+    void theWarningThatAServerStartedToFailNamesTheCauses() {
+        // The WARNING said what the form shows, such as "could not list refs of <URL> (GitException)", and the
+        // cause that tells an admin what to fix (a refused connection, a host that does not resolve) was at FINE
+        // only, which nobody has on when the outage starts.
+        try (LogRecorder log = new LogRecorder().record(SharedCalls.class, Level.WARNING).capture(100)) {
+            assertThrows(IllegalArgumentException.class, () -> calls.get("refs", "listing refs of https://git.example.com/app.git", JENKINS, () -> {
+                throw new IllegalArgumentException("could not list refs of https://git.example.com/app.git: unknown host",
+                        new java.io.IOException("https://deploy:s3cret@git.example.com/app.git: cannot open git-upload-pack",
+                                new java.net.UnknownHostException("git.example.com")));
+            }));
+            assertEquals(List.of("WARNING listing refs of https://git.example.com/app.git started to fail:"
+                    + " could not list refs of https://git.example.com/app.git: unknown host"
+                    + "; java.io.IOException: https://git.example.com/app.git: cannot open git-upload-pack"
+                    + "; java.net.UnknownHostException: git.example.com."
+                    + " Its next failures are logged at FINE until it works again."), lines(log, Level.WARNING));
+        }
+    }
+
+    @Test
     void anAnswerAboutOneRequestIsNotLoggedAsTheServerFailing() {
         // A form that asks for an application that does not exist gets 404. ArgoCD works; a WARNING
         // would send an administrator to look for an outage that is a typing error in a Jenkinsfile.
