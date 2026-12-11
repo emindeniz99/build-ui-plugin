@@ -44,6 +44,33 @@ test.describe('accessibility', () => {
     expect(await axe(page)).toEqual([]);
   });
 
+  test('a form that comes back after a refused submit, with the reason above it, has no axe violations', async ({ page, request }) => {
+    await pipelineJob(request, 'a11y-refused', `
+      pipeline { agent none
+        parameters { uiParameter(name: 'CFG', runtime: 'none', defaultJson: '{"name":"start"}',
+          schema: '{"type":"object","properties":{"name":{"type":"string","maxLength":5}}}',
+          module: '''export default function mount({ root, ui }) {
+            root.innerHTML = '<label>Name <input></label>'
+            const input = root.querySelector('input')
+            input.value = ui.value.name
+            input.addEventListener('input', () => ui.setValue({ name: input.value }))
+          }''') }
+        stages { stage('s') { steps { echo 'ok' } } } }`);
+    await build(request, 'a11y-refused');
+    await page.goto('job/a11y-refused/build?delay=0sec');
+    const input = page.locator('.build-ui-root').getByLabel('Name');
+    await input.fill('far too long');
+    const [answer] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/job/a11y-refused/build')),
+      page.getByRole('button', { name: 'Build', exact: true }).click(),
+    ]);
+    expect(answer.status()).toBe(400);
+    await page.goBack();
+    await expect(input).toHaveValue('far too long');
+    await expect(page.locator('.build-ui-refused')).toBeVisible();
+    expect(await axe(page)).toEqual([]);
+  });
+
   test('the schema-form runtime produces an accessible form', async ({ page, request }) => {
     await pipelineJob(request, 'a11y-schema', `
       pipeline { agent none

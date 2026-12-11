@@ -318,15 +318,27 @@ class UiParameterTest {
     void theFormPageIsToldOfARefusedSubmitUntilASubmitIsAccepted() throws Exception {
         strictJob();
         JenkinsRule.WebClient wc = browser();
-        assertTrue(wc.goTo("job/strict/build?delay=0sec").getWebResponse().getContentAsString().contains("data-refused=\"false\""));
+        String fresh = wc.goTo("job/strict/build?delay=0sec").getWebResponse().getContentAsString();
+        assertTrue(fresh.contains("data-refused=\"false\""), fresh);
+        assertFalse(fresh.contains("build-ui-refused"), fresh);
 
-        assertEquals(400, submitAsBrowser(wc, "job/strict/build?delay=0sec", "{\"a\":1}").getStatusCode());
-        assertTrue(wc.goTo("job/strict/build?delay=0sec").getWebResponse().getContentAsString().contains("data-refused=\"true\""));
+        // The key holds markup: the reason quotes what was sent, and the form's page must show it as text.
+        assertEquals(400, submitAsBrowser(wc, "job/strict/build?delay=0sec", "{\"<em>x\":1}").getStatusCode());
+        String refused = wc.goTo("job/strict/build?delay=0sec").getWebResponse().getContentAsString();
+        assertTrue(refused.contains("data-refused=\"true\""), refused);
+        // The 400 page said why; whoever comes back to the form still reads it there.
+        assertTrue(refused.contains("build-ui-refused"), refused);
+        assertTrue(refused.contains("Invalid value for parameter 'CONFIG': /&lt;em>x: no value is allowed here"), refused);
+        assertFalse(refused.contains("<em>x"), refused);
         // Another browser, another session: nothing of its own was refused.
-        assertTrue(browser().goTo("job/strict/build?delay=0sec").getWebResponse().getContentAsString().contains("data-refused=\"false\""));
+        String other = browser().goTo("job/strict/build?delay=0sec").getWebResponse().getContentAsString();
+        assertTrue(other.contains("data-refused=\"false\""), other);
+        assertFalse(other.contains("build-ui-refused"), other);
 
         assertTrue(submitAsBrowser(wc, "job/strict/build?delay=0sec", "{}").getStatusCode() < 400);
-        assertTrue(wc.goTo("job/strict/build?delay=0sec").getWebResponse().getContentAsString().contains("data-refused=\"false\""));
+        String accepted = wc.goTo("job/strict/build?delay=0sec").getWebResponse().getContentAsString();
+        assertTrue(accepted.contains("data-refused=\"false\""), accepted);
+        assertFalse(accepted.contains("build-ui-refused"), accepted);
         j.waitUntilNoActivity();
     }
 

@@ -115,7 +115,16 @@ Lifecycle rules:
    - The controller remembers a refusal in the HTTP session: the job's
      full name, set when `InvalidValueException` answers a browser, removed
      when a value submitted from a form is accepted. `index.jelly` renders
-     `data-refused` from it.
+     `data-refused` from it. Next to the name the session keeps the reason
+     as the 400 page showed it (one line, at most 2000 characters), set and
+     removed with it; while the form is marked refused, `index.jelly` shows
+     it above the form, outside the form's root, escaped like any text
+     there (Tested: `UiParameterTest`, with a reason that holds markup;
+     `e2e/host.spec.mjs` and an axe check in `e2e/accessibility.spec.mjs`).
+     Before, whoever came back to the form saw what they had entered but
+     not what was wrong with it (round-3 author review, AUTHOR-1 and
+     R3-AUTHOR-3). With two `uiParameter`s on one form, each shows the
+     reason, which names the parameter.
    So an accepted value stays in the tab's `sessionStorage` until the form
    loads again in that tab or the tab closes, and is never put back. The
    panel's rule was "store on a refused submit only"; storing earlier and
@@ -1570,12 +1579,17 @@ configured source make:
   2026-12-10: on the job's own `build` and `buildWithParameters` the
   request skips a ref check it may not make, because `RefGuard` checks
   every queued value without those limits. The request counts as one of
-  those two only when its last ancestor is the job. Every other request
-  keeps refusing: an `input` step has no queue item, and an endpoint of
-  another plugin is not known to queue (Tested:
+  those two only when its last ancestor is the job and its URL ends in
+  `/build` or `/buildWithParameters`, with or without a trailing slash,
+  read as `onlyLooks()` reads it. Every other request keeps refusing: an
+  `input` step has no queue item, and an endpoint of another plugin is not
+  known to queue, also a `do` method on a job class of another plugin,
+  whose last ancestor is the job as well (round-3 security review, Q1)
+  (Tested:
   `GitRefsProviderTest.aBuildStartedWhileCallsArePausedIsCheckedInTheQueueAndNotRefused`,
-  `anInputStepRefusesATagItCannotCheckWhileCallsArePaused`; each fails
-  when its half of the rule is removed). Cost: a wrong ref is then
+  `anInputStepRefusesATagItCannotCheckWhileCallsArePaused`,
+  `anotherEndpointOnTheJobRefusesATagItCannotCheckWhileCallsArePaused`;
+  each fails when its part of the rule is removed). Cost: a wrong ref is then
   refused in the queue and not on the form's page; the job's page lists
   the refusal afterwards (section 5, `Refusals`).
 - An `input` step can be answered from a page that names no job: another

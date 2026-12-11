@@ -4,6 +4,7 @@ import hudson.model.Job;
 import hudson.model.Run;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import jenkins.model.Jenkins;
@@ -27,6 +28,13 @@ public class InvalidValueException extends IllegalArgumentException implements H
      * set, the form's page puts back what the user had entered ({@link UiParameterDefinition#isRefused()}).
      */
     static final String REFUSED = "build-ui.refused";
+
+    /**
+     * Session attribute set and removed with {@link #REFUSED}: the reason as the error page showed it, one line and
+     * cut to {@link #MAX_ON_PAGE} characters. The form's page shows it above the form it puts back
+     * ({@link UiParameterDefinition#getRefusedReason()}).
+     */
+    static final String REFUSED_REASON = "build-ui.refused-reason";
 
     /** Core's error view repeats the message in an X-Error header, and Jetty allows 8 KB for all response headers. */
     private static final int MAX_ON_PAGE = 2000;
@@ -60,7 +68,10 @@ public class InvalidValueException extends IllegalArgumentException implements H
         Run<?, ?> run = req.findAncestorObject(Run.class);
         Job<?, ?> job = req.findAncestorObject(Job.class);
         if (job != null) {
-            req.getSession().setAttribute(REFUSED, job.getFullName());
+            HttpSession session = req.getSession();
+            session.setAttribute(REFUSED, job.getFullName());
+            // The restored form shows the reason without the sentence below: there it is already back.
+            session.setAttribute(REFUSED_REASON, message);
             // Core's page has no word that Back works. Said only where it does: a job's form, Build with
             // Parameters or an input step's, posts its fields as "json", and with the mark set above the form
             // puts back what was entered. A link or a typed URL (buildWithParameters?X=...) has no form to go back to.
