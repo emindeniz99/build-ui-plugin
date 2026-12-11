@@ -13,6 +13,11 @@ frontend build step.
 on *Build with Parameters*, in Jenkins's default theme and in the Dark Theme
 plugin's theme (shown when your browser prefers dark).
 
+**For administrators:** [docs/admin.md](./docs/admin.md) says what the
+plugin adds to a controller, what each setting risks, what the controller
+limits and logs, and how to take the plugin out again.
+[docs/security.md](./docs/security.md) says who is trusted with what.
+
 ## Why
 
 - **Problem:** Jenkins jobs need build forms that react to the user: hide a
