@@ -346,7 +346,16 @@ did not mount and the test failed; with the fixed file served to Chromium
   cut, a reason of about 20 KB (600 unknown properties) answered 500,
   because Jetty allows 8 KB for all response headers. Core's view has no
   place for a link, so the way back is the breadcrumb to the job or run, or
-  the browser's Back button.
+  the browser's Back button. Core's page says only "Error" and the reason,
+  so after the cut the plugin adds "Go back to the form: it keeps what you
+  entered." when the request names a job and carries the `json` field
+  that the job's form and an `input` step's form post (Tested,
+  `UiParameterTest`). A request without it, such as a `buildWithParameters`
+  call that asks for `text/html`, has no form to go back to and gets no
+  such sentence. The sentence is still wrong where rule 7 of section 2
+  puts nothing back: in the Build dialog of the "New job page" experiment
+  and for a parameter shown only as the JSON field, where the browser's
+  own form restore decides (Assumption: not measured).
 - `x-git-ref` is checked before the build starts, never under the queue
   lock. `Queue.schedule2` calls every `QueueDecisionHandler` with the lock
   for the whole queue held (Fact: jenkins-core 2.541.1 bytecode), and listing
@@ -386,6 +395,14 @@ did not mount and the test failed; with the fixed file served to Chromium
   the message, which may quote a URL with its token. A cause is shown as
   its own short description, which can name an upstream job. `RefusalsTest`
   (JenkinsRule, 5 tests).
+- Each message starts with the JSON Pointer of what failed. A missing
+  required property is reported at its own pointer and named by its
+  `title` where its schema has a non-empty one: `/reason: Reason for the
+  deploy is required`, else `/env: is required` (Tested: `SchemaTest`,
+  `js/test/preview.test.mjs`, one set of lines for both). Before, it read
+  `/: is missing required property 'reason'`: the pointer named the whole
+  value and the message the key, while `schema-form` labels the field with
+  its title (round 3, R3-UX-3). Other messages keep the pointer alone.
 - Limits: 256 KiB per document, nesting depth 32, 1000 array items, 1000
   object properties, no duplicate keys, patterns up to 256 characters. All
   patterns of one document share a 50 ms budget: a per-string budget let a

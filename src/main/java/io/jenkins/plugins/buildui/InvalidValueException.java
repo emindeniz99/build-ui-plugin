@@ -31,6 +31,9 @@ public class InvalidValueException extends IllegalArgumentException implements H
     /** Core's error view repeats the message in an X-Error header, and Jetty allows 8 KB for all response headers. */
     private static final int MAX_ON_PAGE = 2000;
 
+    /** Appended to the page's message where Back leads to a form that puts the entered value back. */
+    static final String BACK_KEEPS_INPUT = " Go back to the form: it keeps what you entered.";
+
     public InvalidValueException(String message) {
         super(message);
     }
@@ -53,12 +56,19 @@ public class InvalidValueException extends IllegalArgumentException implements H
         // which can hold text from the value. Shown under the run (input step) or the job, so the breadcrumbs lead
         // back to it. The message goes into a header too, so it is one line.
         String message = getMessage().replaceAll("\\p{Cntrl}", " ");
-        req.setAttribute("message", message.length() > MAX_ON_PAGE ? message.substring(0, MAX_ON_PAGE) + "…" : message);
+        message = message.length() > MAX_ON_PAGE ? message.substring(0, MAX_ON_PAGE) + "…" : message;
         Run<?, ?> run = req.findAncestorObject(Run.class);
         Job<?, ?> job = req.findAncestorObject(Job.class);
         if (job != null) {
             req.getSession().setAttribute(REFUSED, job.getFullName());
+            // Core's page has no word that Back works. Said only where it does: a job's form, Build with
+            // Parameters or an input step's, posts its fields as "json", and with the mark set above the form
+            // puts back what was entered. A link or a typed URL (buildWithParameters?X=...) has no form to go back to.
+            if (req.getParameter("json") != null) {
+                message += (message.endsWith(".") || message.endsWith("…") ? "" : ".") + BACK_KEEPS_INPUT;
+            }
         }
+        req.setAttribute("message", message);
         rsp.forward(Jenkins.get(), (run != null ? run.getUrl() : job != null ? job.getUrl() : "") + "error", req);
     }
 }

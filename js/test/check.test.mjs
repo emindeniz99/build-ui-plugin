@@ -518,7 +518,7 @@ test('a default that fails its schema is a warning that names the messages and t
   // A warning, not an error: a job that people start only from its form may have no valid default on purpose (TICKET).
   assert.deepEqual(p.map(([level, line, message]) => [level, line, message.split('. Jenkins ')[0]]), [
     ['warning', 11, "uiParameter 'DEPLOY': defaultJson fails the schema: /branch: must have at least 1 character; /services: must have at least 1 item"],
-    ['warning', 13, "uiParameter 'TICKET': the default {} (no defaultJson) fails the schema: /: is missing required property 'ticket'"],
+    ['warning', 13, "uiParameter 'TICKET': the default {} (no defaultJson) fails the schema: /ticket: is required"],
     // Java and JavaScript regular expressions differ, so a pattern miss alone is worded as "may".
     ['warning', 20, "uiParameter 'VERSION': defaultJson may fail the schema: /tag: must match ^v[0-9]+$ (may differ on the controller, which runs pattern as a Java regular expression)"],
   ]);
@@ -553,7 +553,7 @@ test('a formFrom folder gets the same default check, with the file names', async
     uiParameter(name: 'C', formFrom: 'forms/fine')`, { root });
   assert.deepEqual(p.map((x) => [x.level, x.message.split('. Jenkins ')[0]]), [
     ['warning', `uiParameter 'A': forms/both/default.json: default.json fails the schema: /env: must be one of ["dev","prod"]`],
-    ['warning', `uiParameter 'B': forms/none: the default {} (no default.json) fails the schema: /: is missing required property 'env'`],
+    ['warning', `uiParameter 'B': forms/none: the default {} (no default.json) fails the schema: /env: is required`],
   ]);
   assert.match(p[0].message, REFUSED);
 });

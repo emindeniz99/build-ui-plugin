@@ -615,8 +615,8 @@ class FormFromTest {
         WorkflowJob job = j.createProject(WorkflowJob.class, "p");
         job.setDefinition(new CpsScmFlowDefinition(scm(), "Jenkinsfile"));
         WorkflowRun run = j.buildAndAssertStatus(Result.FAILURE, job);
-        j.assertLogContains("Parameter 'CFG' has no value in this build, and its default fails the schema: /: is missing"
-                + " required property 'n'. Change default.json in 'forms/cfg' so that it passes the schema", run);
+        j.assertLogContains("Parameter 'CFG' has no value in this build, and its default fails the schema: /n: is required."
+                + " Change default.json in 'forms/cfg' so that it passes the schema", run);
         j.assertLogNotContains("CFG={}", run);
     }
 

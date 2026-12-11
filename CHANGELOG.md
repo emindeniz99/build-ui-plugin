@@ -48,7 +48,14 @@ history.
 - A browser whose value the controller refuses gets the reason as a page in
   Jenkins's layout, under the job or the paused build, still with HTTP 400.
   Before, it got one line of plain text on an empty page. Scripts and
-  other clients that do not ask for `text/html` keep the plain text.
+  other clients that do not ask for `text/html` keep the plain text. After
+  a refused form, the page says "Go back to the form: it keeps what you
+  entered."
+- A missing required property is named at its own place in the value, by
+  the title its field is labelled with where the schema gives one:
+  `/reason: Reason for the deploy is required`, or `/env: is required`.
+  Before, it read `/: is missing required property 'env'`. Jenkins, the
+  checker and the preview word it the same.
 - After a refused submit, the form opens again with what the user had
   entered, from the Back button or from the job's page, in a sandboxed frame
   too. Before, it opened with the default. The page keeps the submitted JSON
@@ -152,7 +159,9 @@ history.
   remote starts to fail (one WARNING) and when it works again (one INFO).
   A log recorder for `io.jenkins.plugins.buildui` at `FINE` shows the cause
   of each failed call; a URL in it has no user name, password or query.
-  One INFO names the job and the form whose code waits for approval.
+  One INFO names the job and the form whose code waits for approval. A
+  build the queue refuses or cancels is one WARNING line, even when a
+  property name in its value holds a line break.
 - `gitRefs` fetches and holds branches and tags only, never a host's pull
   request refs, and its cache holds at most 200 000 refs.
 - Other plugins can add providers and a `formFrom` reader, and serve

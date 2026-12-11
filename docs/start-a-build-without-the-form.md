@@ -130,7 +130,7 @@ Other values and their answers, all with status 400:
 
 | Value sent | Answer |
 |---|---|
-| `{"notify": true}` | `Invalid value for parameter 'BUILD_CONFIG': /: is missing required property 'branch'` |
+| `{"notify": true}` | `Invalid value for parameter 'BUILD_CONFIG': /branch: is required` |
 | `{"branch": "main", "debug": true}` | `Invalid value for parameter 'BUILD_CONFIG': /debug: no value is allowed here` |
 | `main` | `Invalid value for parameter 'BUILD_CONFIG': value of BUILD_CONFIG is not valid JSON: Unrecognized token 'main': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')` |
 
@@ -146,7 +146,7 @@ fi
 
 ```text
 curl: (22) The requested URL returned error: 400
-Invalid value for parameter 'BUILD_CONFIG': /: is missing required property 'branch'
+Invalid value for parameter 'BUILD_CONFIG': /branch: is required
 Jenkins refused the build
 ```
 

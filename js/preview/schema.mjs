@@ -44,6 +44,8 @@ function matchesType(type, v) {
 }
 
 const where = (at) => `${at === '' ? '/' : at}: `;
+/** The JSON Pointer of property `key` of the value at `at`. */
+const childOf = (at, key) => `${at}/${key.replaceAll('~', '~0').replaceAll('/', '~1')}`;
 const int = (n) => Math.trunc(Number(n));
 /** "1 character", "2 characters", as the controller writes it. */
 const count = (n, one, many) => `${int(n)} ${int(n) === 1 ? one : many}`;
@@ -96,12 +98,15 @@ function check(s, v, at, errors) {
     const size = Object.keys(v).length;
     if ('minProperties' in s && size < int(s.minProperties)) errors.push(`${where(at)}must have at least ${count(s.minProperties, 'property', 'properties')}`);
     if ('maxProperties' in s && size > int(s.maxProperties)) errors.push(`${where(at)}must have at most ${count(s.maxProperties, 'property', 'properties')}`);
-    for (const name of s.required ?? []) {
-      if (!Object.hasOwn(v, name)) errors.push(`${where(at)}is missing required property '${name}'`);
-    }
     const props = isObject(s.properties) ? s.properties : {};
+    for (const name of s.required ?? []) {
+      if (Object.hasOwn(v, name)) continue;
+      // At the missing property's own pointer, named by its title where it has one, as the controller words it.
+      const title = Object.hasOwn(props, name) && isObject(props[name]) ? props[name].title : undefined;
+      errors.push(`${where(childOf(at, name))}${typeof title === 'string' && title !== '' ? `${title} is required` : 'is required'}`);
+    }
     for (const [key, child] of Object.entries(v)) {
-      const pointer = `${at}/${key.replaceAll('~', '~0').replaceAll('/', '~1')}`;
+      const pointer = childOf(at, key);
       if (Object.hasOwn(props, key)) check(props[key], child, pointer, errors);
       else if ('additionalProperties' in s) check(s.additionalProperties, child, pointer, errors);
     }
@@ -111,7 +116,8 @@ function check(s, v, at, errors) {
 /**
  * Checks a parsed value against a schema the controller accepts (check.mjs's
  * checkSchema reports the ones it refuses). Returns one message per
- * violation, each prefixed with a JSON Pointer, in the controller's order.
+ * violation, each prefixed with a JSON Pointer (of the missing property for
+ * `required`), in the controller's order.
  */
 export function validate(schema, value) {
   const errors = [];

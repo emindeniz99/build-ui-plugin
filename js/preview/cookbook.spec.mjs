@@ -58,7 +58,7 @@ const interactions = {
     // No ticket yet: the person reads why, and the controller would refuse the build.
     await expect(page.locator('.problem')).toHaveText('A production deploy needs a ticket such as OPS-1234.');
     await expect(panel(page, 'DEPLOY')).toHaveAttribute('data-valid', 'false');
-    await expect(panel(page, 'DEPLOY').locator('.preview-errors li')).toHaveText(["/: is missing required property 'ticket'"]);
+    await expect(panel(page, 'DEPLOY').locator('.preview-errors li')).toHaveText(['/ticket: is required']);
     await page.locator('input[name="ticket"]').fill('OPS-12');
     await expect(page.locator('.problem')).toHaveCount(0);
     await expect.poll(() => value(page, 'DEPLOY')).toEqual({ environment: 'production', ticket: 'OPS-12' });

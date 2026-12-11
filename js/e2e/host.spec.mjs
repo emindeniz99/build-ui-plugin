@@ -151,7 +151,9 @@ for (const sandbox of [false, true]) {
     expect(await submit()).toBe(400);
     // Jenkins's own page: the reason, the job in the breadcrumbs, nothing of the form.
     await expect(page.getByRole('heading', { name: 'Error' })).toBeVisible();
-    await expect(page.locator('#main-panel')).toContainText("Invalid value for parameter 'CFG': /name: must have at most 5 characters");
+    // It says that Back keeps the input, which the next step shows to be true.
+    await expect(page.locator('#main-panel')).toContainText("Invalid value for parameter 'CFG': /name: must have at most 5 characters."
+      + ' Go back to the form: it keeps what you entered.');
     await expect(page.locator('.build-ui-root')).toHaveCount(0);
 
     await page.goBack();

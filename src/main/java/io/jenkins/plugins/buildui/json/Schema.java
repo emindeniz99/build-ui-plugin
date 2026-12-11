@@ -58,7 +58,7 @@ public final class Schema {
         return root;
     }
 
-    /** Returns one message per violation, each prefixed with a JSON Pointer to the value. */
+    /** Returns one message per violation, each prefixed with a JSON Pointer to the value, or to a missing required property. */
     public List<String> validate(JsonNode value) {
         List<String> errors = new ArrayList<>();
         validate(root, value, "", errors, new Budget(patterns, System.nanoTime() + PATTERN_BUDGET_NANOS));
@@ -267,18 +267,22 @@ public final class Schema {
         if (s.has("maxProperties") && v.size() > s.get("maxProperties").asInt()) {
             errors.add(where(at) + "must have at most " + count(s.get("maxProperties").asInt(), "property", "properties"));
         }
+        JsonNode props = s.path("properties");
         if (s.has("required")) {
             for (JsonNode name : s.get("required")) {
                 if (!v.has(name.asText())) {
-                    errors.add(where(at) + "is missing required property '" + name.asText() + "'");
+                    // At the missing property's own pointer, named by its title where it has one: schema-form
+                    // labels the field with the title, so that is the word the person filling it in knows.
+                    JsonNode title = props.path(name.asText()).path("title");
+                    errors.add(where(childPointer(at, name.asText()))
+                            + (title.isTextual() && !title.asText().isEmpty() ? title.asText() + " is required" : "is required"));
                 }
             }
         }
-        JsonNode props = s.path("properties");
         JsonNode extra = s.get("additionalProperties");
         for (Iterator<Map.Entry<String, JsonNode>> it = v.properties().iterator(); it.hasNext(); ) {
             Map.Entry<String, JsonNode> e = it.next();
-            String child = at + "/" + e.getKey().replace("~", "~0").replace("/", "~1");
+            String child = childPointer(at, e.getKey());
             if (props.has(e.getKey())) {
                 validate(props.get(e.getKey()), e.getValue(), child, errors, budget);
             } else if (extra != null) {
@@ -342,6 +346,11 @@ public final class Schema {
         if (v.isObject()) return "object";
         if (v.isArray()) return "array";
         return "null";
+    }
+
+    /** The JSON Pointer of property {@code key} of the value at {@code at}. */
+    private static String childPointer(String at, String key) {
+        return at + "/" + key.replace("~", "~0").replace("/", "~1");
     }
 
     private static String where(String at) {

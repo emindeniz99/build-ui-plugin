@@ -55,7 +55,26 @@ class SchemaTest {
 
     @Test
     void rejectsAMissingRequiredFieldBecauseTheBuildRelyOnIt() {
-        assertEquals(List.of("/: is missing required property 'services'"), errors(BUILD, "{\"branch\":\"main\"}"));
+        assertEquals(List.of("/services: is required"), errors(BUILD, "{\"branch\":\"main\"}"));
+    }
+
+    @Test
+    void namesAMissingPropertyByItsPointerAndByTheTitleItsFieldIsLabelledWith() {
+        // "/: is missing required property 'reason'" pointed at the whole value and named a key the person
+        // never saw: schema-form labels a field with its title (round 3, R3-UX-3). js/test/preview.test.mjs
+        // holds the same lines: the preview and the checker must say what Jenkins says.
+        String schema = """
+                {"type":"object","required":["env","reason","a/b~c","blank","count","nested"],
+                 "properties":{
+                   "env":{"type":"string"},
+                   "reason":{"type":"string","title":"Reason for the deploy"},
+                   "blank":{"title":""},
+                   "count":{"title":3},
+                   "nested":{"type":"object","required":["ticket"],"properties":{"ticket":{"title":"Ticket"}}}}}""";
+        assertEquals(List.of("/env: is required", "/reason: Reason for the deploy is required", "/a~1b~0c: is required",
+                "/blank: is required", "/count: is required", "/nested: is required"), errors(schema, "{}"));
+        assertEquals(List.of("/nested/ticket: Ticket is required"),
+                errors(schema, "{\"env\":\"x\",\"reason\":\"y\",\"a/b~c\":1,\"blank\":1,\"count\":1,\"nested\":{}}"));
     }
 
     @Test

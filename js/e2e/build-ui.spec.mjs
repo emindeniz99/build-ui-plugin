@@ -90,7 +90,7 @@ test('a module that throws shows the error and the JSON textarea still builds', 
 
   await textarea.fill('{}');
   await page.getByRole('button', { name: 'Build', exact: true }).click();
-  await expect(page.locator('body')).toContainText("is missing required property 'x'");
+  await expect(page.locator('body')).toContainText('/x: is required');
 
   await page.goto('job/broken/build?delay=0sec');
   await page.locator('textarea.build-ui-value').fill('{"x": 42}');

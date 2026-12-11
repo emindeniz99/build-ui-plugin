@@ -23,7 +23,7 @@ class DefaultInBuildTest {
 
     static final String SCHEMA = "{\"type\":\"object\",\"required\":[\"env\"],\"properties\":{\"env\":{\"type\":\"string\"}}}";
     static final String REASON = "Parameter 'CFG' has no value in this build, and its default fails the schema:"
-            + " /: is missing required property 'env'. Change defaultJson in the Jenkinsfile so that it passes the schema,"
+            + " /env: is required. Change defaultJson in the Jenkinsfile so that it passes the schema,"
             + " or start the build with a value for CFG.";
 
     private JenkinsRule j;
