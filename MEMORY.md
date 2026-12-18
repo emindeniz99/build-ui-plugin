@@ -28,9 +28,10 @@ Open:
   coming-from-active-choices.md); SECURITY.md "Supported versions" is the
   owner's policy call. The release.yml install-notes step runs only at a
   tag: check the first Release's notes.
-- The e2e tests for the late `mount` (page) and Abort-while-loading were
-  never seen failing without their fixes: the unit tests were, but a side
-  branch to show the e2e failing was not allowed in that session.
+- 2026-12-18: the late-`mount` (page) and Abort-while-loading e2e tests
+  failed in Chromium with their host.js fixes reverted (late mount: 2
+  queries, expected none; Abort: no POST to /submit in 10 s); Firefox and
+  WebKit were not run without the fixes. Drop this line next round.
 - The README's test counts quote CI run 48673208593 on d37408e.
 
 CI builds 2.541.1 (Java 17) and 2.580.3 (Java 21 and 25), runs the
