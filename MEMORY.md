@@ -62,6 +62,12 @@ Open:
   saved the failing assertion. Next time, keep the error text and run
   with `--trace retain-on-failure`; to reproduce, run that one test
   with `--repeat-each 15` against an `hpi:run` Jenkins.
+- An e2e test that waits for the POST's answer and then calls `goto`
+  or `goBack` races the answer's own page: WebKit said "interrupted by
+  another navigation" and Chromium "Not attached to an active page"
+  (CI, 2026-12-18, once each). The submit helpers now wait for the
+  refusal page with `page.waitForURL(answer.url())`; do the same in a
+  new test.
 - 2026-12-18: the late-`mount` (page) and Abort-while-loading e2e tests
   failed in Chromium with their host.js fixes reverted (late mount: 2
   queries, expected none; Abort: no POST to /submit in 10 s); Firefox and

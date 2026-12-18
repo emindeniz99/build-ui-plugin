@@ -326,6 +326,8 @@ for (const sandbox of [false, true]) {
         page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes(`/job/${name}/build`)),
         page.getByRole('button', { name: 'Build', exact: true }).click(),
       ]);
+      // The answer arrives before its page is shown; a goto or goBack in between is cut off (seen in WebKit).
+      if (answer.status() === 400) await page.waitForURL(answer.url());
       return answer.status();
     };
 
@@ -415,6 +417,8 @@ for (const sandbox of [false, true]) {
         page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes(`/job/${name}/build`)),
         page.getByRole('button', { name: 'Build', exact: true }).click(),
       ]);
+      // The answer arrives before its page is shown; a goto or goBack in between is cut off (seen in WebKit).
+      if (answer.status() === 400) await page.waitForURL(answer.url());
       return answer.status();
     };
 
@@ -509,6 +513,8 @@ test('a value kept for one form of a job is neither dropped nor put back by anot
       page.waitForResponse((r) => r.request().method() === 'POST' && url.test(r.url())),
       page.getByRole('button', { name: button, exact: true }).click(),
     ]);
+    // The answer arrives before its page is shown; a goto in between is cut off (seen in WebKit).
+    if (answer.status() === 400) await page.waitForURL(answer.url());
     return answer.status();
   };
 
