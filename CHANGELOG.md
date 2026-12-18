@@ -72,7 +72,9 @@ history.
   works meanwhile. A form still loading after
   5 s gets a button that gives up the form for the JSON field, which Build
   then sends, also in Firefox and Safari while the form's code has not
-  arrived. A form whose `mount` returns after that button can no longer
+  arrived. When the form loads after that, the button goes, so it cannot
+  throw a working form away. A form whose `mount` returns after the button
+  was pressed can no longer
   write over the JSON field or start queries: `ui.setValue` does nothing
   and `ui.query` and `ui.watch` ask nothing once the form's `signal` has
   fired.
@@ -102,7 +104,9 @@ history.
   the default. A value entered in the JSON field
   comes back as well, and a text there that is not JSON comes back as typed
   in the JSON field. The page keeps the submitted value in the browser's
-  `sessionStorage` until the form loads without a refusal, and every page
+  `sessionStorage` until the form loads without a refusal, one entry per
+  form, so Build, an input step and Rebuild never restore each other's
+  value for a parameter of the same name. Every page
   with a form or panel removes what other jobs' forms kept there before any
   form or panel code runs.
 - Forms also mount in the in-page Build dialog of Jenkins's "New job page"
@@ -184,6 +188,9 @@ history.
 - A query Jenkins refuses for a missing permission answers 403 with the
   reason as JSON, so a form's error line can name the permission to ask
   for.
+- `ui.query` refuses the ids `.` and `..` with "unknown data provider"
+  before it sends anything, so a form cannot reach another URL of the
+  plugin through them.
 - No provider accepts a URL from the browser, and credentials stay on the
   controller.
 - `gitRefs` follows the Git plugin's rules for a checkout: it uses a
@@ -260,7 +267,8 @@ history.
   that form would always submit the default. `--help` prints the usage. A
   schema error points at the line and column of its keyword. For a keyword
   it does not know, it lists the supported ones and the annotations, first
-  `title` and `description`, which label a `schema-form` field.
+  `title` and `description`, which label a `schema-form` field. Its last
+  line counts the warnings, so a reader of that line alone sees them.
 - A local preview: `pnpm --dir js preview <Jenkinsfile or
   formFrom folder>` renders the forms with the plugin's own `host.js` and
   runtimes under Jenkins's enforced CSP, answers `ui.query` from a JSON file,
