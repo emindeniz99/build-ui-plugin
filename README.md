@@ -64,10 +64,10 @@ The reference form is [`examples/reference.Jenkinsfile`](https://github.com/emin
 [`docs/design.md`](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/design.md).
 
 Browser support: CI runs the browser tests in Chromium, Firefox and WebKit
-on 2.541.1 and 2.580.3. CI uses Playwright 1.65.2's builds (Chromium 159,
-Firefox 159, WebKit 27.2); they passed with 1.64.1's builds (Chromium 156,
-Firefox 157, WebKit 27.2) and 1.56.1's (Chromium 141, Firefox 142, WebKit
-26.0) too. Nobody has tested Safari itself or
+on 2.541.1 and 2.580.3. CI uses Playwright 1.66.0's builds (Chromium 160,
+Firefox 162, WebKit 27.2); they passed with 1.65.2's builds (Chromium 159,
+Firefox 159, WebKit 27.2), 1.64.1's (Chromium 156, Firefox 157, WebKit
+27.2) and 1.56.1's (Chromium 141, Firefox 142, WebKit 26.0) too. Nobody has tested Safari itself or
 a mobile browser. Two engine differences matter to users: WebKit reports
 nothing in [report-only mode](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/reference.md#runtimes-that-need-eval-off-by-default), and
 a [sandboxed form](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/reference.md#sandboxed-forms-optional) in WebKit sends your cookies
