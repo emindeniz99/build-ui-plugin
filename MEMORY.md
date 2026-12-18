@@ -31,9 +31,6 @@ Open:
 - The e2e tests for the late `mount` (page) and Abort-while-loading were
   never seen failing without their fixes: the unit tests were, but a side
   branch to show the e2e failing was not allowed in that session.
-- host.js keys kept values by job and parameter, not by form: opening
-  another form of the job with a same-named parameter before Back drops
-  the kept value.
 - The README's test counts quote CI run 48673208593 on d37408e.
 
 CI builds 2.541.1 (Java 17) and 2.580.3 (Java 21 and 25), runs the

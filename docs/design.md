@@ -172,8 +172,16 @@ Lifecycle rules:
    POST replaces the page, and the 400 page is core's and runs no script
    of the plugin. So the work is split:
    - `host.js` keeps the textarea's JSON in `sessionStorage` at every
-     submit of the form, under `build-ui:<job>:<parameter>`, unless it is
-     longer than 256 KiB of characters, the most the controller accepts.
+     submit of the form, under `build-ui:<job>:<form>#<parameter>`, unless
+     it is longer than 256 KiB of characters, the most the controller
+     accepts. `<form>` is the path the form submits to (`/jenkins/job/x/build`,
+     `.../3/input/Approve/submit`): Build with Parameters, an input step and
+     Rebuild can each have a parameter of the same name, and before
+     2026-12-18 they shared one entry, so loading one of them dropped what
+     another had kept for its refusal (Tested, `e2e/host.spec.mjs`, "a value
+     kept for one form of a job is neither dropped nor put back by another
+     form", which failed before the change). A form reads and removes only
+     its own entry; the entries of the job's other forms stay.
      When a form loads and its root has `data-refused="true"`, the host
      puts the entry back into the textarea through `JSON.parse` and keeps
      it, so a reload of the refused form brings it back again; otherwise
@@ -225,7 +233,7 @@ Lifecycle rules:
      `e2e/accessibility.spec.mjs`). Before that, whoever came back to the
      form saw what they had entered but not what was wrong with it
      (round-3 author review, AUTHOR-1 and R3-AUTHOR-3).
-   So an accepted value stays in the tab's `sessionStorage` until the form
+   So an accepted value stays in the tab's `sessionStorage` until that form
    loads again in that tab, a page of another job loads there, or the tab
    closes, and is never put back. A refused value stays as long as the
    session marks its form refused: it goes when the form loads after an

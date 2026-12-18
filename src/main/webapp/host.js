@@ -180,13 +180,16 @@ async function mountOne(el) {
   // What the user entered survives a submit the controller refuses (design.md 2, rule 7). Before any code loads,
   // drop what other jobs' forms kept.
   const own = `build-ui:${el.dataset.job}:`;
-  const key = own + el.dataset.name;
   try {
     for (const k of Object.keys(sessionStorage)) if (k.startsWith('build-ui:') && !k.startsWith(own)) sessionStorage.removeItem(k);
   } catch { /* no storage */ }
   // A kept text that is not JSON was typed in the JSON field, and no form can show it: it goes back there.
   let raw;
   if (el.dataset.job && textarea.form) {
+    // One entry per form, named by the path it submits to: Build, an input step and Rebuild can each have a parameter
+    // of this name, and one form's load must neither drop nor restore what another kept. A path has no raw '#'.
+    // getAttribute: a field named "action" would shadow form.action.
+    const key = `${own}${new URL(textarea.form.getAttribute('action') || '', location.href).pathname}#${el.dataset.name}`;
     try {
       const kept = sessionStorage.getItem(key);
       const value = parseJson(kept);
