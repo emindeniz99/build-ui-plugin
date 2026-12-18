@@ -239,11 +239,13 @@ async function mountOne(el) {
   };
   if (raw) return toJson();
   asJson?.addEventListener('click', toJson);
+  // The button added here goes once the form has mounted: under a working form it would only throw the form away.
+  let late;
   setTimeout(() => {
     if (!el.ariaBusy || textarea.readOnly || asJson) return;
     loading.textContent = 'Still loading.';
     el.insertAdjacentHTML('afterend', '<button type="button" class="jenkins-button jenkins-!-margin-top-2">Enter the value as JSON instead</button>');
-    asJson = el.nextElementSibling;
+    asJson = late = el.nextElementSibling;
     asJson.onclick = toJson;
   }, 5000);
 
@@ -251,6 +253,7 @@ async function mountOne(el) {
     if (el.dataset.sandbox === 'true') {
       await mountSandboxed(el, textarea, signal);
       loading.remove();
+      late?.remove();
       el.dataset.mounted = 'true';
       return;
     }
@@ -287,6 +290,7 @@ async function mountOne(el) {
       return;
     }
     cleanup = result;
+    late?.remove();
     el.dataset.mounted = 'true';
   } catch (error) {
     if (!signal.aborted) showError(el, textarea, error);

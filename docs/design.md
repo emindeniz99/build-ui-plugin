@@ -130,8 +130,12 @@ Lifecycle rules:
    and with the held submit a `mount` that never returned would have left
    no way to build (R3-UX-1; Tested, `e2e/host.spec.mjs`: a module that
    never arrives in the frame, a `mount` that never returns in the page).
-   The button stays when the load ends later, as it does next to a
-   simpler form. A panel gets neither: it has nothing to submit. A value
+   When the form mounts later, the button goes: until 2026-12-18 it stayed,
+   as it does next to a simpler form, and pressing it threw a working form
+   away (round-6 review; Tested, `e2e/host.spec.mjs`, "a form that loads
+   after the 5 s JSON button appeared takes the button away", on the page
+   and in the frame, which failed before the change). The button next to a
+   simpler form still stays. A panel gets neither: it has nothing to submit. A value
    entered in the JSON field is kept for a refused submit like a form's
    (rule 7).
    In Firefox and WebKit an `import()` still in flight in the page holds

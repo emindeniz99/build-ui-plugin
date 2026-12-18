@@ -156,6 +156,27 @@ for (const sandbox of [false, true]) {
     });
   }
 
+  test(`a form that loads after the 5 s JSON button appeared takes the button away, ${where}`, async ({ page, request }) => {
+    // The button stayed under the working form, and pressing it threw that form away for the JSON field.
+    const name = `slow-${sandbox ? 'boxed' : 'direct'}`;
+    await pipelineJob(request, name, `
+      pipeline { agent none
+        parameters { uiParameter(name: 'CFG', sandbox: ${sandbox}, runtime: 'none',
+          module: 'export default function mount({ root }) { root.textContent = "ready" }') }
+        stages { stage('s') { steps { echo 'ok' } } } }`);
+    await build(request, name);
+    const asJson = page.getByRole('button', { name: 'Enter the value as JSON instead' });
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await page.route(moduleURL, async (route) => { await gate; await route.continue(); });
+    await page.goto(`job/${name}/build?delay=0sec`, { waitUntil: 'domcontentloaded' });
+    await expect(asJson).toBeVisible({ timeout: 10_000 });
+    release();
+    await expect(page.locator('.build-ui-root[data-mounted="true"]')).toBeVisible();
+    await expect(asJson).toHaveCount(0);
+    await expect(page.locator('textarea.build-ui-value')).toBeHidden();
+  });
+
   test(`a form whose mount returns after the JSON button leaves the JSON field alone and starts no query, ${where}`, async ({ page, request }) => {
     // The JSON button gives up the form by aborting its signal, but a mount still running (one that waits for
     // its custom elements or a slow import) went on. When it returned, its ui.setValue wrote over what was
