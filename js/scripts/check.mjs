@@ -951,6 +951,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   // `pnpm --dir js check <file>` runs this in js/; pnpm puts the caller's directory in INIT_CWD.
   const base = process.env.INIT_CWD ?? process.cwd();
   let errors = 0;
+  let warnings = 0;
   let empty = 0; // a file with no call to check usually means the scan went wrong
   for (const file of files) {
     let src;
@@ -967,11 +968,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     // formFrom paths are relative to the repository root.
     for (const p of await checkSource(src, { root: repoRoot(full) })) {
       if (p.level === 'error') errors++;
+      if (p.level === 'warning') warnings++;
       if (p.message === NO_CALLS) empty++;
       console.log(`${file}:${p.line}:${p.column}: ${p.level}: ${p.message}`);
     }
   }
   if (empty) console.log(`${empty} of ${files.length} file(s) had nothing to check`);
-  else if (errors === 0) console.log(`${files.length} file(s) checked, no errors`);
+  // A warning can say that every build will fail; someone who reads only the last line must not miss it.
+  else if (errors === 0) console.log(`${files.length} file(s) checked, no errors${warnings ? `, ${warnings} warning(s) above` : ''}`);
   process.exit(errors || empty ? 1 : 0);
 }

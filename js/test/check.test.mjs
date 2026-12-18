@@ -288,6 +288,21 @@ test('the CLI reads paths relative to the directory pnpm was run from, not js/',
   assert.match(r.stdout, /^2 file\(s\) checked, no errors$/m);
 });
 
+test('the last line counts the warnings, so nobody reads "no errors" past a build that will fail', () => {
+  // A default that fails its schema is a warning (exit 0), yet every build without a value fails. A first
+  // user who read only the summary line missed it (round 6 review, 2026-12-18).
+  const root = mkdtempSync(path.join(tmpdir(), 'build-ui-check-summary-'));
+  try {
+    writeFileSync(path.join(root, 'Jenkinsfile'),
+      `uiParameter(name: 'T', schema: '{"type":"object","required":["ticket"],"properties":{"ticket":{"type":"string"}}}')`);
+    const r = cli(['Jenkinsfile'], root);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /^1 file\(s\) checked, no errors, 1 warning\(s\) above$/m);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('a file the CLI cannot read is one error line, not a stack trace', () => {
   const r = cli(['examples/missing.Jenkinsfile'], projectDir);
   assert.equal(r.status, 1);
