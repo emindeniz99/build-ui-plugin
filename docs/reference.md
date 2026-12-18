@@ -223,7 +223,7 @@ form from `ui.value`. That value failed the check, so it may lack required
 properties: give each field a fallback. Whatever the form shows on screen,
 pass it to `ui.setValue` as well, because Jenkins submits what `setValue`
 got last, not what the fields show. The page keeps the submitted JSON in
-the browser's `sessionStorage` for this, per job and parameter and up to
+the browser's `sessionStorage` for this, per job, form and parameter and up to
 256 KiB. While Jenkins marks the form refused, every load of it, a reload
 included, puts the value back; once a submit of that form is accepted, the
 next load removes it. A page of another job's form or panel removes it as
