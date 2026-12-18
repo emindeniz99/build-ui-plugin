@@ -180,10 +180,12 @@ text out of the value when it is hidden. The next recipe does both.
 Here a production deploy needs a ticket and a staging deploy does not. The
 schema cannot say that. Two parts together cover it:
 
-1. The schema requires `ticket` always. The form writes an empty ticket for
-   staging, and for production it writes the ticket only once it looks right.
-   A production value without a ticket then fails the schema, and Jenkins
-   refuses the build.
+1. The schema requires `ticket` always, and its `pattern` allows an empty
+   ticket or one such as `OPS-1234`. The form writes an empty ticket for
+   staging, and for production it writes the ticket once something is typed.
+   A production value without a ticket fails `required`, one with a wrong
+   ticket fails `pattern`, and Jenkins refuses the build. The typed ticket
+   stays in the value, so the form still shows it after Back.
 2. The Pipeline checks the rule again. A caller that skips the form can send
    `{"environment": "production", "ticket": ""}`, which the schema allows.
 
@@ -220,7 +222,8 @@ export default function mount({ root, ui, runtime: { html, render, useState } })
       const value = { environment: nextEnvironment }
       if (nextEnvironment !== 'production') value.ticket = ''
       // Production without a ticket: leave it out, so the schema's "required" refuses the build.
-      else if (looksRight(nextTicket)) value.ticket = nextTicket
+      // A ticket that does not look right yet stays in, so Back brings it back, and "pattern" refuses it.
+      else if (nextTicket !== '') value.ticket = nextTicket
       ui.setValue(value)
     }
     return html`<div class="deploy">

@@ -59,6 +59,12 @@ const interactions = {
     await expect(page.locator('.problem')).toHaveText('A production deploy needs a ticket such as OPS-1234.');
     await expect(panel(page, 'DEPLOY')).toHaveAttribute('data-valid', 'false');
     await expect(panel(page, 'DEPLOY').locator('.preview-errors li')).toHaveText(['/ticket: is required']);
+    // A wrong ticket stays in the value, so Back after the refusal shows what was typed; the schema refuses it.
+    await page.locator('input[name="ticket"]').fill('OPS-x');
+    await expect(page.locator('.problem')).toHaveCount(1);
+    await expect.poll(() => value(page, 'DEPLOY')).toEqual({ environment: 'production', ticket: 'OPS-x' });
+    await expect(panel(page, 'DEPLOY')).toHaveAttribute('data-valid', 'false');
+    await expect(panel(page, 'DEPLOY').locator('.preview-errors li')).toHaveText(['/ticket: must match ^(OPS-[0-9]{1,6})?$']);
     await page.locator('input[name="ticket"]').fill('OPS-12');
     await expect(page.locator('.problem')).toHaveCount(0);
     await expect.poll(() => value(page, 'DEPLOY')).toEqual({ environment: 'production', ticket: 'OPS-12' });
