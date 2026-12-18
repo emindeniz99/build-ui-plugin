@@ -436,6 +436,46 @@ class UiParameterTest {
     }
 
     /**
+     * Two inputs of one build can wait at once, each with a uiParameter of the same name, and the build's input page
+     * draws both. A refusal of one input's submit belongs to that input: before, its reason stood above the other
+     * input's parameter too, and the other form put back values that were never refused.
+     */
+    @Test
+    void aRefusalOfOneWaitingInputShowsAboveThatInputOnly() throws Exception {
+        String param = "uiParameter(name: 'X', module: '" + MODULE.replace("'", "\\'")
+                + "', schema: '{\"type\":\"object\",\"additionalProperties\":false}')";
+        WorkflowJob two = j.createProject(WorkflowJob.class, "two-inputs");
+        two.setDefinition(new CpsFlowDefinition("parallel one: { input id: 'One', message: 'one', parameters: [" + param
+                + "] }, two: { input id: 'Two', message: 'two', parameters: [" + param + "] }", true));
+        WorkflowRun run = two.scheduleBuild2(0).waitForStart();
+        for (int i = 0; i < 300 && waiting(run) < 2; i++) {
+            Thread.sleep(100);
+        }
+        assertEquals(2, waiting(run));
+        JenkinsRule.WebClient wc = browser();
+
+        assertEquals(400, submitAsBrowser(wc, "job/two-inputs/1/input/One/submit", "X", "{\"y\":1}", "true").getStatusCode());
+        String page = wc.goTo("job/two-inputs/1/input/").getWebResponse().getContentAsString();
+        int one = page.indexOf("name=\"One\"");
+        int second = page.indexOf("name=\"Two\"");
+        assertTrue(one >= 0 && second >= 0, page);
+        String first = one < second ? page.substring(one, second) : page.substring(one);
+        String other = one < second ? page.substring(second) : page.substring(second, one);
+        assertEquals(1, count(first, "build-ui-refused"), page);
+        assertTrue(first.contains("data-refused=\"true\""), page);
+        assertFalse(other.contains("build-ui-refused"), page);
+        assertTrue(other.contains("data-refused=\"false\""), page);
+        run.doStop();
+        j.waitForCompletion(run);
+    }
+
+    private static int waiting(WorkflowRun run) throws Exception {
+        org.jenkinsci.plugins.workflow.support.steps.input.InputAction action =
+                run.getAction(org.jenkinsci.plugins.workflow.support.steps.input.InputAction.class);
+        return action == null ? 0 : action.getExecutions().size();
+    }
+
+    /**
      * A refused value that no form sent (a link to buildWithParameters, here with the job's trigger token, the one
      * GET that starts a build) has no form to come back to, so it marks none: before, its reason stood above the
      * job's form the next time anyone in that session opened it.
