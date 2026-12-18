@@ -30,12 +30,13 @@ Open:
   tag: check the first Release's notes.
 - 2026-12-18, round 6 (three reviews of main, no blocker; findings and
   what each led to: `docs/research/2026-12-18-review/README.md`). Left
-  from it: count keywords above 2^31 judged differently by the checker
-  and the controller; the hold on Build while a form loads is untested in
-  core's real in-page dialog; a refusal shown above two waiting inputs
-  that share a parameter name; the cookbook's ticket recipe drops a
-  ticket that does not match yet. A kept value's key holds the form's
-  submit path, so the same form under a `/view/...` URL has another key.
+  from it: the hold on Build while a form loads is untested in core's
+  real in-page dialog; a refusal shown above two waiting inputs that
+  share a parameter name; the preview reports errors for integer-like
+  property names before the others, which the controller does not (it
+  cannot be fixed after `JSON.parse`). A kept value's key holds the
+  form's submit path, so the same form under a `/view/...` URL has
+  another key.
 - Not bumped on 2026-12-18: pnpm 12.26.0 (12.29.0 is past the seven-day
   wait; the toolchain and CI follow this pin). Dependabot's Maven run
   fails when Maven Central answers 429; a `registries:` entry for
