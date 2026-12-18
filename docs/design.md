@@ -1399,7 +1399,9 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
 - `js/preview/schema.mjs` ports `Schema.validate` with the same keyword
   order, JSON Pointers and messages. The JSON limits come from the checker's
   `parseJson`. Differences: JavaScript regular expressions with no time
-  budget, doubles instead of exact decimals.
+  budget, doubles instead of exact decimals, and errors for integer-like
+  property names (`"1"`) before the others, since a JavaScript object lists
+  those keys first whatever their order in the document.
 - Once the schema passes, the verdict checks each `x-git-ref` string as
   `UiParameterDefinition.checkRefs` does, against the branches and tags of
   every `gitRefs` answer in the data file (all cases together, failing cases

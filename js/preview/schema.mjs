@@ -6,6 +6,11 @@
 // - Numbers are JavaScript doubles: 1e400 is Infinity and integers past 2^53
 //   lose precision; the controller compares exact decimals. Messages print
 //   numbers the JavaScript way (1.5, not 1.50).
+// - Properties are checked in JavaScript key order, not document order: a
+//   JavaScript object lists integer-like keys ("1", "42") first, in ascending
+//   order, and JSON.parse has already lost the document's order by the time
+//   the value gets here. So for {"b": 1, "1": 2} the error at /1 comes before
+//   the one at /b; the controller reports /b first.
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -117,7 +122,8 @@ function check(s, v, at, errors) {
  * Checks a parsed value against a schema the controller accepts (check.mjs's
  * checkSchema reports the ones it refuses). Returns one message per
  * violation, each prefixed with a JSON Pointer (of the missing property for
- * `required`), in the controller's order.
+ * `required`), in the controller's order except for integer-like property
+ * names, which come first (see the top of this file).
  */
 export function validate(schema, value) {
   const errors = [];
