@@ -16,7 +16,9 @@ history.
   with the checker's message: the supported keywords, then the annotations
   with `title` and `description` first, and for a conditional keyword such
   as `if` what to do instead. A likely typo gets "did you mean" instead
-  (`requried`, `minlength`), and one save names every unknown keyword.
+  (`requried`, `minlength`), and one save names every unknown keyword. A
+  count keyword such as `maxLength` must be an integer from 0 to 2147483647,
+  in the controller and in the checker alike.
 - A Pipeline build that reads `params` while one of its uiParameters has no
   value and a default that fails the schema fails, with a message that names
   the parameter, the errors and where to fix the default. This covers the
@@ -28,7 +30,7 @@ history.
   maps, lists, strings, numbers, booleans and null, which the Pipeline
   sandbox allows with no script approval and no Pipeline Utility Steps. A
   default it reads must pass the schema, or the step fails with the reason.
-- Runtimes: `preact11-htm3` (Preact 11.2.0, htm 3.1.1), `none` (plain DOM),
+- Runtimes: `preact11-htm3` (Preact 11.3.0, htm 3.1.1), `none` (plain DOM),
   `schema-form` (a form drawn from the schema alone, with `x-show-if`) and
   `alpine3-csp` (Alpine 3.17.6, CSP build). Alpine starts only inside the
   form; `Alpine.start()` throws.
@@ -40,6 +42,10 @@ history.
   input; a checkbox group or a nested object says it in its legend. A
   boolean is not marked, because its box always sends `true` or `false`.
   The marks do not stop a submit; the controller still checks the value.
+- An empty required text field in `schema-form` sends no key, so the
+  controller refuses it as missing, whether the person cleared it or never
+  typed in it. Before, a cleared field sent `""`, which `required` accepts.
+  An optional nested object left empty that way sends no key either.
 - Works in Pipeline and freestyle jobs, in `input` steps
   (`input parameters: [uiParameter(...)]`), and as panels on the build page
   (`uiPanel` step).
@@ -64,10 +70,13 @@ history.
   or nothing for a sandboxed form. The JSON field comes back when a form
   cannot load. Build does nothing until the form has loaded, so it cannot
   start a build with a default nobody has seen; an input step's Abort still
-  works meanwhile. A form still loading after
+  works meanwhile. This also holds in the in-page Build dialog of Jenkins
+  2.580, which posts the form itself. A form still loading after
   5 s gets a button that gives up the form for the JSON field, which Build
   then sends, also in Firefox and Safari while the form's code has not
-  arrived. A form whose `mount` returns after that button can no longer
+  arrived. When the form loads after that, the button goes, so it cannot
+  throw a working form away. A form whose `mount` returns after the button
+  was pressed can no longer
   write over the JSON field or start queries: `ui.setValue` does nothing
   and `ui.query` and `ui.watch` ask nothing once the form's `signal` has
   fired.
@@ -93,11 +102,15 @@ history.
   entered, from the Back button or from the job's page, and again after a
   reload, in a sandboxed frame too, with the reason for the refusal above
   the parameter it was for. The reason shows only on the form that was
-  refused: Build with Parameters, or that input step. Before, it opened with
+  refused: Build with Parameters, or that input step, also when two input
+  steps of a build wait at once with parameters of one name. Before, it
+  opened with
   the default. A value entered in the JSON field
   comes back as well, and a text there that is not JSON comes back as typed
   in the JSON field. The page keeps the submitted value in the browser's
-  `sessionStorage` until the form loads without a refusal, and every page
+  `sessionStorage` until the form loads without a refusal, one entry per
+  form, so Build, an input step and Rebuild never restore each other's
+  value for a parameter of the same name. Every page
   with a form or panel removes what other jobs' forms kept there before any
   form or panel code runs.
 - Forms also mount in the in-page Build dialog of Jenkins's "New job page"
@@ -137,8 +150,8 @@ history.
   limits that check to matching remotes. Remote URLs reach the browser
   without a user or token. A remote that cannot be listed says why in
   plain words: authentication failed, unknown host, could not connect or
-  not a Git repository, and names the remote's credential ID when the
-  credential is missing or not usable by the job's builds. Needs the Git
+  not a Git repository, and says when the remote's credential is missing
+  or not usable by the job's builds, without naming it. Needs the Git
   plugin, and says so when it is missing, and Build
   permission. A test compares its lists with Git Parameter's for
   equivalent settings; docs/data-providers.md lists where they differ.
@@ -179,6 +192,9 @@ history.
 - A query Jenkins refuses for a missing permission answers 403 with the
   reason as JSON, so a form's error line can name the permission to ask
   for.
+- `ui.query` refuses the ids `.` and `..` with "unknown data provider"
+  before it sends anything, so a form cannot reach another URL of the
+  plugin through them.
 - No provider accepts a URL from the browser, and credentials stay on the
   controller.
 - `gitRefs` follows the Git plugin's rules for a checkout: it uses a
@@ -255,7 +271,8 @@ history.
   that form would always submit the default. `--help` prints the usage. A
   schema error points at the line and column of its keyword. For a keyword
   it does not know, it lists the supported ones and the annotations, first
-  `title` and `description`, which label a `schema-form` field.
+  `title` and `description`, which label a `schema-form` field. Its last
+  line counts the warnings, so a reader of that line alone sees them.
 - A local preview: `pnpm --dir js preview <Jenkinsfile or
   formFrom folder>` renders the forms with the plugin's own `host.js` and
   runtimes under Jenkins's enforced CSP, answers `ui.query` from a JSON file,
@@ -313,7 +330,7 @@ history.
 
 #### Runtimes that need eval (experimental, optional)
 
-- `alpine3` (Alpine 3.17.6) and `vue3` (Vue 3.5.46 with its template
+- `alpine3` (Alpine 3.17.6) and `vue3` (Vue 3.5.47 with its template
   compiler), off by default. An admin allows them with *Allow runtimes that
   need eval* or `unclassified.buildUi.allowEvalRuntimes`. They work only
   while Jenkins sends CSP in report-only mode. A Jenkins that enforces its

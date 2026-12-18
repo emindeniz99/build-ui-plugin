@@ -13,6 +13,10 @@
 // and its input carries required and aria-required; a group (checkbox group,
 // object) says it in its legend only, because aria-required is not allowed on a
 // fieldset. A boolean is never marked: its box always sends true or false.
+// A required text field the person cleared sends no key, as one they never
+// typed in does, so the controller refuses it as missing. A default of "" is
+// sent as it is until the person types. An optional nested object that a
+// change leaves empty sends no key either, as before anything was typed in it.
 // required changes what is shown and announced, not what can be sent: the
 // inputs live in a shadow root, outside the build form, and the controller
 // checks the value.
@@ -85,11 +89,15 @@ function Field({ name, schema, value, onChange, required }) {
   }
   if (schema.type === 'object') {
     return html`<fieldset id=${id}><legend>${legend}</legend>
-      <${ObjectFields} schema=${schema} value=${value || {}} onChange=${onChange} />${help}</fieldset>`;
+      <${ObjectFields} schema=${schema} value=${value || {}}
+        onChange=${(next) => onChange(!required && Object.keys(next).length === 0 ? undefined : next)} />${help}</fieldset>`;
   }
   const Tag = schema['x-widget'] === 'textarea' ? 'textarea' : 'input';
+  // A required text field the person cleared sends no key, as it did before they typed,
+  // so "required" refuses it in both cases instead of accepting "".
   return html`<label for=${id}>${label}</label>
-    <${Tag} id=${id} ...${need} value=${value ?? ''} onInput=${(e) => onChange(e.currentTarget.value)} />${help}`;
+    <${Tag} id=${id} ...${need} value=${value ?? ''}
+      onInput=${(e) => { const t = e.currentTarget.value; onChange(t === '' && required ? undefined : t); }} />${help}`;
 }
 
 function ObjectFields({ schema, value: given, onChange }) {

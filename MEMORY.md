@@ -28,19 +28,56 @@ Open:
   coming-from-active-choices.md); SECURITY.md "Supported versions" is the
   owner's policy call. The release.yml install-notes step runs only at a
   tag: check the first Release's notes.
-- The e2e tests for the late `mount` (page) and Abort-while-loading were
-  never seen failing without their fixes: the unit tests were, but a side
-  branch to show the e2e failing was not allowed in that session.
-- host.js keys kept values by job and parameter, not by form: opening
-  another form of the job with a same-named parameter before Back drops
-  the kept value.
-- The README's test counts quote CI run 48673208593 on d37408e.
+- 2026-12-18, round 6 (three reviews of main, no blocker; findings and
+  what each led to: `docs/research/2026-12-18-review/README.md`). Left
+  from it: the preview reports errors for integer-like
+  property names before the others, which the controller does not (it
+  cannot be fixed after `JSON.parse`). A kept value's key holds the
+  form's submit path, so the same form under a `/view/...` URL has
+  another key.
+- A refusal is tied to one waiting input through the Jelly variable
+  `e` that pipeline-input-step's `InputAction/index.jelly` sets for
+  each input (version 568). If a later version renames it, the page
+  that lists a build's waiting inputs shows a refusal above every
+  input with that parameter name again;
+  `UiParameterTest#aRefusalOfOneWaitingInputShowsAboveThatInputOnly`
+  fails then.
+- Core's in-page Build dialog (2.580) posts the form with `fetch` from
+  its own `submit` listener, added before host.js runs. A hold on
+  submit must listen in the capture phase and call
+  `stopImmediatePropagation`; `preventDefault` alone let the build
+  start (found and fixed 2026-12-18, Chromium on 2.580.3 only before
+  CI). The e2e test opens the dialog with `window.dialog.wizard(...)`,
+  the call core's opener makes; it does not click the app-bar button,
+  which needs the per-user "New job page" experiment.
+- 2026-12-18: pnpm moved to 12.29.0 (install, test and vendor:check
+  passed locally). Dependabot's Maven run failed when Maven Central
+  answered 429; `.github/dependabot.yml` now has a `registries:` entry
+  for repo.jenkins-ci.org with `replaces-base: true`, untested until
+  Dependabot next runs.
+- `host.spec.mjs` "a value entered in the JSON field after 5 s comes back
+  after a refused submit ... in a sandboxed frame" failed once in four
+  local Chromium runs on a loaded machine (2026-12-18); watch it in CI.
+  A read of the test and host.js found no ordering hole, and nobody
+  saved the failing assertion. Next time, keep the error text and run
+  with `--trace retain-on-failure`; to reproduce, run that one test
+  with `--repeat-each 15` against an `hpi:run` Jenkins.
+- An e2e test that waits for the POST's answer and then calls `goto`
+  or `goBack` races the answer's own page: WebKit said "interrupted by
+  another navigation" and Chromium "Not attached to an active page"
+  (CI, 2026-12-18, once each). The submit helpers now wait for the
+  refusal page with `page.waitForURL(answer.url())`; do the same in a
+  new test.
+- 2026-12-18: the late-`mount` (page) and Abort-while-loading e2e tests
+  failed in Chromium with their host.js fixes reverted (late mount: 2
+  queries, expected none; Abort: no POST to /submit in 10 s); Firefox and
+  WebKit were not run without the fixes. Drop this line next round.
 
 CI builds 2.541.1 (Java 17) and 2.580.3 (Java 21 and 25), runs the
 browser suite in three engines and the secured suite in Chromium.
 release-please fails until the owner allows Actions to create pull
 requests. The JS tooling needs Node 24 (exact patch in `.tool-versions`)
-and pnpm 12.26.0. In the cloud session Maven needs a proxy entry in
+and pnpm 12.29.0. In the cloud session Maven needs a proxy entry in
 `~/.m2/settings.xml`, and Playwright browsers cannot be downloaded, so
 browser tests run only in CI (dispatch `ci.yml` on a branch). Repository
 settings only the owner can change are listed in CONTRIBUTING » Release.

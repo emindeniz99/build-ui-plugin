@@ -130,8 +130,12 @@ Lifecycle rules:
    and with the held submit a `mount` that never returned would have left
    no way to build (R3-UX-1; Tested, `e2e/host.spec.mjs`: a module that
    never arrives in the frame, a `mount` that never returns in the page).
-   The button stays when the load ends later, as it does next to a
-   simpler form. A panel gets neither: it has nothing to submit. A value
+   When the form mounts later, the button goes: until 2026-12-18 it stayed,
+   as it does next to a simpler form, and pressing it threw a working form
+   away (round-6 review; Tested, `e2e/host.spec.mjs`, "a form that loads
+   after the 5 s JSON button appeared takes the button away", on the page
+   and in the frame, which failed before the change). The button next to a
+   simpler form still stays. A panel gets neither: it has nothing to submit. A value
    entered in the JSON field is kept for a refused submit like a form's
    (rule 7).
    In Firefox and WebKit an `import()` still in flight in the page holds
@@ -172,8 +176,16 @@ Lifecycle rules:
    POST replaces the page, and the 400 page is core's and runs no script
    of the plugin. So the work is split:
    - `host.js` keeps the textarea's JSON in `sessionStorage` at every
-     submit of the form, under `build-ui:<job>:<parameter>`, unless it is
-     longer than 256 KiB of characters, the most the controller accepts.
+     submit of the form, under `build-ui:<job>:<form>#<parameter>`, unless
+     it is longer than 256 KiB of characters, the most the controller
+     accepts. `<form>` is the path the form submits to (`/jenkins/job/x/build`,
+     `.../3/input/Approve/submit`): Build with Parameters, an input step and
+     Rebuild can each have a parameter of the same name, and before
+     2026-12-18 they shared one entry, so loading one of them dropped what
+     another had kept for its refusal (Tested, `e2e/host.spec.mjs`, "a value
+     kept for one form of a job is neither dropped nor put back by another
+     form", which failed before the change). A form reads and removes only
+     its own entry; the entries of the job's other forms stay.
      When a form loads and its root has `data-refused="true"`, the host
      puts the entry back into the textarea through `JSON.parse` and keeps
      it, so a reload of the refused form brings it back again; otherwise
@@ -225,7 +237,7 @@ Lifecycle rules:
      `e2e/accessibility.spec.mjs`). Before that, whoever came back to the
      form saw what they had entered but not what was wrong with it
      (round-3 author review, AUTHOR-1 and R3-AUTHOR-3).
-   So an accepted value stays in the tab's `sessionStorage` until the form
+   So an accepted value stays in the tab's `sessionStorage` until that form
    loads again in that tab, a page of another job loads there, or the tab
    closes, and is never put back. A refused value stays as long as the
    session marks its form refused: it goes when the form loads after an
@@ -643,8 +655,8 @@ stricter one (`style-src 'self'`).
 
 | Result | Libraries |
 |---|---|
-| Pass | vanilla JS, vanilla custom element, Preact 11.2.0 + htm 3.1.1 (hooks and signals), lit-html 3.3.3, LitElement, Solid 2.0.4 + `@solidjs/html` 2.0.2, uhtml 5.0.9, Arrow 1.0.6, VanJS 1.6.2, Mithril 2.3.8, `@alpinejs/csp` 3.17.6 |
-| Fail with `EvalError` | `solid-js/html` 1.9.17, Vue 3.5.46 runtime compiler, petite-vue 0.4.1, Alpine 3.17.6 |
+| Pass | vanilla JS, vanilla custom element, Preact 11.3.0 + htm 3.1.1 (hooks and signals), lit-html 3.3.3, LitElement, Solid 2.0.5 + `@solidjs/html` 2.0.3, uhtml 5.0.9, Arrow 1.0.6, VanJS 1.6.2, Mithril 2.3.8, `@alpinejs/csp` 3.17.6 |
+| Fail with `EvalError` | `solid-js/html` 1.9.17, Vue 3.5.47 runtime compiler, petite-vue 0.4.1, Alpine 3.17.6 |
 
 Versions are the ones in `js/pnpm-lock.yaml`, and `js/lab/run3.mjs` reproduces
 every row except `solid-js/html` 1.9.17. That row was measured outside the lab:
@@ -824,10 +836,10 @@ Java follows the baseline. CI always tests the minimum line and the current
 LTS line. Every raise goes in `CHANGELOG.md`.
 
 Size budgets (gzip): host 32 KB, sandbox boot script 8 KB, `preact11-htm3`
-8 KB, `schema-form` 9 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 68 KB.
+8 KB, `schema-form` 12 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 72 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 6.0, 2.4, 6.7, 7.6, 23.4, 19.5 and 66.7 KB
-(Vue 3.5.46 and Alpine 3.17.6).
+taken in the commit that raises it. Today: 6.1, 2.5, 6.7, 7.6, 23.4, 19.5 and 67.0 KB
+(Preact 11.3.0, Vue 3.5.47 and Alpine 3.17.6).
 
 The host's and the boot script's budgets are a guard against a library
 bundled into them by mistake, not a design constraint: owner decision
@@ -859,7 +871,7 @@ Three runtimes, bundled from `js/runtimes/<id>.mjs` like the others:
 |---|---|---|---|
 | `alpine3-csp` | `@alpinejs/csp` 3.17.6 | `Alpine`, `start(root)` | no |
 | `alpine3` | `alpinejs` 3.17.6 | `Alpine`, `start(root)` | yes |
-| `vue3` | Vue 3.5.46, `vue.esm-browser.prod.js` (template compiler included) | Vue's whole API | yes |
+| `vue3` | Vue 3.5.47, `vue.esm-browser.prod.js` (template compiler included) | Vue's whole API | yes |
 
 `contract.json` lists the eval runtimes under `evalRuntimes`. `Runtimes`
 reads it on the controller and `check.mjs` reads it in the checker, which
@@ -1387,7 +1399,9 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
 - `js/preview/schema.mjs` ports `Schema.validate` with the same keyword
   order, JSON Pointers and messages. The JSON limits come from the checker's
   `parseJson`. Differences: JavaScript regular expressions with no time
-  budget, doubles instead of exact decimals.
+  budget, doubles instead of exact decimals, and errors for integer-like
+  property names (`"1"`) before the others, since a JavaScript object lists
+  those keys first whatever their order in the document.
 - Once the schema passes, the verdict checks each `x-git-ref` string as
   `UiParameterDefinition.checkRefs` does, against the branches and tags of
   every `gitRefs` answer in the data file (all cases together, failing cases
@@ -1545,9 +1559,13 @@ version), read in its source and run in the test.
    When the remote has a credential ID and `credentials` finds nothing
    (deleted, or not usable by the builds' identity), the listing runs
    without a credential, as `GitSCM` does at checkout with a warning, and a
-   failure adds "the job's credential '<id>' for this remote is missing or
-   not usable by this build". The ID is configuration, not a secret; before,
-   such a remote failed like any other (Tested).
+   failure adds "the job's credential for this remote is missing or not
+   usable by this build"; before, such a remote failed like any other
+   (Tested). Until 2026-12-18 the message named the credential's ID. It
+   reaches the form (Item/Build) and the job page's list of refused builds
+   (Item/Read), and neither permission reads the job's configuration, where
+   the ID lives; the Jenkins project treats a credential ID shown to people
+   without that right as a security finding, so the ID is left out.
 5. Without the Git plugin Jenkins does not load `GitRefsProvider`
    (`@Extension(optional = true)`), and `/build-ui/query/gitRefs` answers
    404 with "gitRefs needs the Git plugin", the words `x-git-ref` uses,

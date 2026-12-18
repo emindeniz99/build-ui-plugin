@@ -19,7 +19,11 @@
       <!-- After a refused submit (it.refused), why: the 400 page said it, and Back or the job's page lead here.
            The reason quotes the value, so it is escaped like everything else here. Outside the form's root,
            whose shadow root would hide it. Core's neutral alert box: its red one has 3.5:1 contrast on 2.541.1. -->
-      <j:set var="refusedReason" value="${it.refusedReason}"/>
+      <!-- On a build's page of waiting inputs, the input step's InputAction/index.jelly draws each input as "e".
+           Its id ties the refusal to the one input it came from; elsewhere inputId is null and changes nothing. -->
+      <j:set var="inputId" value="${e.id}"/>
+      <j:set var="refused" value="${it.isRefusedIn(inputId)}"/>
+      <j:set var="refusedReason" value="${it.getRefusedReasonIn(inputId)}"/>
       <j:if test="${refusedReason != null}">
         <p class="build-ui-refused jenkins-alert"><strong>${%Jenkins refused the last submit of this form.}</strong> ${refusedReason}</p>
       </j:if>
@@ -48,7 +52,7 @@
                data-html="${it.htmlKey}"
                data-schema="${it.formSchema}"
                data-sandbox="${it.sandboxed}"
-               data-refused="${it.refused}"/>
+               data-refused="${refused}"/>
         </j:when>
         <j:when test="${simpler}">
           <p class="build-ui-pending">${%The code of this form waits for approval by an administrator under In-process Script Approval. Until then, a simpler form drawn from its schema is shown.}</p>
@@ -61,7 +65,7 @@
                data-eval="false"
                data-schema="${it.formSchema}"
                data-sandbox="false"
-               data-refused="${it.refused}"/>
+               data-refused="${refused}"/>
           <button type="button" class="jenkins-button jenkins-!-margin-top-2 build-ui-as-json">${%Enter the value as JSON instead}</button>
         </j:when>
         <j:otherwise>

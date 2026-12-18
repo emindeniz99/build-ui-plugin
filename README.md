@@ -45,17 +45,15 @@ limits and logs, and how to take the plugin out again.
 0.1.0 is the first release (see [`CHANGELOG.md`](https://github.com/emindeniz99/build-ui-plugin/blob/main/CHANGELOG.md)). On 2026-12-11
 it was not published yet; [Release](https://github.com/emindeniz99/build-ui-plugin/blob/main/CONTRIBUTING.md#release) lists the steps, and
 until then [Install](#install) says how to build it. CI runs every test on Jenkins
-2.541.1 and 2.580.3. CI run 48673208593 on commit d37408e (2026-12-11) ran:
+2.541.1 and 2.580.3. CI run 48829812370 on commit 244acbe (2026-12-11) ran:
 
-- `mvn verify`: 299 Java tests on each line, none failed, one skipped (a
+- `mvn verify`: 334 Java tests on each line, none failed, one skipped (a
   test the plugin parent generates);
-- 84 Node tests of the checker, the preview and the types, all passed;
-- the preview's browser suite: 18 tests per engine, 54 in Chromium, Firefox
+- 99 Node tests of the checker, the preview and the types, all passed;
+- the preview's browser suite: 19 tests per engine, 57 in Chromium, Firefox
   and WebKit, all passed;
-- the browser suite against Jenkins: 74 tests per engine, 222 per Jenkins
-  line. On 2.541.1, 3 failed: the test that a focused field stays clear of
-  the sticky Build bar, in Firefox and WebKit, and the first sandbox test,
-  in Firefox. On 2.580.3, 1 failed: the sticky Build bar test in WebKit;
+- the browser suite against Jenkins: 87 tests per engine, 261 per Jenkins
+  line, all passed;
 - the browser suite with logins: 11 tests in Chromium on each line, all
   passed.
 
@@ -147,7 +145,7 @@ pnpm --dir js preview examples/reference.Jenkinsfile \
 ```
 
 Run them from the root of a clone of this repository, with Node 24.24.0 or
-a newer 24.x and pnpm 12.26.0 (`devEngines` and `packageManager` in
+a newer 24.x and pnpm 12.29.0 (`devEngines` and `packageManager` in
 `js/package.json`); pnpm refuses to run them on Node 22. With a release you
 need no clone and no pnpm: its `build-ui-tools.tar.gz` holds `check`,
 `preview` and `typecheck` for Node 22.13 or newer and npm

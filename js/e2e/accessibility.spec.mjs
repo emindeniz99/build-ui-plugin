@@ -65,6 +65,8 @@ test.describe('accessibility', () => {
       page.getByRole('button', { name: 'Build', exact: true }).click(),
     ]);
     expect(answer.status()).toBe(400);
+    // The answer arrives before its page is shown; going back in between fails (seen in Chromium).
+    await page.waitForURL(answer.url());
     await page.goBack();
     await expect(input).toHaveValue('far too long');
     await expect(page.locator('.build-ui-refused')).toBeVisible();

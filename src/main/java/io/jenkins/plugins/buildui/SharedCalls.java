@@ -300,8 +300,10 @@ final class SharedCalls<T> {
     /**
      * Whether Jenkins itself may start one more call. Its own count, so that
      * forms do not hold back a queued build and queued builds do not turn
-     * forms away; half per server, so that the builds of one server that
-     * hangs leave places for the others. Holds the lock.
+     * forms away; half per {@code what}, which for Git is one repository
+     * URL, not one host: a host that hangs with many repositories can take
+     * every place until its calls are {@code maxCallMillis} old. Holds the
+     * lock.
      */
     private void admitJenkins(String what, long now) {
         fromJenkins.removeIf(r -> now - r.since >= maxCallMillis);

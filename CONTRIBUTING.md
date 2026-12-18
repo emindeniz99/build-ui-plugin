@@ -8,7 +8,7 @@ time before.
 
 ## Build and test
 
-You need Java 17 or newer, Maven 3.9, Node 24.24.0 and pnpm 12.26.0
+You need Java 17 or newer, Maven 3.9, Node 24.24.0 and pnpm 12.29.0
 (`.tool-versions` pins Node, `js/package.json` pnpm). Run every command from the repository root.
 
 ```bash
@@ -17,7 +17,7 @@ mvn verify
 
 # Plugin on the current LTS line; CI keeps the current values in
 # .github/workflows/ci.yml
-mvn verify -Djenkins.baseline=2.580 -Djenkins.version=2.580.3 -Dbom.version=7436.v02974117228b_
+mvn verify -Djenkins.baseline=2.580 -Djenkins.version=2.580.3 -Dbom.version=7499.v83b_a_de8d2a_25
 
 # JS: runtime bundles, checker, preview and type tests
 pnpm --dir js install --frozen-lockfile

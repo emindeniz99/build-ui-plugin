@@ -132,6 +132,8 @@ function watch(ask, signal, id, args, onAnswer, { every = 10_000 } = {}) {
 }
 
 async function query(id, args, signal) {
+  // encodeURIComponent keeps dots, and fetch resolves a "." or ".." segment: the form would GET another URL of the plugin.
+  if (/^\.\.?$/.test(id)) throw new Error(`unknown data provider '${id}'`);
   const url = `${contentURL}query/${encodeURIComponent(id)}?args=${encodeURIComponent(JSON.stringify(args))}`;
   const res = await fetch(url, { signal, credentials: 'same-origin', headers: { Accept: 'application/json' } });
   // Jenkins answers some errors (403, 500, expired session) with HTML.
@@ -180,13 +182,16 @@ async function mountOne(el) {
   // What the user entered survives a submit the controller refuses (design.md 2, rule 7). Before any code loads,
   // drop what other jobs' forms kept.
   const own = `build-ui:${el.dataset.job}:`;
-  const key = own + el.dataset.name;
   try {
     for (const k of Object.keys(sessionStorage)) if (k.startsWith('build-ui:') && !k.startsWith(own)) sessionStorage.removeItem(k);
   } catch { /* no storage */ }
   // A kept text that is not JSON was typed in the JSON field, and no form can show it: it goes back there.
   let raw;
   if (el.dataset.job && textarea.form) {
+    // One entry per form, named by the path it submits to: Build, an input step and Rebuild can each have a parameter
+    // of this name, and one form's load must neither drop nor restore what another kept. A path has no raw '#'.
+    // getAttribute: a field named "action" would shadow form.action.
+    const key = `${own}${new URL(textarea.form.getAttribute('action') || '', location.href).pathname}#${el.dataset.name}`;
     try {
       const kept = sessionStorage.getItem(key);
       const value = parseJson(kept);
@@ -200,7 +205,13 @@ async function mountOne(el) {
     });
   }
   // Build pressed while the form loads would send a value nobody has seen. An input step's Abort sends none.
-  textarea.form?.addEventListener('submit', (e) => el.ariaBusy && e.submitter?.name !== 'abort' && e.preventDefault(), { signal });
+  // Core's in-page Build dialog posts the form with fetch from a submit listener added before this one: the
+  // capture phase runs first on the form, and the other listeners must not run.
+  textarea.form?.addEventListener('submit', (e) => {
+    if (!el.ariaBusy || e.submitter?.name === 'abort') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, { signal, capture: true });
   // Characters typed in a field stay out of the page's shortcuts (design.md 2, rule 8).
   el.addEventListener('keydown', (e) => {
     const t = e.composedPath()[0];
@@ -234,11 +245,13 @@ async function mountOne(el) {
   };
   if (raw) return toJson();
   asJson?.addEventListener('click', toJson);
+  // The button added here goes once the form has mounted: under a working form it would only throw the form away.
+  let late;
   setTimeout(() => {
     if (!el.ariaBusy || textarea.readOnly || asJson) return;
     loading.textContent = 'Still loading.';
     el.insertAdjacentHTML('afterend', '<button type="button" class="jenkins-button jenkins-!-margin-top-2">Enter the value as JSON instead</button>');
-    asJson = el.nextElementSibling;
+    asJson = late = el.nextElementSibling;
     asJson.onclick = toJson;
   }, 5000);
 
@@ -246,6 +259,7 @@ async function mountOne(el) {
     if (el.dataset.sandbox === 'true') {
       await mountSandboxed(el, textarea, signal);
       loading.remove();
+      late?.remove();
       el.dataset.mounted = 'true';
       return;
     }
@@ -282,6 +296,7 @@ async function mountOne(el) {
       return;
     }
     cleanup = result;
+    late?.remove();
     el.dataset.mounted = 'true';
   } catch (error) {
     if (!signal.aborted) showError(el, textarea, error);

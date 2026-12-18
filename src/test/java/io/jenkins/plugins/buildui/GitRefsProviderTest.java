@@ -856,7 +856,8 @@ class GitRefsProviderTest {
     @Test
     void aCredentialThatIsGoneOrNotUsableIsNamedWhenTheListingFails(JenkinsRule j) throws Exception {
         // A remote whose credential was deleted, or that the build's identity may not use, was listed with no
-        // credential at all and failed like any other remote. Its ID is configuration, not a secret.
+        // credential at all and failed like any other remote. The message says so without the ID: people who may
+        // build or read the job see it, and the ID is in the job's configuration, which they may not read.
         SystemCredentialsProvider.getInstance().getCredentials().add(
                 new UsernamePasswordCredentialsImpl(CredentialsScope.GLOBAL, "deploy-token", "", "deploy", "s3cr3t-password"));
         HttpServer server = gitServer();
@@ -866,7 +867,7 @@ class GitRefsProviderTest {
             j.createFreeStyleProject("refused").setScm(new GitSCM(GitSCM.createRepoList(url, "deploy-token"), List.of(), null, null, List.of()));
 
             assertEquals("could not list refs of " + url + ": authentication failed;"
-                    + " the job's credential 'deleted-token' for this remote is missing or not usable by this build", errorOf(j, "gone"));
+                    + " the job's credential for this remote is missing or not usable by this build", errorOf(j, "gone"));
             String refused = errorOf(j, "refused");
             assertEquals("could not list refs of " + url + ": authentication failed", refused, "a credential that was sent is not named");
             assertFalse(refused.contains("s3cr3t") || refused.contains("deploy:"), refused);

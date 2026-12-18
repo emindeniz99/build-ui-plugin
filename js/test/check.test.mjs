@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkSource, FIELDS, splitHtml } from '../scripts/check.mjs';
+import { checkSource, FIELDS, splitHtml, suggestKeyword } from '../scripts/check.mjs';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const errors = (problems) => problems.filter((p) => p.level === 'error');
@@ -175,6 +175,15 @@ test('a keyword close to a supported one gets a "did you mean", in the controlle
   ]);
 });
 
+test('a very long unknown keyword gets its error and no guess, and the length check keeps every near guess', () => {
+  // Schema.suggest skips a candidate whose length is past the bound, so a long key builds no table; same rule here.
+  const longKey = 'x'.repeat(100_000);
+  assert.equal(suggestKeyword(longKey), undefined);
+  assert.equal(suggestKeyword('minLengthxy'), 'minLength');
+  assert.equal(suggestKeyword('minLeng'), 'minLength');
+  assert.equal(suggestKeyword('maxItemsx'), 'maxItems');
+});
+
 test('an x-git-ref kind the controller does not know is an error', async () => {
   const p = errors(await checkSource(`uiParameter(name: 'C', module: 'export default () => {}',
     schema: '{"type":"object","properties":{"a":{"type":"string","x-git-ref":"tag"},"b":{"type":"string","x-git-ref":"tga"}}}')`));
@@ -288,6 +297,21 @@ test('the CLI reads paths relative to the directory pnpm was run from, not js/',
   assert.match(r.stdout, /^2 file\(s\) checked, no errors$/m);
 });
 
+test('the last line counts the warnings, so nobody reads "no errors" past a build that will fail', () => {
+  // A default that fails its schema is a warning (exit 0), yet every build without a value fails. A first
+  // user who read only the summary line missed it (round 6 review, 2026-12-18).
+  const root = mkdtempSync(path.join(tmpdir(), 'build-ui-check-summary-'));
+  try {
+    writeFileSync(path.join(root, 'Jenkinsfile'),
+      `uiParameter(name: 'T', schema: '{"type":"object","required":["ticket"],"properties":{"ticket":{"type":"string"}}}')`);
+    const r = cli(['Jenkinsfile'], root);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /^1 file\(s\) checked, no errors, 1 warning\(s\) above$/m);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('a file the CLI cannot read is one error line, not a stack trace', () => {
   const r = cli(['examples/missing.Jenkinsfile'], projectDir);
   assert.equal(r.status, 1);
@@ -355,7 +379,7 @@ test('schema shapes the controller rejects when the job is configured are errors
     }}''')`);
   assert.deepEqual(errors(p).map((x) => x.message.replace(/^uiParameter 'C': /, '')), [
     'schema: required must be an array of names',
-    'schema: maxProperties must be a number',
+    'schema: maxProperties must be an integer from 0 to 2147483647',
     'schema at /properties/a: enum must be a non-empty array',
     'schema at /properties/c: uniqueItems must be a boolean',
     'schema at /properties/c/items: properties must be an object',
@@ -363,6 +387,23 @@ test('schema shapes the controller rejects when the job is configured are errors
   // Java and JavaScript regex syntax differ, so a pattern JavaScript cannot compile is only a warning.
   assert.deepEqual(p.filter((x) => x.level === 'warning').map((x) => x.message.split(';')[0]),
     ["uiParameter 'C': schema at /properties/b: pattern does not compile as a JavaScript regular expression"]);
+});
+
+test('a count keyword the controller cannot hold in a Java int is an error, so the preview never accepts what Jenkins refuses', async () => {
+  // SchemaTest.refusesACountThatIsNotAJavaInt asserts the controller's side with the same wording.
+  const p = await checkSource(`uiParameter(name: 'C', runtime: 'schema-form', schema: '''{
+    "type": "object", "maxProperties": 2147483647, "minProperties": 1.0,
+    "properties": {
+      "a": {"type": "string", "maxLength": 4294967296},
+      "b": {"type": "array", "minItems": 1.5, "maxItems": -1},
+      "c": {"type": "string", "minLength": 1e400}
+    }}''')`);
+  assert.deepEqual(errors(p).map((x) => x.message.replace(/^uiParameter 'C': /, '')), [
+    'schema at /properties/a: maxLength must be an integer from 0 to 2147483647',
+    'schema at /properties/b: minItems must be an integer from 0 to 2147483647',
+    'schema at /properties/b: maxItems must be an integer from 0 to 2147483647',
+    'schema at /properties/c: minLength must be an integer from 0 to 2147483647',
+  ]);
 });
 
 test('JSON the controller refuses is an error: duplicate keys, nesting and size limits', async () => {

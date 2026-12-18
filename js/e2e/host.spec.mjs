@@ -3,6 +3,9 @@
 import { test, expect } from '@playwright/test';
 import { pipelineJob, build, watch, waitForBuild, consoleText } from './jenkins.mjs';
 
+// Where host.js keeps a submitted value: the job, the path the form submits to, and the parameter.
+const keyOf = (baseURL, job, path, parameter) => `build-ui:${job}:${new URL(path, baseURL).pathname}#${parameter}`;
+
 test('a form in core\'s in-page Build dialog mounts, although core loads host.js there as a classic script', async ({ page, request }) => {
   // The "New job page" experiment puts the build form in a lazy dialog (lib/layout/dialog.jelly).
   // Core's renderOnDemand sets the markup with innerHTML, which runs no script, and then loads each
@@ -38,6 +41,44 @@ test('a form in core\'s in-page Build dialog mounts, although core loads host.js
   await expect(page.locator('textarea.build-ui-value').nth(1)).toHaveValue(/"typed": "x"/);
   // Two script tags, so core loaded host.js twice. It must start once: each start watches the whole page.
   expect(looks).toHaveLength(1);
+  expect(problems, problems.join('\n')).toEqual([]);
+});
+
+test('Build in core\'s in-page Build dialog waits for a form that is still loading', async ({ page, request }) => {
+  // The 2.580 line's "New job page" opens Build with Parameters through a dialog-opener whose dialog-url is
+  // parametersDefinitionProperty/dialog. Core's dialog code puts the form in with its own submit listener, which
+  // posts the form with fetch, before host.js runs. A hold that only cancels the browser's submit leaves that
+  // fetch going: Build pressed while the form loads starts a build with a value nobody has seen.
+  // The experiment is a per-user flag and hpi:run has no user, so this calls what the opener calls.
+  await pipelineJob(request, 'dialog-hold', `
+    pipeline { agent none
+      parameters { uiParameter(name: 'CFG', runtime: 'none', defaultJson: '{"from":"default"}',
+        module: 'export default function mount({ root, ui }) { root.textContent = "ready"; ui.setValue({ from: "form" }) }') }
+      stages { stage('s') { steps { echo "CFG=\${params.CFG}" } } } }`);
+  await build(request, 'dialog-hold');
+  test.skip((await request.get('job/dialog-hold/parametersDefinitionProperty/dialog')).status() === 404,
+    'this Jenkins line has no in-page Build dialog');
+  const problems = await watch(page);
+  const posts = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && /\/job\/dialog-hold\/build\b/.test(r.url())) posts.push(r.url()); });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route('**/build-ui/*.mjs', async (route) => { await gate; await route.continue(); });
+  await page.goto('job/dialog-hold/');
+  await page.evaluate(() => window.dialog.wizard('parametersDefinitionProperty/dialog',
+    { minWidth: 'min(550px, 100vw)', preventCloseOnOutsideClick: true }));
+  const root = page.locator('dialog .build-ui-root');
+  await expect(root).toHaveAttribute('aria-busy', 'true');
+  const buildButton = page.locator('dialog').getByRole('button', { name: 'Build', exact: true });
+  await buildButton.click();
+  // A build would be posted at once; give its request time to show.
+  await page.waitForTimeout(1000);
+  expect(posts).toEqual([]);
+  release();
+  await expect(page.locator('dialog .build-ui-root[data-mounted="true"]')).toBeVisible();
+  await buildButton.click();
+  await waitForBuild(request, 'dialog-hold', 2);
+  expect(await consoleText(request, 'dialog-hold', 2)).toContain('CFG={"from":"form"}');
   expect(problems, problems.join('\n')).toEqual([]);
 });
 
@@ -89,8 +130,10 @@ for (const sandbox of [false, true]) {
     await expect(root).toHaveAttribute('aria-busy', 'true');
     await expect(textarea).toBeHidden();
     // Build pressed now would start a build with a default nobody has seen: the page holds the submit.
-    await page.evaluate(() => document.querySelector('form[name="parameters"]')
-      .addEventListener('submit', (e) => { window.heldSubmit = e.defaultPrevented; }));
+    // The hold stops the form's other listeners, so this one listens first and reads the result after dispatch.
+    await page.evaluate(() => window.addEventListener('submit', (e) => {
+      setTimeout(() => { window.heldSubmit = e.defaultPrevented; });
+    }, true));
     await page.getByRole('button', { name: 'Build', exact: true }).click();
     await expect.poll(() => page.evaluate(() => window.heldSubmit)).toBe(true);
     await expect(line).toBeVisible();
@@ -152,6 +195,27 @@ for (const sandbox of [false, true]) {
       expect(await consoleText(request, name, 2)).toContain('CFG={"from":"json"}');
     });
   }
+
+  test(`a form that loads after the 5 s JSON button appeared takes the button away, ${where}`, async ({ page, request }) => {
+    // The button stayed under the working form, and pressing it threw that form away for the JSON field.
+    const name = `slow-${sandbox ? 'boxed' : 'direct'}`;
+    await pipelineJob(request, name, `
+      pipeline { agent none
+        parameters { uiParameter(name: 'CFG', sandbox: ${sandbox}, runtime: 'none',
+          module: 'export default function mount({ root }) { root.textContent = "ready" }') }
+        stages { stage('s') { steps { echo 'ok' } } } }`);
+    await build(request, name);
+    const asJson = page.getByRole('button', { name: 'Enter the value as JSON instead' });
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await page.route(moduleURL, async (route) => { await gate; await route.continue(); });
+    await page.goto(`job/${name}/build?delay=0sec`, { waitUntil: 'domcontentloaded' });
+    await expect(asJson).toBeVisible({ timeout: 10_000 });
+    release();
+    await expect(page.locator('.build-ui-root[data-mounted="true"]')).toBeVisible();
+    await expect(asJson).toHaveCount(0);
+    await expect(page.locator('textarea.build-ui-value')).toBeHidden();
+  });
 
   test(`a form whose mount returns after the JSON button leaves the JSON field alone and starts no query, ${where}`, async ({ page, request }) => {
     // The JSON button gives up the form by aborting its signal, but a mount still running (one that waits for
@@ -218,8 +282,10 @@ for (const sandbox of [false, true]) {
     await expect(root).toHaveAttribute('aria-busy', 'true');
     // Jenkins adds the crumb to its forms on load.
     await expect.poll(() => page.evaluate(() => document.readyState)).toBe('complete');
-    await page.evaluate(() => document.querySelector('.build-ui-root').closest('form')
-      .addEventListener('submit', (e) => { window.held = [...(window.held || []), e.defaultPrevented]; }));
+    // The hold stops the form's other listeners, so this one listens first and reads the result after dispatch.
+    await page.evaluate(() => window.addEventListener('submit', (e) => {
+      setTimeout(() => { window.held = [...(window.held || []), e.defaultPrevented]; });
+    }, true));
     await page.getByRole('button', { name: 'Proceed' }).click();
     await expect.poll(() => page.evaluate(() => window.held)).toEqual([true]);
     await Promise.all([
@@ -232,7 +298,7 @@ for (const sandbox of [false, true]) {
     expect(await consoleText(request, name, n)).not.toContain('INPUT=');
   });
 
-  test(`a value entered in the JSON field after 5 s comes back after a refused submit, as it was typed, ${where}`, async ({ page, request }) => {
+  test(`a value entered in the JSON field after 5 s comes back after a refused submit, as it was typed, ${where}`, async ({ page, request, baseURL }) => {
     // The JSON button gives up the form, and with it went the listener that keeps the value for a refusal:
     // the 400 page said "it keeps what you entered" and the form came back with its default. A text that is
     // not JSON was lost after any JSON field, because only JSON was put back.
@@ -260,6 +326,8 @@ for (const sandbox of [false, true]) {
         page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes(`/job/${name}/build`)),
         page.getByRole('button', { name: 'Build', exact: true }).click(),
       ]);
+      // The answer arrives before its page is shown; a goto or goBack in between is cut off (seen in WebKit).
+      if (answer.status() === 400) await page.waitForURL(answer.url());
       return answer.status();
     };
 
@@ -269,7 +337,7 @@ for (const sandbox of [false, true]) {
     await textarea.fill('{"name":"far too long"}');
     expect(await submit()).toBe(400);
     await expect(page.locator('#main-panel')).toContainText('Go back to the form: it keeps what you entered.');
-    expect(await kept()).toEqual([`build-ui:${name}:CFG`]);
+    expect(await kept()).toEqual([keyOf(baseURL, name, `job/${name}/build`, 'CFG')]);
     // The form loads again with that value as its start, and its JSON field holds it.
     await page.goto(`job/${name}/build?delay=0sec`);
     await expect(page.locator('.build-ui-refused')).toContainText('/name: must have at most 5 characters');
@@ -324,7 +392,7 @@ for (const sandbox of [false, true]) {
     await expect(form.getByRole('alert')).toHaveCount(0);
   });
 
-  test(`after a refused submit Jenkins shows the reason on a page of its own, and the form comes back with what was entered, ${where}`, async ({ page, request }) => {
+  test(`after a refused submit Jenkins shows the reason on a page of its own, and the form comes back with what was entered, ${where}`, async ({ page, request, baseURL }) => {
     // Someone who filled a long form and got one field wrong must not start again from the defaults,
     // whether they press Back or follow the breadcrumb. And the form of the next build must not open
     // with the values of this one.
@@ -349,6 +417,8 @@ for (const sandbox of [false, true]) {
         page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes(`/job/${name}/build`)),
         page.getByRole('button', { name: 'Build', exact: true }).click(),
       ]);
+      // The answer arrives before its page is shown; a goto or goBack in between is cut off (seen in WebKit).
+      if (answer.status() === 400) await page.waitForURL(answer.url());
       return answer.status();
     };
 
@@ -368,7 +438,7 @@ for (const sandbox of [false, true]) {
     // The reason stays in view next to the form, outside its root (and its frame).
     await expect(page.locator('.build-ui-refused')).toContainText("Invalid value for parameter 'CFG': /name: must have at most 5 characters");
     // Kept while the controller says it refused this form, so a reload does not lose it either.
-    expect(await kept()).toEqual([`build-ui:${name}:CFG`]);
+    expect(await kept()).toEqual([keyOf(baseURL, name, `job/${name}/build`, 'CFG')]);
     await page.reload();
     await expect(input).toHaveValue('far too long');
 
@@ -391,7 +461,7 @@ for (const sandbox of [false, true]) {
   });
 }
 
-test('the page keeps a submitted value per job and parameter, and none over 256 KiB', async ({ page, request }) => {
+test('the page keeps a submitted value per job and parameter, and none over 256 KiB', async ({ page, request, baseURL }) => {
   // The value waits in the browser's sessionStorage for a refusal. A parameter of the same name in another
   // job must not get it, and one huge value must not fill the storage that every form on this Jenkins shares.
   await pipelineJob(request, 'kept', `
@@ -411,12 +481,69 @@ test('the page keeps a submitted value per job and parameter, and none over 256 
     return Object.fromEntries(Object.entries(sessionStorage).filter(([k]) => k.startsWith('build-ui:')).map(([k, kept]) => [k, kept.length]));
   }, value);
   const small = JSON.stringify({ pad: 'x'.repeat(1000) });
-  expect(await keptFor(small)).toEqual({ 'build-ui:kept:CFG': small.length });
-  expect(await keptFor(JSON.stringify({ pad: 'x'.repeat(262144 - 10) }))).toEqual({ 'build-ui:kept:CFG': 262144 });
+  const key = keyOf(baseURL, 'kept', 'job/kept/build', 'CFG');
+  expect(await keptFor(small)).toEqual({ [key]: small.length });
+  expect(await keptFor(JSON.stringify({ pad: 'x'.repeat(262144 - 10) }))).toEqual({ [key]: 262144 });
   expect(await keptFor(JSON.stringify({ pad: 'x'.repeat(262144 - 9) }))).toEqual({});
 });
 
-test('a page removes what other jobs\' forms kept before any code loads, on a form and on a panel', async ({ page, request }) => {
+test('a value kept for one form of a job is neither dropped nor put back by another form with a parameter of that name', async ({ page, request, baseURL }) => {
+  // Build with Parameters and an input step of one job can each have a CFG. The page kept one entry per job and
+  // parameter, so opening one of those forms after the other's refused submit removed the entry, and the refused
+  // form came back with its default although the 400 page had said it keeps what was entered.
+  const name = 'two-forms';
+  const param = (start) => `uiParameter(name: 'CFG', runtime: 'none', defaultJson: '{"name":"${start}"}',
+    schema: '{"type":"object","properties":{"name":{"type":"string","maxLength":5}}}',
+    module: '''export default function mount({ root, ui }) {
+      root.innerHTML = '<label>Name <input></label>'
+      const input = root.querySelector('input')
+      input.value = ui.value.name
+      input.addEventListener('input', () => ui.setValue({ name: input.value }))
+    }''')`;
+  await pipelineJob(request, name, `
+    properties([parameters([${param('build')}])])
+    def cfg = input message: 'Configure', parameters: [${param('input')}]
+    echo "INPUT=\${cfg}"`);
+  const n = await build(request, name, { finished: false });
+  await expect.poll(async () => (await consoleText(request, name, n)).includes('Input requested'), { timeout: 60_000 }).toBe(true);
+  const input = page.locator('.build-ui-root').getByLabel('Name');
+  const kept = () => page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('build-ui:')));
+  const submit = async (button, url) => {
+    const [answer] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === 'POST' && url.test(r.url())),
+      page.getByRole('button', { name: button, exact: true }).click(),
+    ]);
+    // The answer arrives before its page is shown; a goto in between is cut off (seen in WebKit).
+    if (answer.status() === 400) await page.waitForURL(answer.url());
+    return answer.status();
+  };
+
+  // Build refused, then the input step opened: it starts from its own default and leaves Build's entry alone.
+  await page.goto(`job/${name}/build?delay=0sec`);
+  await input.fill('far too long');
+  expect(await submit('Build', /\/build\?/)).toBe(400);
+  await page.goto(`job/${name}/${n}/input/`);
+  await expect(input).toHaveValue('input');
+  await page.goto(`job/${name}/build?delay=0sec`);
+  await expect(input).toHaveValue('far too long');
+  expect(await kept()).toEqual([keyOf(baseURL, name, `job/${name}/build`, 'CFG')]);
+
+  // The other way round: the input step refused, then Build opened, which is no longer the refused form.
+  await page.goto(`job/${name}/${n}/input/`);
+  await input.fill('input too long');
+  expect(await submit('Proceed', /\/submit$/)).toBe(400);
+  await page.goto(`job/${name}/build?delay=0sec`);
+  await expect(input).toHaveValue('build');
+  await page.goto(`job/${name}/${n}/input/`);
+  await expect(input).toHaveValue('input too long');
+
+  await input.fill('ok');
+  expect(await submit('Proceed', /\/submit$/)).toBeLessThan(400);
+  await waitForBuild(request, name, n);
+  expect(await consoleText(request, name, n)).toContain('INPUT={"name":"ok"}');
+});
+
+test('a page removes what other jobs\' forms kept before any code loads, on a form and on a panel', async ({ page, request, baseURL }) => {
   // A value refused for one job waits in the tab's sessionStorage. The code of another job's form or panel,
   // opened later in that tab, runs on the same origin and must not read it, nor must whoever signs in next.
   const module = "export default function mount({ root }) { root.textContent = Object.keys(sessionStorage).filter((k) => k.startsWith('build-ui:')).sort().join(' ') || 'none' }";
@@ -426,19 +553,20 @@ test('a page removes what other jobs\' forms kept before any code loads, on a fo
       stages { stage('s') { steps { uiPanel title: 'Keys', data: '{}', runtime: 'none', module: '''${module}''' } } } }`);
   const n = await build(request, 'swept');
   const keys = page.locator('.build-ui-root[data-mounted="true"]').locator('.build-ui-container');
-  const fill = () => page.evaluate(() => {
-    sessionStorage.setItem('build-ui:someone-else:CFG', '{"secret":1}');
-    sessionStorage.setItem('build-ui:swept:CFG', '{"mine":1}');
+  const mine = keyOf(baseURL, 'swept', 'job/swept/build', 'CFG');
+  const fill = () => page.evaluate((key) => {
+    sessionStorage.setItem('build-ui:someone-else:/jenkins/job/someone-else/build#CFG', '{"secret":1}');
+    sessionStorage.setItem(key, '{"mine":1}');
     sessionStorage.setItem('not-ours', 'x');
-  });
+  }, mine);
   const left = () => page.evaluate(() => Object.keys(sessionStorage).sort());
 
   // A build page with a panel: the other job's entry is gone before the panel's code runs; this job's stays.
   await page.goto(`job/swept/${n}/`);
   await fill();
   await page.reload();
-  await expect(keys).toHaveText('build-ui:swept:CFG');
-  expect(await left()).toEqual(['build-ui:swept:CFG', 'not-ours']);
+  await expect(keys).toHaveText(mine);
+  expect(await left()).toEqual([mine, 'not-ours']);
 
   // The job's form, not refused: its own entry goes too.
   await fill();

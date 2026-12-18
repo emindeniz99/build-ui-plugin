@@ -223,7 +223,7 @@ form from `ui.value`. That value failed the check, so it may lack required
 properties: give each field a fallback. Whatever the form shows on screen,
 pass it to `ui.setValue` as well, because Jenkins submits what `setValue`
 got last, not what the fields show. The page keeps the submitted JSON in
-the browser's `sessionStorage` for this, per job and parameter and up to
+the browser's `sessionStorage` for this, per job, form and parameter and up to
 256 KiB. While Jenkins marks the form refused, every load of it, a reload
 included, puts the value back; once a submit of that form is accepted, the
 next load removes it. A page of another job's form or panel removes it as
@@ -265,7 +265,7 @@ for other forms"), and `ui.watch` asks again later.
 
 ## Runtimes
 
-- `preact11-htm3`: Preact 11.2.0 and htm 3.1.1. `runtime` holds `html`, `h`,
+- `preact11-htm3`: Preact 11.3.0 and htm 3.1.1. `runtime` holds `html`, `h`,
   `render`, `Fragment`, `createContext`, `createRef`, `cloneElement`,
   `toChildArray` and the hooks `useState`, `useEffect`, `useLayoutEffect`,
   `useMemo`, `useCallback`, `useRef`, `useReducer`, `useContext`, `useId`.
@@ -286,7 +286,12 @@ for other forms"), and `ui.watch` asks again later.
   groups, objects as fieldsets. A field's label is its property's `title`,
   or the property's name when it has none, and its `description` shows
   under the field. Each property in `required` except a boolean is marked
-  as required. Give the parameter a `defaultJson` that passes the schema:
+  as required. An empty required text field counts as missing: the form
+  sends no key for it, also after the person typed and cleared it. An
+  optional nested object that this leaves empty sends no key either, so
+  it is not refused for a field nobody had to give. A
+  caller without the form can still send `""`; add `"minLength": 1` to the
+  property to refuse that too. Give the parameter a `defaultJson` that passes the schema:
   without one the default is `{}`, which lacks every required property,
   and the checker warns. A property with `"x-show-if": { "deploy": true }` appears only
   while its sibling matches, and its value is dropped while hidden, from
@@ -330,7 +335,7 @@ the page, so give each form its own names, for example after the parameter.
 ## Runtimes that need eval (off by default)
 
 `alpine3` (Alpine 3.17.6, 19.5 KB gzipped, same `runtime` as `alpine3-csp`)
-and `vue3` (Vue 3.5.46 with its template compiler, 66.7 KB gzipped, `runtime`
+and `vue3` (Vue 3.5.47 with its template compiler, 67.0 KB gzipped, `runtime`
 holds Vue's whole API) turn templates into code with eval. Jenkins's Content
 Security Policy forbids eval. A Jenkins that enforces the policy by default
 blocks these runtimes: weekly 2.591 and newer, and the LTS line after it. An
@@ -540,6 +545,9 @@ controller log keeps the reasons.
   when the job is configured. The message names every such keyword, and a
   likely typo gets its fix: `keyword 'requried' is not supported (did you
   mean 'required'?)`. The checker ([tools](./tools.md)) reports the same.
+- `minLength`, `maxLength`, `minItems`, `maxItems`, `minProperties` and
+  `maxProperties` take an integer from 0 to 2147483647. Any other value
+  fails when the job is configured, and the checker reports it.
 - `pattern` is a Java regular expression. All patterns in one document
   share a 50 ms budget; past it the value is rejected. So is a value too
   long for a pattern that recurses once per character (`^(a|b)*$` on

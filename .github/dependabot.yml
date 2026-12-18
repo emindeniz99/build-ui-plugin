@@ -6,10 +6,20 @@ version: 2
 # Minor and patch updates are grouped into one PR per ecosystem; majors
 # come one by one so they get review.
 
+# Maven Central answers Dependabot with 429, so Maven updates resolve from
+# the Jenkins repository instead. It is public and needs no credentials.
+registries:
+  jenkins:
+    type: maven-repository
+    url: https://repo.jenkins-ci.org/public/
+    replaces-base: true
+
 updates:
   # The plugin: parent POM, BOM, plugins.
   - package-ecosystem: maven
     directory: /
+    registries:
+      - jenkins
     schedule:
       interval: weekly
     open-pull-requests-limit: 5

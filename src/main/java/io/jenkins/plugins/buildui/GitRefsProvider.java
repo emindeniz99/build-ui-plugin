@@ -301,8 +301,10 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
         } catch (Exception e) {
             // The message goes to the browser: the URL without its user and password, and words built here. The
             // messages of JGit and the JDK can quote the URL with its token, so none of their text goes along.
+            // Nor does the credential's ID: Item/Build and, on the job page's list of refused builds, Item/Read see
+            // this text, and neither may read the job's configuration.
             throw new IllegalArgumentException("could not list refs of " + withoutUserInfo(url) + reason(e)
-                    + (missing ? "; the job's credential '" + id + "' for this remote is missing or not usable by this build" : ""), e);
+                    + (missing ? "; the job's credential for this remote is missing or not usable by this build" : ""), e);
         }
     }
 

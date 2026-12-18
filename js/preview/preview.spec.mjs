@@ -59,6 +59,44 @@ test('reference.Jenkinsfile: the form mounts, reads fixtures, and the value and 
   }
 });
 
+test('schema-form: a required text field the person clears is refused as missing, as before they typed', async ({ page }) => {
+  // `required` asks only for the key, so a cleared field that sent "" let the build run without the value
+  // the label marked required, while the same field left untouched was refused.
+  const dir = mkdtempSync(path.join(tmpdir(), 'build-ui-preview-e2e-'));
+  writeFileSync(path.join(dir, 'Jenkinsfile'), `uiParameter(name: 'DEPLOY', defaultJson: '{}', schema: '''{"type": "object",
+  "required": ["ticket"],
+  "properties": {"ticket": {"type": "string", "title": "Ticket"}, "note": {"type": "string", "title": "Note"},
+    "address": {"type": "object", "title": "Address", "required": ["street"],
+      "properties": {"street": {"type": "string", "title": "Street"}}}}}''')
+`);
+  const { preview, problems } = await open(page, { target: path.join(dir, 'Jenkinsfile') });
+  try {
+    const panel = page.locator('.preview-value[data-for="DEPLOY"]');
+    await expect(panel.locator('.preview-errors li')).toHaveText(['/ticket: Ticket is required']);
+    await page.getByLabel('Ticket').fill('OPS-1');
+    await page.getByLabel('Note').fill('n');
+    await expect.poll(() => value(page, 'DEPLOY')).toEqual({ ticket: 'OPS-1', note: 'n' });
+    await expect(panel).toHaveAttribute('data-valid', 'true');
+    await page.getByLabel('Ticket').fill('');
+    // An optional field keeps "": the schema allows it and the author may mean it.
+    await page.getByLabel('Note').fill('');
+    await expect.poll(() => value(page, 'DEPLOY')).toEqual({ note: '' });
+    await expect(panel).toHaveAttribute('data-valid', 'false');
+    await expect(panel.locator('.preview-errors li')).toHaveText(['/ticket: Ticket is required']);
+    // An optional object must not trap the person: clearing its required field takes the object away
+    // again, or "address": {} would be refused for a street nobody has to give.
+    await page.getByLabel('Street').fill('Main');
+    await expect.poll(() => value(page, 'DEPLOY')).toEqual({ note: '', address: { street: 'Main' } });
+    await page.getByLabel('Street').fill('');
+    await expect.poll(() => value(page, 'DEPLOY')).toEqual({ note: '' });
+    await expect(panel.locator('.preview-errors li')).toHaveText(['/ticket: Ticket is required']);
+    expect(problems, problems.join('\n')).toEqual([]);
+  } finally {
+    await preview.close();
+    rmSync(dir, { recursive: true });
+  }
+});
+
 test('a CSP violation shows on the page and in the terminal, so the clean runs above mean something', async ({ page }) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'build-ui-preview-e2e-'));
   // Jenkins's policy has no 'unsafe-eval'; eval runtimes stop at exactly this.

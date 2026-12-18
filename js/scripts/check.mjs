@@ -213,8 +213,12 @@ function keywordDistance(a, b) {
 export function suggestKeyword(keyword) {
   const key = keyword.toLowerCase();
   let best;
-  let bestDistance = (key.length <= 5 ? 1 : 2) + 1;
+  const bound = key.length <= 5 ? 1 : 2;
+  let bestDistance = bound + 1;
   for (const candidate of [...contract.schemaValidations, ...contract.schemaAnnotations]) {
+    // The distance is at least the difference in length; skipping such a candidate keeps a very long key
+    // from building a table per candidate.
+    if (Math.abs(key.length - candidate.length) > bound) continue;
     const d = keywordDistance(key, candidate.toLowerCase());
     if (d < bestDistance) [best, bestDistance] = [candidate, d];
   }
@@ -280,6 +284,9 @@ export function checkSchema(schema, at, reportAt, path = []) {
       }
     } else if (key === 'uniqueItems') {
       if (typeof value !== 'boolean') report('error', `${where}: uniqueItems must be a boolean`);
+    } else if (['minLength', 'maxLength', 'minItems', 'maxItems', 'minProperties', 'maxProperties'].includes(key)) {
+      // The controller reads these as a Java int, so a larger count would mean something else there.
+      if (!Number.isInteger(value) || value < 0 || value > 2147483647) report('error', `${where}: ${key} must be an integer from 0 to 2147483647`);
     } else if (key !== 'const' && typeof value !== 'number') {
       report('error', `${where}: ${key} must be a number`);
     }
@@ -951,6 +958,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   // `pnpm --dir js check <file>` runs this in js/; pnpm puts the caller's directory in INIT_CWD.
   const base = process.env.INIT_CWD ?? process.cwd();
   let errors = 0;
+  let warnings = 0;
   let empty = 0; // a file with no call to check usually means the scan went wrong
   for (const file of files) {
     let src;
@@ -967,11 +975,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     // formFrom paths are relative to the repository root.
     for (const p of await checkSource(src, { root: repoRoot(full) })) {
       if (p.level === 'error') errors++;
+      if (p.level === 'warning') warnings++;
       if (p.message === NO_CALLS) empty++;
       console.log(`${file}:${p.line}:${p.column}: ${p.level}: ${p.message}`);
     }
   }
   if (empty) console.log(`${empty} of ${files.length} file(s) had nothing to check`);
-  else if (errors === 0) console.log(`${files.length} file(s) checked, no errors`);
+  // A warning can say that every build will fail; someone who reads only the last line must not miss it.
+  else if (errors === 0) console.log(`${files.length} file(s) checked, no errors${warnings ? `, ${warnings} warning(s) above` : ''}`);
   process.exit(errors || empty ? 1 : 0);
 }
