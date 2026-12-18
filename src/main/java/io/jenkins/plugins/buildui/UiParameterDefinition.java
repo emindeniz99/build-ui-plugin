@@ -558,7 +558,15 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
      * uiParameter of the refused form is marked, so each gets its value back.
      */
     public boolean isRefused() {
-        return refusal() != null;
+        return isRefusedIn(null);
+    }
+
+    /**
+     * {@link #isRefused()} for a page that draws the form of the input step with id {@code input}: on the page that
+     * lists every waiting input of a build, only the view knows which input's form it draws. Null means unknown.
+     */
+    public boolean isRefusedIn(@CheckForNull String input) {
+        return refusal(input) != null;
     }
 
     /**
@@ -568,17 +576,35 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
      */
     @CheckForNull
     public String getRefusedReason() {
-        InvalidValueException.Refusal refusal = refusal();
+        return getRefusedReasonIn(null);
+    }
+
+    /** {@link #getRefusedReason()} for the form of the input step with id {@code input} ({@link #isRefusedIn}). */
+    @CheckForNull
+    public String getRefusedReasonIn(@CheckForNull String input) {
+        InvalidValueException.Refusal refusal = refusal(input);
         return refusal != null && refusal.parameter().equals(getName()) ? refusal.reason() : null;
     }
 
-    /** The refusal of the form this request draws, or null. */
+    /**
+     * The refusal of the form this request draws, or null. On the page that lists a build's waiting inputs, the
+     * form of the input with id {@code input} claims only a refusal of a submit to that input's path, so two inputs
+     * with a parameter of one name do not both show it. Without an id it claims a refusal of any of them.
+     */
     @CheckForNull
-    private static InvalidValueException.Refusal refusal() {
+    private static InvalidValueException.Refusal refusal(@CheckForNull String input) {
         StaplerRequest2 req = Stapler.getCurrentRequest2();
         InvalidValueException.Refusal refusal = InvalidValueException.Refusal.of(req);
         Job<?, ?> job = requestJob();
-        return refusal != null && job != null && refusal.isOf(job, InvalidValueException.formPath(req)) ? refusal : null;
+        if (refusal == null || job == null) {
+            return null;
+        }
+        String form = InvalidValueException.formPath(req);
+        if (!refusal.isOf(job, form)) {
+            return null;
+        }
+        // The form posts to rawEncode(id)/submit (the input step's parameter-form.jelly), so its path holds the id encoded.
+        return input == null || refusal.form().equals(form) || refusal.form().equals(form + "/" + Util.rawEncode(input)) ? refusal : null;
     }
 
     /**
