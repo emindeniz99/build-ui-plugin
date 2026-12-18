@@ -145,7 +145,7 @@ pnpm --dir js preview examples/reference.Jenkinsfile \
 ```
 
 Run them from the root of a clone of this repository, with Node 24.24.0 or
-a newer 24.x and pnpm 12.26.0 (`devEngines` and `packageManager` in
+a newer 24.x and pnpm 12.29.0 (`devEngines` and `packageManager` in
 `js/package.json`); pnpm refuses to run them on Node 22. With a release you
 need no clone and no pnpm: its `build-ui-tools.tar.gz` holds `check`,
 `preview` and `typecheck` for Node 22.13 or newer and npm

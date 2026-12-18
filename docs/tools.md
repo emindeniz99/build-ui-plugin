@@ -14,7 +14,7 @@ pnpm --dir js check path/to/Jenkinsfile
 ```
 
 Run it from the root of this repository, with Node 24.24.0 or a newer 24.x
-and pnpm 12.26.0 (pnpm refuses an older Node); `--help` prints the usage and
+and pnpm 12.29.0 (pnpm refuses an older Node); `--help` prints the usage and
 the exit codes. To run it where your Jenkinsfile lives, see
 [In your own repository](#in-your-own-repository). Pass Jenkinsfiles, not folders. Paths are relative to the
 directory you run the command from. A `formFrom` path is relative to the
@@ -308,7 +308,7 @@ stage('Check the build form') {
 0.1.0 is the first release, and it was not published yet on 2026-12-11.
 Until it is, the download answers 404: clone this repository at the commit
 your `build-ui.hpi` was built from and run the tools from the clone, with
-Node 24.24.0 or a newer 24.x and pnpm 12.26.0 (CONTRIBUTING):
+Node 24.24.0 or a newer 24.x and pnpm 12.29.0 (CONTRIBUTING):
 
 ```bash
 git clone https://github.com/emindeniz99/build-ui-plugin.git
