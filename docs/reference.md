@@ -265,7 +265,7 @@ for other forms"), and `ui.watch` asks again later.
 
 ## Runtimes
 
-- `preact11-htm3`: Preact 11.2.0 and htm 3.1.1. `runtime` holds `html`, `h`,
+- `preact11-htm3`: Preact 11.3.0 and htm 3.1.1. `runtime` holds `html`, `h`,
   `render`, `Fragment`, `createContext`, `createRef`, `cloneElement`,
   `toChildArray` and the hooks `useState`, `useEffect`, `useLayoutEffect`,
   `useMemo`, `useCallback`, `useRef`, `useReducer`, `useContext`, `useId`.
@@ -330,7 +330,7 @@ the page, so give each form its own names, for example after the parameter.
 ## Runtimes that need eval (off by default)
 
 `alpine3` (Alpine 3.17.6, 19.5 KB gzipped, same `runtime` as `alpine3-csp`)
-and `vue3` (Vue 3.5.46 with its template compiler, 66.7 KB gzipped, `runtime`
+and `vue3` (Vue 3.5.47 with its template compiler, 67.0 KB gzipped, `runtime`
 holds Vue's whole API) turn templates into code with eval. Jenkins's Content
 Security Policy forbids eval. A Jenkins that enforces the policy by default
 blocks these runtimes: weekly 2.591 and newer, and the LTS line after it. An

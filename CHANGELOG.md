@@ -28,7 +28,7 @@ history.
   maps, lists, strings, numbers, booleans and null, which the Pipeline
   sandbox allows with no script approval and no Pipeline Utility Steps. A
   default it reads must pass the schema, or the step fails with the reason.
-- Runtimes: `preact11-htm3` (Preact 11.2.0, htm 3.1.1), `none` (plain DOM),
+- Runtimes: `preact11-htm3` (Preact 11.3.0, htm 3.1.1), `none` (plain DOM),
   `schema-form` (a form drawn from the schema alone, with `x-show-if`) and
   `alpine3-csp` (Alpine 3.17.6, CSP build). Alpine starts only inside the
   form; `Alpine.start()` throws.
@@ -313,7 +313,7 @@ history.
 
 #### Runtimes that need eval (experimental, optional)
 
-- `alpine3` (Alpine 3.17.6) and `vue3` (Vue 3.5.46 with its template
+- `alpine3` (Alpine 3.17.6) and `vue3` (Vue 3.5.47 with its template
   compiler), off by default. An admin allows them with *Allow runtimes that
   need eval* or `unclassified.buildUi.allowEvalRuntimes`. They work only
   while Jenkins sends CSP in report-only mode. A Jenkins that enforces its
