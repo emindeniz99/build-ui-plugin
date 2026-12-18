@@ -13,6 +13,18 @@ No blocker found. Three findings, all small.
 | A required text field whose start value is `""` (from `defaultJson`) sends `""` until the person types. After they type and clear it, it sends no key. The same field gives two results, and the new comment ("whether the person cleared it or never typed") is false for this case. `settle` does not drop `""`. | js/runtimes/schema-form.mjs:16-17, :36-45, :97 | later | confirmed | Either let `settle` drop `""` for a required text field, or narrow the comment to "a field with no start value". |
 | Count keywords: the checker and the controller disagree on decimals past double precision. `"minLength": 1.0000000000000001` is `1` after `JSON.parse`, so `Number.isInteger` passes and the checker says nothing. Java reads a `BigDecimal` with scale > 0 and refuses the schema at compile. Same for `2147483647.00000000001`. | js/scripts/check.mjs:287-289; src/main/java/io/jenkins/plugins/buildui/json/Schema.java:253-258 | later | confirmed | Accept it as a documented limit in check.mjs's header (as preview/schema.mjs does for numbers), or have the checker read the raw token text. |
 
+## What each finding led to
+
+- Finding 1: fixed in 40a7c46. An optional nested object that a change
+  leaves empty sends no key. The preview test failed on the old bundle
+  with `"address": {}` in the value and passes after the rebuild.
+- Finding 2: the comment in `schema-form.mjs` now says a default of `""`
+  is sent as it is until the person types (40a7c46). The behaviour is
+  unchanged: an author who writes `""` as the default gets `""`.
+- Finding 3: not changed. It needs a decimal past double precision in a
+  count keyword, and the controller refuses that schema when the job
+  loads, so the author sees it on the first run.
+
 ## Checked and found correct
 
 - `suggest` / `suggestKeyword`: both skip by the lowercased key's length
