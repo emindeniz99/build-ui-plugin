@@ -29,7 +29,9 @@ When the form is still loading after 5 seconds, the line reads "Still
 loading." and a button *Enter the value as JSON instead* appears after it.
 It opens the JSON field, and *Build* sends what you enter there
 [`js/e2e/host.spec.mjs`, "a form still loading after 5 s offers the JSON
-field, and Build sends what was entered there"]. In Firefox and Safari,
+field, and Build sends what was entered there"]. When the form loads after
+the button appeared, the button goes [`js/e2e/host.spec.mjs`, "a form that
+loads after the 5 s JSON button appeared takes the button away"]. In Firefox and Safari,
 while the form's code has not arrived at all, *Build* may still start no
 build until that code arrives or fails; Chrome builds (seen in CI, cause
 not confirmed).

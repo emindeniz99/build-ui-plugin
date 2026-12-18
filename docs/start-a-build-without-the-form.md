@@ -310,7 +310,7 @@ pnpm --dir js check path/to/Jenkinsfile
 
 ```text
 path/to/Jenkinsfile:16:20: warning: uiParameter 'BUILD_CONFIG': defaultJson fails the schema: /branch: must have at least 1 character. Jenkins will refuse every build started without a value for this parameter (a timer, a webhook, the build step, buildWithParameters without it), and the reason appears on the job page and in the system log. A Pipeline build that reads params with no value for this parameter fails, the first build included, which defines the parameter. Make the default pass the schema; if people start this job only from its form, ignore this warning
-1 file(s) checked, no errors
+1 file(s) checked, no errors, 1 warning(s) above
 ```
 
 It is a warning, so the exit code stays 0. For a job you configure in
