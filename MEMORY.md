@@ -55,6 +55,11 @@ Open:
   answered 429; `.github/dependabot.yml` now has a `registries:` entry
   for repo.jenkins-ci.org with `replaces-base: true`, untested until
   Dependabot next runs.
+- CI's step "Start Jenkins with the plugin" can fail before any test
+  runs when Maven Central answers 429 and the Maven cache lacks the
+  artifacts (seen on main on 2026-12-18, the 2.580 browser job, right
+  after the BOM changed). Re-running the failed job once passed (273
+  of 273). Nothing in the repository causes it.
 - `host.spec.mjs` "a value entered in the JSON field after 5 s comes back
   after a refused submit ... in a sandboxed frame" failed once in four
   local Chromium runs on a loaded machine (2026-12-18); watch it in CI.
