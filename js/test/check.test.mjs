@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkSource, FIELDS, splitHtml } from '../scripts/check.mjs';
+import { checkSource, FIELDS, splitHtml, suggestKeyword } from '../scripts/check.mjs';
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const errors = (problems) => problems.filter((p) => p.level === 'error');
@@ -173,6 +173,15 @@ test('a keyword close to a supported one gets a "did you mean", in the controlle
     "uiParameter 'C': schema at /properties/a: keyword 'minlength' is not supported (did you mean 'minLength'?)",
     "uiParameter 'C': schema at /properties/a: keyword 'label' is not supported",
   ]);
+});
+
+test('a very long unknown keyword gets its error and no guess, and the length check keeps every near guess', () => {
+  // Schema.suggest skips a candidate whose length is past the bound, so a long key builds no table; same rule here.
+  const longKey = 'x'.repeat(100_000);
+  assert.equal(suggestKeyword(longKey), undefined);
+  assert.equal(suggestKeyword('minLengthxy'), 'minLength');
+  assert.equal(suggestKeyword('minLeng'), 'minLength');
+  assert.equal(suggestKeyword('maxItemsx'), 'maxItems');
 });
 
 test('an x-git-ref kind the controller does not know is an error', async () => {
