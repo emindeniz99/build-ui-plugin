@@ -205,7 +205,13 @@ async function mountOne(el) {
     });
   }
   // Build pressed while the form loads would send a value nobody has seen. An input step's Abort sends none.
-  textarea.form?.addEventListener('submit', (e) => el.ariaBusy && e.submitter?.name !== 'abort' && e.preventDefault(), { signal });
+  // Core's in-page Build dialog posts the form with fetch from a submit listener added before this one: the
+  // capture phase runs first on the form, and the other listeners must not run.
+  textarea.form?.addEventListener('submit', (e) => {
+    if (!el.ariaBusy || e.submitter?.name === 'abort') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, { signal, capture: true });
   // Characters typed in a field stay out of the page's shortcuts (design.md 2, rule 8).
   el.addEventListener('keydown', (e) => {
     const t = e.composedPath()[0];

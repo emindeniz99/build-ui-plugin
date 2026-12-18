@@ -44,6 +44,44 @@ test('a form in core\'s in-page Build dialog mounts, although core loads host.js
   expect(problems, problems.join('\n')).toEqual([]);
 });
 
+test('Build in core\'s in-page Build dialog waits for a form that is still loading', async ({ page, request }) => {
+  // The 2.580 line's "New job page" opens Build with Parameters through a dialog-opener whose dialog-url is
+  // parametersDefinitionProperty/dialog. Core's dialog code puts the form in with its own submit listener, which
+  // posts the form with fetch, before host.js runs. A hold that only cancels the browser's submit leaves that
+  // fetch going: Build pressed while the form loads starts a build with a value nobody has seen.
+  // The experiment is a per-user flag and hpi:run has no user, so this calls what the opener calls.
+  await pipelineJob(request, 'dialog-hold', `
+    pipeline { agent none
+      parameters { uiParameter(name: 'CFG', runtime: 'none', defaultJson: '{"from":"default"}',
+        module: 'export default function mount({ root, ui }) { root.textContent = "ready"; ui.setValue({ from: "form" }) }') }
+      stages { stage('s') { steps { echo "CFG=\${params.CFG}" } } } }`);
+  await build(request, 'dialog-hold');
+  test.skip((await request.get('job/dialog-hold/parametersDefinitionProperty/dialog')).status() === 404,
+    'this Jenkins line has no in-page Build dialog');
+  const problems = await watch(page);
+  const posts = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && /\/job\/dialog-hold\/build\b/.test(r.url())) posts.push(r.url()); });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route('**/build-ui/*.mjs', async (route) => { await gate; await route.continue(); });
+  await page.goto('job/dialog-hold/');
+  await page.evaluate(() => window.dialog.wizard('parametersDefinitionProperty/dialog',
+    { minWidth: 'min(550px, 100vw)', preventCloseOnOutsideClick: true }));
+  const root = page.locator('dialog .build-ui-root');
+  await expect(root).toHaveAttribute('aria-busy', 'true');
+  const buildButton = page.locator('dialog').getByRole('button', { name: 'Build', exact: true });
+  await buildButton.click();
+  // A build would be posted at once; give its request time to show.
+  await page.waitForTimeout(1000);
+  expect(posts).toEqual([]);
+  release();
+  await expect(page.locator('dialog .build-ui-root[data-mounted="true"]')).toBeVisible();
+  await buildButton.click();
+  await waitForBuild(request, 'dialog-hold', 2);
+  expect(await consoleText(request, 'dialog-hold', 2)).toContain('CFG={"from":"form"}');
+  expect(problems, problems.join('\n')).toEqual([]);
+});
+
 test('the host fetches a form\'s module before it imports it, and Chromium and Firefox download the module once', async ({ page, request, browserName }) => {
   // The fetch keeps a module that never arrives from holding the page's load event in Firefox and WebKit (design.md
   // section 2, rule 6). The import after it must come from the browser's cache, or every form costs a second download.
@@ -92,8 +130,10 @@ for (const sandbox of [false, true]) {
     await expect(root).toHaveAttribute('aria-busy', 'true');
     await expect(textarea).toBeHidden();
     // Build pressed now would start a build with a default nobody has seen: the page holds the submit.
-    await page.evaluate(() => document.querySelector('form[name="parameters"]')
-      .addEventListener('submit', (e) => { window.heldSubmit = e.defaultPrevented; }));
+    // The hold stops the form's other listeners, so this one listens first and reads the result after dispatch.
+    await page.evaluate(() => window.addEventListener('submit', (e) => {
+      setTimeout(() => { window.heldSubmit = e.defaultPrevented; });
+    }, true));
     await page.getByRole('button', { name: 'Build', exact: true }).click();
     await expect.poll(() => page.evaluate(() => window.heldSubmit)).toBe(true);
     await expect(line).toBeVisible();
@@ -242,8 +282,10 @@ for (const sandbox of [false, true]) {
     await expect(root).toHaveAttribute('aria-busy', 'true');
     // Jenkins adds the crumb to its forms on load.
     await expect.poll(() => page.evaluate(() => document.readyState)).toBe('complete');
-    await page.evaluate(() => document.querySelector('.build-ui-root').closest('form')
-      .addEventListener('submit', (e) => { window.held = [...(window.held || []), e.defaultPrevented]; }));
+    // The hold stops the form's other listeners, so this one listens first and reads the result after dispatch.
+    await page.evaluate(() => window.addEventListener('submit', (e) => {
+      setTimeout(() => { window.held = [...(window.held || []), e.defaultPrevented]; });
+    }, true));
     await page.getByRole('button', { name: 'Proceed' }).click();
     await expect.poll(() => page.evaluate(() => window.held)).toEqual([true]);
     await Promise.all([
