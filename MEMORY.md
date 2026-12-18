@@ -37,10 +37,11 @@ Open:
   cannot be fixed after `JSON.parse`). A kept value's key holds the
   form's submit path, so the same form under a `/view/...` URL has
   another key.
-- Not bumped on 2026-12-18: pnpm 12.26.0 (12.29.0 is past the seven-day
-  wait; the toolchain and CI follow this pin). Dependabot's Maven run
-  fails when Maven Central answers 429; a `registries:` entry for
-  repo.jenkins-ci.org with `replaces-base: true` would avoid Central.
+- 2026-12-18: pnpm moved to 12.29.0 (install, test and vendor:check
+  passed locally). Dependabot's Maven run failed when Maven Central
+  answered 429; `.github/dependabot.yml` now has a `registries:` entry
+  for repo.jenkins-ci.org with `replaces-base: true`, untested until
+  Dependabot next runs.
 - `host.spec.mjs` "a value entered in the JSON field after 5 s comes back
   after a refused submit ... in a sandboxed frame" failed once in four
   local Chromium runs on a loaded machine (2026-12-18); watch it in CI.
@@ -53,7 +54,7 @@ CI builds 2.541.1 (Java 17) and 2.580.3 (Java 21 and 25), runs the
 browser suite in three engines and the secured suite in Chromium.
 release-please fails until the owner allows Actions to create pull
 requests. The JS tooling needs Node 24 (exact patch in `.tool-versions`)
-and pnpm 12.26.0. In the cloud session Maven needs a proxy entry in
+and pnpm 12.29.0. In the cloud session Maven needs a proxy entry in
 `~/.m2/settings.xml`, and Playwright browsers cannot be downloaded, so
 browser tests run only in CI (dispatch `ci.yml` on a branch). Repository
 settings only the owner can change are listed in CONTRIBUTING » Release.

@@ -13,7 +13,7 @@
       "onFail": "error"
     }
   },
-  "packageManager": "pnpm@12.26.0",
+  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "vendor": "node scripts/vendor-runtimes.mjs",
     "vendor:check": "node scripts/vendor-runtimes.mjs --check",
