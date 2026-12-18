@@ -45,6 +45,10 @@ Open:
 - `host.spec.mjs` "a value entered in the JSON field after 5 s comes back
   after a refused submit ... in a sandboxed frame" failed once in four
   local Chromium runs on a loaded machine (2026-12-18); watch it in CI.
+  A read of the test and host.js found no ordering hole, and nobody
+  saved the failing assertion. Next time, keep the error text and run
+  with `--trace retain-on-failure`; to reproduce, run that one test
+  with `--repeat-each 15` against an `hpi:run` Jenkins.
 - 2026-12-18: the late-`mount` (page) and Abort-while-loading e2e tests
   failed in Chromium with their host.js fixes reverted (late mount: 2
   queries, expected none; Abort: no POST to /submit in 10 s); Firefox and
