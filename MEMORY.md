@@ -30,13 +30,20 @@ Open:
   tag: check the first Release's notes.
 - 2026-12-18, round 6 (three reviews of main, no blocker; findings and
   what each led to: `docs/research/2026-12-18-review/README.md`). Left
-  from it: the hold on Build while a form loads is untested in core's
-  real in-page dialog; a refusal shown above two waiting inputs that
+  from it: a refusal shown above two waiting inputs that
   share a parameter name; the preview reports errors for integer-like
   property names before the others, which the controller does not (it
   cannot be fixed after `JSON.parse`). A kept value's key holds the
   form's submit path, so the same form under a `/view/...` URL has
   another key.
+- Core's in-page Build dialog (2.580) posts the form with `fetch` from
+  its own `submit` listener, added before host.js runs. A hold on
+  submit must listen in the capture phase and call
+  `stopImmediatePropagation`; `preventDefault` alone let the build
+  start (found and fixed 2026-12-18, Chromium on 2.580.3 only before
+  CI). The e2e test opens the dialog with `window.dialog.wizard(...)`,
+  the call core's opener makes; it does not click the app-bar button,
+  which needs the per-user "New job page" experiment.
 - 2026-12-18: pnpm moved to 12.29.0 (install, test and vendor:check
   passed locally). Dependabot's Maven run failed when Maven Central
   answered 429; `.github/dependabot.yml` now has a `registries:` entry

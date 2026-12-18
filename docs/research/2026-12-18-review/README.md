@@ -19,7 +19,7 @@ and checked about 15 claims in the README, `docs/admin.md`,
 | first user 3: the checker's last line said "no errors" right after a warning that every build will fail | later | Fixed: the line counts the warnings |
 | JS 4: a provider ID of `..` let a form make the browser GET `/build-ui/` | later | Fixed (aa945f5): `query()` refuses the IDs `.` and `..` |
 | JS 5: the "Enter the value as JSON instead" control stayed after a slow load succeeded | later | Fixed (3b9a4b4): the control goes once the form has mounted |
-| JS 6: holding Build while a form loads is untested in core's in-page Build dialog (a guess) | later | Open: the test that mounts a form in the dialog copies the markup and does not run core's dialog code, so it cannot settle this; it needs core's real dialog |
+| JS 6: holding Build while a form loads is untested in core's in-page Build dialog (a guess) | later | A real bug, fixed (ba62769, test 416e2f3): core's dialog posts the form from its own `submit` listener, so Build while a form loaded started a build on 2.580; the hold now runs in the capture phase and stops the other listeners |
 | JS 2: count keywords above 2^31 are judged differently by the checker and the controller | later | Fixed (1c11955): both refuse a count keyword that is not an integer from 0 to 2147483647 |
 | JS 3: the preview reports errors for integer-like keys in another order than the controller | later | Documented (94dbaf9), not fixed: `JSON.parse` has lost the document's order before the preview sees the value |
 | Java 4: the queue checks' "half per server" is half per repository URL | later | Javadoc corrected; `docs/admin.md` and `docs/design.md` already said "one repository" |

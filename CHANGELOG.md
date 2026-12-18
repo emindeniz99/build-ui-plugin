@@ -70,7 +70,8 @@ history.
   or nothing for a sandboxed form. The JSON field comes back when a form
   cannot load. Build does nothing until the form has loaded, so it cannot
   start a build with a default nobody has seen; an input step's Abort still
-  works meanwhile. A form still loading after
+  works meanwhile. This also holds in the in-page Build dialog of Jenkins
+  2.580, which posts the form itself. A form still loading after
   5 s gets a button that gives up the form for the JSON field, which Build
   then sends, also in Firefox and Safari while the form's code has not
   arrived. When the form loads after that, the button goes, so it cannot
