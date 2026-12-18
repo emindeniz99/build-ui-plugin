@@ -13,6 +13,8 @@
 // and its input carries required and aria-required; a group (checkbox group,
 // object) says it in its legend only, because aria-required is not allowed on a
 // fieldset. A boolean is never marked: its box always sends true or false.
+// An empty required text field sends no key, whether the person cleared it or
+// never typed, so the controller refuses it as missing.
 // required changes what is shown and announced, not what can be sent: the
 // inputs live in a shadow root, outside the build form, and the controller
 // checks the value.
@@ -88,8 +90,11 @@ function Field({ name, schema, value, onChange, required }) {
       <${ObjectFields} schema=${schema} value=${value || {}} onChange=${onChange} />${help}</fieldset>`;
   }
   const Tag = schema['x-widget'] === 'textarea' ? 'textarea' : 'input';
+  // A required text field the person cleared sends no key, as it did before they typed,
+  // so "required" refuses it in both cases instead of accepting "".
   return html`<label for=${id}>${label}</label>
-    <${Tag} id=${id} ...${need} value=${value ?? ''} onInput=${(e) => onChange(e.currentTarget.value)} />${help}`;
+    <${Tag} id=${id} ...${need} value=${value ?? ''}
+      onInput=${(e) => { const t = e.currentTarget.value; onChange(t === '' && required ? undefined : t); }} />${help}`;
 }
 
 function ObjectFields({ schema, value: given, onChange }) {

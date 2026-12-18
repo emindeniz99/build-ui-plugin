@@ -40,6 +40,9 @@ history.
   input; a checkbox group or a nested object says it in its legend. A
   boolean is not marked, because its box always sends `true` or `false`.
   The marks do not stop a submit; the controller still checks the value.
+- An empty required text field in `schema-form` sends no key, so the
+  controller refuses it as missing, whether the person cleared it or never
+  typed in it. Before, a cleared field sent `""`, which `required` accepts.
 - Works in Pipeline and freestyle jobs, in `input` steps
   (`input parameters: [uiParameter(...)]`), and as panels on the build page
   (`uiPanel` step).
