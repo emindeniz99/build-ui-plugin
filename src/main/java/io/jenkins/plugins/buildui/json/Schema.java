@@ -123,6 +123,11 @@ public final class Schema {
         List<String> known = new ArrayList<>(Contract.SCHEMA_VALIDATIONS);
         known.addAll(Contract.SCHEMA_ANNOTATIONS);
         for (String candidate : known) {
+            // The distance is at least the difference in length, so a candidate that far off cannot be within
+            // the bound. Skipping it first keeps a very long key from allocating a table per candidate.
+            if (Math.abs(key.length() - candidate.length()) > bound) {
+                continue;
+            }
             int d = distance(key, candidate.toLowerCase(Locale.ROOT));
             if (d < bestDistance) {
                 best = candidate;
