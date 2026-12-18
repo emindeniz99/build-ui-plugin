@@ -136,6 +136,22 @@ class SchemaTest {
     }
 
     @Test
+    void aVeryLongUnknownKeywordGetsItsErrorAndNoGuess() {
+        // Anyone with Configure, or a commit to a formFrom folder, chooses the keys, and a compile repeats on
+        // every cache refill. A key too long to be within the bound of any keyword is not compared at all.
+        // Jackson refuses names over 50 000 characters, so this is near the longest a schema can carry.
+        String longKey = "x".repeat(40_000);
+        assertEquals(null, Schema.suggest(longKey));
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> Schema.compile(Json.parse("{\"" + longKey + "\":1}", "schema")));
+        assertEquals("schema: keyword '" + longKey + "' is not supported; " + SUPPORTED, e.getMessage());
+        // The length check keeps every guess the bound allows: two letters more or fewer still find the keyword.
+        assertEquals("minLength", Schema.suggest("minLengthxy"));
+        assertEquals("minLength", Schema.suggest("minLeng"));
+        assertEquals("maxItems", Schema.suggest("maxItemsx"));
+    }
+
+    @Test
     void namesEveryUnknownKeywordAndTheListOnce() {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> Schema.compile(Json.parse(
                 "{\"type\":\"object\",\"requried\":[\"a\"],\"properties\":{\"a\":{\"type\":\"string\",\"minlength\":1,\"label\":\"A\"}}}",

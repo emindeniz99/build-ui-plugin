@@ -286,7 +286,10 @@ for other forms"), and `ui.watch` asks again later.
   groups, objects as fieldsets. A field's label is its property's `title`,
   or the property's name when it has none, and its `description` shows
   under the field. Each property in `required` except a boolean is marked
-  as required. Give the parameter a `defaultJson` that passes the schema:
+  as required. An empty required text field counts as missing: the form
+  sends no key for it, also after the person typed and cleared it. A
+  caller without the form can still send `""`; add `"minLength": 1` to the
+  property to refuse that too. Give the parameter a `defaultJson` that passes the schema:
   without one the default is `{}`, which lacks every required property,
   and the checker warns. A property with `"x-show-if": { "deploy": true }` appears only
   while its sibling matches, and its value is dropped while hidden, from

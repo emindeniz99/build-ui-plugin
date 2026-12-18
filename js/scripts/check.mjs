@@ -213,8 +213,12 @@ function keywordDistance(a, b) {
 export function suggestKeyword(keyword) {
   const key = keyword.toLowerCase();
   let best;
-  let bestDistance = (key.length <= 5 ? 1 : 2) + 1;
+  const bound = key.length <= 5 ? 1 : 2;
+  let bestDistance = bound + 1;
   for (const candidate of [...contract.schemaValidations, ...contract.schemaAnnotations]) {
+    // The distance is at least the difference in length; skipping such a candidate keeps a very long key
+    // from building a table per candidate.
+    if (Math.abs(key.length - candidate.length) > bound) continue;
     const d = keywordDistance(key, candidate.toLowerCase());
     if (d < bestDistance) [best, bestDistance] = [candidate, d];
   }
