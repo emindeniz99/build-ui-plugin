@@ -45,6 +45,7 @@ history.
 - An empty required text field in `schema-form` sends no key, so the
   controller refuses it as missing, whether the person cleared it or never
   typed in it. Before, a cleared field sent `""`, which `required` accepts.
+  An optional nested object left empty that way sends no key either.
 - Works in Pipeline and freestyle jobs, in `input` steps
   (`input parameters: [uiParameter(...)]`), and as panels on the build page
   (`uiPanel` step).

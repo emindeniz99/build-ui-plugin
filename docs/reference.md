@@ -287,7 +287,9 @@ for other forms"), and `ui.watch` asks again later.
   or the property's name when it has none, and its `description` shows
   under the field. Each property in `required` except a boolean is marked
   as required. An empty required text field counts as missing: the form
-  sends no key for it, also after the person typed and cleared it. A
+  sends no key for it, also after the person typed and cleared it. An
+  optional nested object that this leaves empty sends no key either, so
+  it is not refused for a field nobody had to give. A
   caller without the form can still send `""`; add `"minLength": 1` to the
   property to refuse that too. Give the parameter a `defaultJson` that passes the schema:
   without one the default is `{}`, which lacks every required property,

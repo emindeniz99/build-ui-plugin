@@ -65,7 +65,9 @@ test('schema-form: a required text field the person clears is refused as missing
   const dir = mkdtempSync(path.join(tmpdir(), 'build-ui-preview-e2e-'));
   writeFileSync(path.join(dir, 'Jenkinsfile'), `uiParameter(name: 'DEPLOY', defaultJson: '{}', schema: '''{"type": "object",
   "required": ["ticket"],
-  "properties": {"ticket": {"type": "string", "title": "Ticket"}, "note": {"type": "string", "title": "Note"}}}''')
+  "properties": {"ticket": {"type": "string", "title": "Ticket"}, "note": {"type": "string", "title": "Note"},
+    "address": {"type": "object", "title": "Address", "required": ["street"],
+      "properties": {"street": {"type": "string", "title": "Street"}}}}}''')
 `);
   const { preview, problems } = await open(page, { target: path.join(dir, 'Jenkinsfile') });
   try {
@@ -80,6 +82,13 @@ test('schema-form: a required text field the person clears is refused as missing
     await page.getByLabel('Note').fill('');
     await expect.poll(() => value(page, 'DEPLOY')).toEqual({ note: '' });
     await expect(panel).toHaveAttribute('data-valid', 'false');
+    await expect(panel.locator('.preview-errors li')).toHaveText(['/ticket: Ticket is required']);
+    // An optional object must not trap the person: clearing its required field takes the object away
+    // again, or "address": {} would be refused for a street nobody has to give.
+    await page.getByLabel('Street').fill('Main');
+    await expect.poll(() => value(page, 'DEPLOY')).toEqual({ note: '', address: { street: 'Main' } });
+    await page.getByLabel('Street').fill('');
+    await expect.poll(() => value(page, 'DEPLOY')).toEqual({ note: '' });
     await expect(panel.locator('.preview-errors li')).toHaveText(['/ticket: Ticket is required']);
     expect(problems, problems.join('\n')).toEqual([]);
   } finally {
