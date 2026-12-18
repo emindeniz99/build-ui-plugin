@@ -91,6 +91,19 @@ class SchemaTest {
     }
 
     @Test
+    void refusesACountThatIsNotAJavaInt() {
+        // validate reads counts with asInt(): maxLength 4294967296 became 0 and refused "ab", which the preview accepted.
+        // js/test/check.test.mjs asserts the checker's line, which the preview reuses, with the same wording.
+        for (String[] c : new String[][] {{"maxLength", "4294967296"}, {"minItems", "1.5"}, {"maxItems", "-1"},
+                {"minProperties", "\"1\""}, {"maxProperties", "1e400"}}) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                    () -> Schema.compile(Json.parse("{\"properties\":{\"a\":{\"" + c[0] + "\":" + c[1] + "}}}", "schema")));
+            assertEquals("schema at /properties/a: " + c[0] + " must be an integer from 0 to 2147483647", e.getMessage(), c[1]);
+        }
+        assertEquals(List.of(), errors("{\"maxLength\":2147483647,\"minLength\":1.0}", "\"ab\""));
+    }
+
+    @Test
     void refusesUnknownKeywordsSoNoRuleIsSilentlyIgnored() {
         assertThrows(IllegalArgumentException.class,
                 () -> Schema.compile(Json.parse("{\"type\":\"object\",\"oneOf\":[]}", "schema")));

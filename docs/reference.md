@@ -543,6 +543,9 @@ controller log keeps the reasons.
   when the job is configured. The message names every such keyword, and a
   likely typo gets its fix: `keyword 'requried' is not supported (did you
   mean 'required'?)`. The checker ([tools](./tools.md)) reports the same.
+- `minLength`, `maxLength`, `minItems`, `maxItems`, `minProperties` and
+  `maxProperties` take an integer from 0 to 2147483647. Any other value
+  fails when the job is configured, and the checker reports it.
 - `pattern` is a Java regular expression. All patterns in one document
   share a 50 ms budget; past it the value is rejected. So is a value too
   long for a pattern that recurses once per character (`^(a|b)*$` on

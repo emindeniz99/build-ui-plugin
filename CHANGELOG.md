@@ -16,7 +16,9 @@ history.
   with the checker's message: the supported keywords, then the annotations
   with `title` and `description` first, and for a conditional keyword such
   as `if` what to do instead. A likely typo gets "did you mean" instead
-  (`requried`, `minlength`), and one save names every unknown keyword.
+  (`requried`, `minlength`), and one save names every unknown keyword. A
+  count keyword such as `maxLength` must be an integer from 0 to 2147483647,
+  in the controller and in the checker alike.
 - A Pipeline build that reads `params` while one of its uiParameters has no
   value and a default that fails the schema fails, with a message that names
   the parameter, the errors and where to fix the default. This covers the

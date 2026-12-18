@@ -379,7 +379,7 @@ test('schema shapes the controller rejects when the job is configured are errors
     }}''')`);
   assert.deepEqual(errors(p).map((x) => x.message.replace(/^uiParameter 'C': /, '')), [
     'schema: required must be an array of names',
-    'schema: maxProperties must be a number',
+    'schema: maxProperties must be an integer from 0 to 2147483647',
     'schema at /properties/a: enum must be a non-empty array',
     'schema at /properties/c: uniqueItems must be a boolean',
     'schema at /properties/c/items: properties must be an object',
@@ -387,6 +387,23 @@ test('schema shapes the controller rejects when the job is configured are errors
   // Java and JavaScript regex syntax differ, so a pattern JavaScript cannot compile is only a warning.
   assert.deepEqual(p.filter((x) => x.level === 'warning').map((x) => x.message.split(';')[0]),
     ["uiParameter 'C': schema at /properties/b: pattern does not compile as a JavaScript regular expression"]);
+});
+
+test('a count keyword the controller cannot hold in a Java int is an error, so the preview never accepts what Jenkins refuses', async () => {
+  // SchemaTest.refusesACountThatIsNotAJavaInt asserts the controller's side with the same wording.
+  const p = await checkSource(`uiParameter(name: 'C', runtime: 'schema-form', schema: '''{
+    "type": "object", "maxProperties": 2147483647, "minProperties": 1.0,
+    "properties": {
+      "a": {"type": "string", "maxLength": 4294967296},
+      "b": {"type": "array", "minItems": 1.5, "maxItems": -1},
+      "c": {"type": "string", "minLength": 1e400}
+    }}''')`);
+  assert.deepEqual(errors(p).map((x) => x.message.replace(/^uiParameter 'C': /, '')), [
+    'schema at /properties/a: maxLength must be an integer from 0 to 2147483647',
+    'schema at /properties/b: minItems must be an integer from 0 to 2147483647',
+    'schema at /properties/b: maxItems must be an integer from 0 to 2147483647',
+    'schema at /properties/c: minLength must be an integer from 0 to 2147483647',
+  ]);
 });
 
 test('JSON the controller refuses is an error: duplicate keys, nesting and size limits', async () => {

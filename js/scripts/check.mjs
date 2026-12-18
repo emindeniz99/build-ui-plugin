@@ -284,6 +284,9 @@ export function checkSchema(schema, at, reportAt, path = []) {
       }
     } else if (key === 'uniqueItems') {
       if (typeof value !== 'boolean') report('error', `${where}: uniqueItems must be a boolean`);
+    } else if (['minLength', 'maxLength', 'minItems', 'maxItems', 'minProperties', 'maxProperties'].includes(key)) {
+      // The controller reads these as a Java int, so a larger count would mean something else there.
+      if (!Number.isInteger(value) || value < 0 || value > 2147483647) report('error', `${where}: ${key} must be an integer from 0 to 2147483647`);
     } else if (key !== 'const' && typeof value !== 'number') {
       report('error', `${where}: ${key} must be a number`);
     }

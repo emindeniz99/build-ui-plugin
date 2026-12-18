@@ -32,6 +32,7 @@ import org.kohsuke.accmod.restrictions.NoExternalUse;
 public final class Schema {
 
     static final int MAX_PATTERN_LENGTH = Contract.MAX_PATTERN_LENGTH;
+    private static final BigDecimal MAX_COUNT = BigDecimal.valueOf(Integer.MAX_VALUE);
     static final long PATTERN_BUDGET_NANOS = 50_000_000L;
 
     private static final Set<String> ANNOTATIONS = Set.copyOf(Contract.SCHEMA_ANNOTATIONS);
@@ -249,6 +250,13 @@ public final class Schema {
                     if (!v.isBoolean()) throw bad(at, "uniqueItems must be a boolean");
                 }
                 case "const" -> { }
+                case "minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties" -> {
+                    // validate reads these with asInt(), so a larger count would be truncated, and 1.5 rounded down.
+                    if (!v.isNumber() || v.decimalValue().signum() < 0 || v.decimalValue().compareTo(MAX_COUNT) > 0
+                            || v.decimalValue().stripTrailingZeros().scale() > 0) {
+                        throw bad(at, k + " must be an integer from 0 to 2147483647");
+                    }
+                }
                 default -> {
                     if (!v.isNumber()) throw bad(at, k + " must be a number");
                 }
