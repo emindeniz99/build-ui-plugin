@@ -132,6 +132,8 @@ function watch(ask, signal, id, args, onAnswer, { every = 10_000 } = {}) {
 }
 
 async function query(id, args, signal) {
+  // encodeURIComponent keeps dots, and fetch resolves a "." or ".." segment: the form would GET another URL of the plugin.
+  if (/^\.\.?$/.test(id)) throw new Error(`unknown data provider '${id}'`);
   const url = `${contentURL}query/${encodeURIComponent(id)}?args=${encodeURIComponent(JSON.stringify(args))}`;
   const res = await fetch(url, { signal, credentials: 'same-origin', headers: { Accept: 'application/json' } });
   // Jenkins answers some errors (403, 500, expired session) with HTML.

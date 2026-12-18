@@ -105,6 +105,27 @@ test('host.js: ui.query after the form\'s signal has fired refuses at once, also
   assert.equal(asked(), 0);
 });
 
+// The page's query() serves ui.query and a sandboxed form's queries through its port. encodeURIComponent keeps
+// dots, and fetch resolves dot segments, so an id of ".." asked for /build-ui/?args=... with the viewer's session.
+test('host.js: query() refuses the ids "." and ".." without a request, and asks for any other id', async (t) => {
+  const { query } = await load(t, [
+    'const contentURL = "http://jenkins.example.com/jenkins/build-ui/";',
+    ...['parseJson', 'query'].map((name) => fn('host.js', name)),
+    'export { query };',
+  ]);
+  const asked = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => { asked.push(new URL(url).pathname); return new Response('{"ok":true}'); };
+  t.after(() => { globalThis.fetch = realFetch; });
+  for (const id of ['.', '..']) {
+    await assert.rejects(query(id, {}), { message: `unknown data provider '${id}'` });
+  }
+  assert.deepEqual(asked, []);
+  assert.deepEqual(await query('jenkinsRuns', {}), { ok: true });
+  assert.deepEqual(await query('...', {}), { ok: true });
+  assert.deepEqual(asked, ['/jenkins/build-ui/query/jenkinsRuns', '/jenkins/build-ui/query/...']);
+});
+
 test('sandbox boot: a mount that returns after unmount sends no value and starts no query or watch', async (t) => {
   // The frame's copy of setValue and watch. The host drops what a frame sends after it gave the form up,
   // but the frame must not keep a query waiting or a value it believes it set.
