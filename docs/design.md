@@ -1545,9 +1545,13 @@ version), read in its source and run in the test.
    When the remote has a credential ID and `credentials` finds nothing
    (deleted, or not usable by the builds' identity), the listing runs
    without a credential, as `GitSCM` does at checkout with a warning, and a
-   failure adds "the job's credential '<id>' for this remote is missing or
-   not usable by this build". The ID is configuration, not a secret; before,
-   such a remote failed like any other (Tested).
+   failure adds "the job's credential for this remote is missing or not
+   usable by this build"; before, such a remote failed like any other
+   (Tested). Until 2026-12-18 the message named the credential's ID. It
+   reaches the form (Item/Build) and the job page's list of refused builds
+   (Item/Read), and neither permission reads the job's configuration, where
+   the ID lives; the Jenkins project treats a credential ID shown to people
+   without that right as a security finding, so the ID is left out.
 5. Without the Git plugin Jenkins does not load `GitRefsProvider`
    (`@Extension(optional = true)`), and `/build-ui/query/gitRefs` answers
    404 with "gitRefs needs the Git plugin", the words `x-git-ref` uses,
