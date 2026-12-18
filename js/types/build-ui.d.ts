@@ -182,7 +182,7 @@ export interface Context<T> { Provider: FunctionComponent<{ value: T }>; Consume
 type StateUpdater<S> = (value: S | ((previous: S) => S)) => void;
 type Inputs = readonly unknown[];
 
-/** `preact11-htm3`: Preact 11.2.0 and htm 3.1.1. */
+/** `preact11-htm3`: Preact 11.3.0 and htm 3.1.1. */
 export interface Preact11Htm3 {
   html(strings: TemplateStringsArray, ...values: unknown[]): ComponentChild;
   h(type: string | FunctionComponent<any>, props?: { [key: string]: unknown } | null, ...children: ComponentChild[]): VNode;
