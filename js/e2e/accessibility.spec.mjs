@@ -62,11 +62,12 @@ test.describe('accessibility', () => {
     await input.fill('far too long');
     const [answer] = await Promise.all([
       page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/job/a11y-refused/build')),
+      // The answer arrives before its page is shown; going back in between fails (seen in Chromium).
+      page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame()),
       page.getByRole('button', { name: 'Build', exact: true }).click(),
     ]);
     expect(answer.status()).toBe(400);
-    // The answer arrives before its page is shown; going back in between fails (seen in Chromium).
-    await page.waitForURL(answer.url());
+    await page.waitForLoadState();
     await page.goBack();
     await expect(input).toHaveValue('far too long');
     await expect(page.locator('.build-ui-refused')).toBeVisible();

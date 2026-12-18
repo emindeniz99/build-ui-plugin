@@ -324,10 +324,12 @@ for (const sandbox of [false, true]) {
     const submit = async () => {
       const [answer] = await Promise.all([
         page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes(`/job/${name}/build`)),
+        // The answer arrives before its page is shown, and a goto or goBack in between is cut off (seen in
+        // WebKit). The URL cannot tell the two pages apart: Build posts to the address of its own form.
+        page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame()),
         page.getByRole('button', { name: 'Build', exact: true }).click(),
       ]);
-      // The answer arrives before its page is shown; a goto or goBack in between is cut off (seen in WebKit).
-      if (answer.status() === 400) await page.waitForURL(answer.url());
+      await page.waitForLoadState();
       return answer.status();
     };
 
@@ -415,10 +417,12 @@ for (const sandbox of [false, true]) {
     const submit = async () => {
       const [answer] = await Promise.all([
         page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes(`/job/${name}/build`)),
+        // The answer arrives before its page is shown, and a goto or goBack in between is cut off (seen in
+        // WebKit). The URL cannot tell the two pages apart: Build posts to the address of its own form.
+        page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame()),
         page.getByRole('button', { name: 'Build', exact: true }).click(),
       ]);
-      // The answer arrives before its page is shown; a goto or goBack in between is cut off (seen in WebKit).
-      if (answer.status() === 400) await page.waitForURL(answer.url());
+      await page.waitForLoadState();
       return answer.status();
     };
 
@@ -511,10 +515,12 @@ test('a value kept for one form of a job is neither dropped nor put back by anot
   const submit = async (button, url) => {
     const [answer] = await Promise.all([
       page.waitForResponse((r) => r.request().method() === 'POST' && url.test(r.url())),
+      // The answer arrives before its page is shown, and a goto in between is cut off (seen in WebKit).
+      // The URL cannot tell the two pages apart: Build posts to the address of its own form.
+      page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame()),
       page.getByRole('button', { name: button, exact: true }).click(),
     ]);
-    // The answer arrives before its page is shown; a goto in between is cut off (seen in WebKit).
-    if (answer.status() === 400) await page.waitForURL(answer.url());
+    await page.waitForLoadState();
     return answer.status();
   };
 

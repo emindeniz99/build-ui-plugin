@@ -45,15 +45,17 @@ limits and logs, and how to take the plugin out again.
 0.1.0 is the first release (see [`CHANGELOG.md`](https://github.com/emindeniz99/build-ui-plugin/blob/main/CHANGELOG.md)). On 2026-12-11
 it was not published yet; [Release](https://github.com/emindeniz99/build-ui-plugin/blob/main/CONTRIBUTING.md#release) lists the steps, and
 until then [Install](#install) says how to build it. CI runs every test on Jenkins
-2.541.1 and 2.580.3. CI run 48829812370 on commit 244acbe (2026-12-11) ran:
+2.541.1 and 2.580.3. CI run 50304575439 on commit c0dc789 (2026-12-18) ran:
 
-- `mvn verify`: 334 Java tests on each line, none failed, one skipped (a
+- `mvn verify`: 337 Java tests on each line, none failed, one skipped (a
   test the plugin parent generates);
-- 99 Node tests of the checker, the preview and the types, all passed;
-- the preview's browser suite: 19 tests per engine, 57 in Chromium, Firefox
+- 103 Node tests of the checker, the preview and the types, all passed;
+- the preview's browser suite: 20 tests per engine, 60 in Chromium, Firefox
   and WebKit, all passed;
-- the browser suite against Jenkins: 87 tests per engine, 261 per Jenkins
-  line, all passed;
+- the browser suite against Jenkins: 91 tests per engine, 273 per Jenkins
+  line. On 2.580.3 all passed. On 2.541.1, 270 passed and 3 were skipped:
+  the test of the in-page Build dialog, once per engine, because that
+  line has no such dialog;
 - the browser suite with logins: 11 tests in Chromium on each line, all
   passed.
 

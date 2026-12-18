@@ -65,9 +65,11 @@ Open:
 - An e2e test that waits for the POST's answer and then calls `goto`
   or `goBack` races the answer's own page: WebKit said "interrupted by
   another navigation" and Chromium "Not attached to an active page"
-  (CI, 2026-12-18, once each). The submit helpers now wait for the
-  refusal page with `page.waitForURL(answer.url())`; do the same in a
-  new test.
+  (CI, 2026-12-18). The submit helpers now wait for the main frame's
+  `framenavigated` event, armed before the click, and then for load;
+  do the same in a new test. Waiting for the answer's URL does not
+  work: Build posts to the address of its own form, so the URL already
+  matches, and the WebKit test failed again that way on main.
 - 2026-12-18: the late-`mount` (page) and Abort-while-loading e2e tests
   failed in Chromium with their host.js fixes reverted (late mount: 2
   queries, expected none; Abort: no POST to /submit in 10 s); Firefox and
