@@ -32,7 +32,6 @@ Open:
   failed in Chromium with their host.js fixes reverted (late mount: 2
   queries, expected none; Abort: no POST to /submit in 10 s); Firefox and
   WebKit were not run without the fixes. Drop this line next round.
-- The README's test counts quote CI run 48673208593 on d37408e.
 
 CI builds 2.541.1 (Java 17) and 2.580.3 (Java 21 and 25), runs the
 browser suite in three engines and the secured suite in Chromium.
