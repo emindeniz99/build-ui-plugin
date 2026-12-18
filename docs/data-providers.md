@@ -64,8 +64,10 @@ checked is refused with the same message.
 A remote whose credential ID Jenkins cannot find, or whose credential the
 identity the job's builds run as may not use, is listed without one, as a
 checkout does, so a public remote still answers. When that listing fails,
-the message ends with `; the job's credential '<id>' for this remote is
-missing or not usable by this build`. It names the ID, never the secret.
+the message ends with `; the job's credential for this remote is missing
+or not usable by this build`. It does not name the credential: people who
+may build or read the job see the message, and the ID is in the job's
+configuration.
 
 | Argument | Default | Meaning |
 |---|---|---|

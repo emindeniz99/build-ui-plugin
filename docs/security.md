@@ -168,22 +168,26 @@ What the check covers [`json/Json`, `json/Schema`, `JsonTest`, `SchemaTest`]:
 [Start a build without the form](./start-a-build-without-the-form.md)
 shows the answer of each path.
 
-### The one known gap: the default in a job's first build
+### The default in a job's first build
 
-The first build of a Pipeline job runs before the job has the parameter. In
-that build `params.NAME` holds `defaultJson`, and nothing has checked it
-against the schema: the method that hands out the default does not validate
-[`UiParameterDefinition.getDefaultParameterValue`].
+The first build of a Pipeline job runs before the job has the parameter, so
+no queue check saw its value. When that build reads `params`, Jenkins hands
+it `defaultJson`, and the plugin checks the default against the schema at
+that moment. A default that fails ends the build with "Parameter 'NAME' has
+no value in this build, and its default fails the schema: ...", and the
+message says what to change (`UiParameterDefinition.badDefault`; tested in
+`DefaultInBuildTest`). The same holds for `readUiParameter` when the build
+has no value (`ReadUiParameterStepTest`). Reading any parameter through
+`params` checks this one too, because Pipeline reads every default at once.
 
-Measured on Jenkins 2.541.1, 2026-12-10: a new job with the default
-`{"branch": ""}` and a schema with `"minLength": 1` ran build #1 with that
-value. From build #2 on, Jenkins refused to queue a build that would use
-it. A build that adds a `uiParameter` to an existing job is expected to
-behave the same; that was not measured.
+Until 2026-12-11 such a build ran with the unchecked default; that gap is
+closed. Two limits remain. A build that never reads `params` or calls
+`readUiParameter` never has its default checked, because it never uses it.
+And the default's Git refs (`x-git-ref`) are not checked in the build, only
+its schema.
 
-What to do: choose a default your Pipeline is safe to run with, and check in
-the Pipeline what must hold in every build. `pnpm --dir js check` warns
-about a default that fails its schema before you push
+What to do: give `defaultJson` a value that passes the schema. `pnpm --dir
+js check` warns about a default that fails before you push
 (`js/scripts/check.mjs`, `js/test/check.test.mjs`).
 
 ## What each data provider can read

@@ -140,8 +140,8 @@ history.
   limits that check to matching remotes. Remote URLs reach the browser
   without a user or token. A remote that cannot be listed says why in
   plain words: authentication failed, unknown host, could not connect or
-  not a Git repository, and names the remote's credential ID when the
-  credential is missing or not usable by the job's builds. Needs the Git
+  not a Git repository, and says when the remote's credential is missing
+  or not usable by the job's builds, without naming it. Needs the Git
   plugin, and says so when it is missing, and Build
   permission. A test compares its lists with Git Parameter's for
   equivalent settings; docs/data-providers.md lists where they differ.
