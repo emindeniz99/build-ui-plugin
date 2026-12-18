@@ -92,8 +92,10 @@ for (const sandbox of [false, true]) {
     await expect(root).toHaveAttribute('aria-busy', 'true');
     await expect(textarea).toBeHidden();
     // Build pressed now would start a build with a default nobody has seen: the page holds the submit.
-    await page.evaluate(() => document.querySelector('form[name="parameters"]')
-      .addEventListener('submit', (e) => { window.heldSubmit = e.defaultPrevented; }));
+    // The hold stops the form's other listeners, so this one listens first and reads the result after dispatch.
+    await page.evaluate(() => window.addEventListener('submit', (e) => {
+      setTimeout(() => { window.heldSubmit = e.defaultPrevented; });
+    }, true));
     await page.getByRole('button', { name: 'Build', exact: true }).click();
     await expect.poll(() => page.evaluate(() => window.heldSubmit)).toBe(true);
     await expect(line).toBeVisible();
@@ -242,8 +244,10 @@ for (const sandbox of [false, true]) {
     await expect(root).toHaveAttribute('aria-busy', 'true');
     // Jenkins adds the crumb to its forms on load.
     await expect.poll(() => page.evaluate(() => document.readyState)).toBe('complete');
-    await page.evaluate(() => document.querySelector('.build-ui-root').closest('form')
-      .addEventListener('submit', (e) => { window.held = [...(window.held || []), e.defaultPrevented]; }));
+    // The hold stops the form's other listeners, so this one listens first and reads the result after dispatch.
+    await page.evaluate(() => window.addEventListener('submit', (e) => {
+      setTimeout(() => { window.held = [...(window.held || []), e.defaultPrevented]; });
+    }, true));
     await page.getByRole('button', { name: 'Proceed' }).click();
     await expect.poll(() => page.evaluate(() => window.held)).toEqual([true]);
     await Promise.all([
