@@ -57,8 +57,9 @@ default is not merged in, so the caller sends every required property.
 **The controller checks the value on every path.** The schema is checked
 for a value from the form, from `buildWithParameters`, from another job's
 `build` step, from the CLI and for the default a timer uses. A refused value
-starts no build. One gap: nothing checks the default in a job's first build
-([security.md](./security.md#the-one-known-gap-the-default-in-a-jobs-first-build)).
+starts no build. A job's first build runs before Jenkins knows the
+parameter, so there the default is checked when the build reads it
+([security.md](./security.md#the-default-in-a-jobs-first-build)).
 The Active Choices README lists as a known limitation that
 its parameters "are supposed to be handled only by humans, and at the moment
 do not work when the job is triggered by plug-ins, API or scripts".
