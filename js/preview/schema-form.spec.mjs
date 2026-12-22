@@ -212,3 +212,20 @@ test('x-git-ref alone draws the job\'s refs, filters a long list and keeps the c
   await sent(page).toEqual({ ref: 'v3' });
   await accessible(page);
 });
+
+test('on a phone the form keeps its width, however long a branch name, a label or an error is', async ({ page }) => {
+  // A select is as wide as its longest option, and a query decides how long that is: one long ref made the page scroll sideways.
+  await page.setViewportSize({ width: 360, height: 740 });
+  const branch = `feature/ABC-1234-${'keep-the-old-endpoint-'.repeat(5)}until-2027`;
+  await open(page, { value: { ref: branch }, data: { gitRefs: { branches: [{ name: branch }], tags: [], total: { branches: 1, tags: 0 } }, broken: { $error: branch } },
+    schema: { type: 'object', properties: {
+      ref: { type: 'string', title: 'Ref', 'x-git-ref': 'branch' },
+      broken: { type: 'string', title: 'Broken', description: branch, 'x-enum-from': { query: 'broken' } },
+      zones: { type: 'array', title: 'Zones', items: { oneOf: [{ const: branch }] } },
+      inner: { type: 'object', title: 'Inner', properties: { mode: { title: 'Mode', oneOf: [{ const: 'a', title: branch }] } } } } } });
+  await expect(options(page, 'Ref')).toHaveText([branch]);
+  await expect(page.getByText('The choices could not be loaded')).toBeVisible();
+  const outside = () => page.locator('.build-ui-root').evaluate((host) => [...host.shadowRoot.querySelectorAll('.schema-form *')]
+    .filter((el) => el.getBoundingClientRect().right > host.getBoundingClientRect().right + 0.5).map((el) => el.localName));
+  expect(await outside()).toEqual([]);
+});

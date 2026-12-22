@@ -330,9 +330,9 @@ function Form({ ui, given }) {
 
 const sheet = new CSSStyleSheet();
 sheet.replaceSync(`
-  .schema-form { display: grid; gap: .75rem; max-width: 40rem; }
-  .field { display: grid; gap: .25rem; }
-  fieldset { display: grid; gap: .25rem; }
+  /* minmax(0, 1fr): a select is as wide as its longest option, and must not push the form out of a phone's screen. */
+  .schema-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; max-width: 40rem; overflow-wrap: anywhere; }
+  .field, fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; }
   .choice { display: flex; align-items: center; }
   /* Out of the grid, so it leaves no gap, and not display: none, which would keep a live region from speaking. */
   [role=status]:empty { position: absolute; }
