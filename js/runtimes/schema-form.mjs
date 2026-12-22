@@ -148,6 +148,7 @@ function readChoices(source, schema, answer) {
     return { choices: once(choices), cut: total > choices.length && `The list shows ${choices.length} of ${total}.` };
   }
   const list = at(answer, source.items);
+  if (!Array.isArray(list) && Array.isArray(answer)) throw new Error(`the answer of ${source.query} is the list itself, so leave "items" out of x-enum-from`);
   if (!Array.isArray(list)) throw new Error(`the answer of ${source.query} has no list at "${source.items ?? ''}"`);
   const choices = [];
   for (const entry of list) {
@@ -209,7 +210,7 @@ function QueryField({ ui, id, schema, source, value, onChange, required, need, d
   const wanted = filtered ? filter.trim().toLowerCase() : '';
   const shown = wanted ? choices.filter((c) => c.label.toLowerCase().includes(wanted) || equal(c.value, value)) : choices;
   const status = loading ? 'Loading the choices\u2026'
-    : error ? `The choices could not be loaded, so type a value. ${error}`
+    : error ? `The choices could not be loaded, so type a value. Reason: ${error}`
     : empty ? 'The list is empty, so type a value.'
     : cut && !typing ? `${cut} Type a value that is not in it.`
     : wanted && !typing ? `${shown.length} of ${choices.length} match the filter.` : '';
