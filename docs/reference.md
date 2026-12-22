@@ -153,8 +153,8 @@ uiParameter(
 ```
 
 `"x-git-repository": "service"` makes the controller check a value against
-that repository, from the first build on. A form of your own lists it by its
-name: `ui.query('gitRefs', { job: ui.job, repository: 'service' })`.
+that repository, from the first build on, and `schema-form` list its refs. A
+form of your own lists it by its name: `ui.query('gitRefs', { job: ui.job, repository: 'service' })`.
 
 - `name`: 1 to 50 letters, digits, `.`, `_` and `-`, not starting with `.`.
   `url`: over `http`, `https`, `ssh` or `git`. `credentialsId`: optional, a

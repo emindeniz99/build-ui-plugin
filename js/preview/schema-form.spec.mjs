@@ -195,10 +195,16 @@ test('x-enum-from: a slow answer shows as loading, and a late one for an old que
 test('x-git-ref alone draws the job\'s refs, filters a long list and keeps the chosen one in it', async ({ page }) => {
   const names = (prefix, n) => Array.from({ length: n }, (_, i) => ({ name: `${prefix}${i}` }));
   await open(page, { value: { ref: 'b1' }, schema: { type: 'object', properties: {
-    ref: { type: 'string', title: 'Ref', 'x-git-ref': true }, tag: { type: 'string', title: 'Tag', 'x-git-ref': 'tag' } } },
-  data: { gitRefs: { branches: names('b', 15), tags: names('v', 10), total: { branches: 15, tags: 400 } } } });
+    ref: { type: 'string', title: 'Ref', 'x-git-ref': true }, tag: { type: 'string', title: 'Tag', 'x-git-ref': 'tag' },
+    service: { type: 'string', title: 'Service', 'x-git-ref': 'tag', 'x-git-repository': 'service' } } },
+  data: { gitRefs: { $cases: [
+    // A repository the uiParameter declares, by its name.
+    { args: { repository: 'service' }, answer: { branches: [], tags: names('s', 2), total: { branches: 0, tags: 2 } } },
+    { answer: { branches: names('b', 15), tags: names('v', 10), total: { branches: 15, tags: 400 } } },
+  ] } } });
   await expect(options(page, 'Ref')).toHaveCount(25);
   await expect(options(page, 'Tag')).toHaveText(['(none)', ...names('v', 10).map((r) => r.name)]);
+  await expect(options(page, 'Service')).toHaveText(['(none)', 's0', 's1']);
   await expect(page.getByText('The list shows 10 of 400. Type a value that is not in it.')).toBeVisible();
   await page.getByLabel('Filter Ref').fill('V3');
   await expect(options(page, 'Ref')).toHaveText(['b1', 'v3 (tag)']);
