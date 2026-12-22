@@ -228,7 +228,7 @@ test('a sandboxed module that throws falls back to the JSON textarea', async ({ 
   await pipelineJob(request, 'sandbox-broken', plainForms(['CFG', 'export default function mount() { throw new Error("boom") }']));
   await build(request, 'sandbox-broken');
   await page.goto('job/sandbox-broken/build?delay=0sec');
-  await expect(page.getByRole('alert')).toContainText('boom');
+  await expect(page.locator('.build-ui-error')).toContainText('boom');
   await expect(page.locator('.build-ui-root iframe')).toHaveCount(0);
   await page.locator('textarea.build-ui-value').fill('{"typed":true}');
   expect(await submit(page, request, 'sandbox-broken')).toContain('CFG={"typed":true}');

@@ -139,7 +139,7 @@ test.describe('accessibility', () => {
         stages { stage('s') { steps { echo 'ok' } } } }`);
     await build(request, 'a11y-broken');
     await page.goto('job/a11y-broken/build?delay=0sec');
-    await expect(page.getByRole('alert')).toContainText('boom');
+    await expect(page.locator('.build-ui-error')).toContainText('boom');
     // The JSON field is now the only way to start the build, so a screen reader must say what it is.
     await expect(page.getByRole('textbox', { name: 'CFG as JSON' })).toBeVisible();
     expect(await axe(page)).toEqual([]);
@@ -166,7 +166,7 @@ test.describe('accessibility', () => {
     const n = await build(request, 'a11y-panel');
     await page.goto(`job/a11y-panel/${n}/`);
     await expect(page.locator('.build-ui-container p')).toHaveText('staging');
-    await expect(page.getByRole('alert')).toContainText('boom');
+    await expect(page.locator('.build-ui-error')).toContainText('boom');
     // A failed panel shows its data as text, and that block needs a name as well.
     await expect(page.getByRole('group', { name: 'Broken as JSON' })).toBeVisible();
     expect(await axe(page)).toEqual([]);

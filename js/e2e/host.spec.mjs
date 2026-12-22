@@ -384,7 +384,7 @@ for (const sandbox of [false, true]) {
     await expect(textarea).toHaveValue(/"picked": true/);
 
     await form.locator('[name=bad]').click();
-    await expect(form.getByRole('alert')).toContainText('ui.setValue(undefined): JSON has no undefined');
+    await expect(form.locator('.build-ui-error')).toContainText('ui.setValue(undefined): JSON has no undefined');
     // Nothing caught it, so the browser's console has it with the line of the module.
     await expect.poll(() => thrown).toEqual([expect.stringMatching(/^TypeError: ui\.setValue\(undefined\)/)]);
     expect(JSON.parse(await textarea.inputValue())).toEqual({ picked: true });
@@ -588,7 +588,7 @@ test('a panel that fails shows its data as indented text, not in a small field n
     uiPanel title: 'Deploy', data: '{"env":"staging","services":["api","web"]}', module: 'export default function mount() { throw new Error("boom") }'`);
   const n = await build(request, 'panel-data');
   await page.goto(`job/panel-data/${n}/`);
-  await expect(page.getByRole('alert')).toContainText('This panel could not load; its data is shown below.');
+  await expect(page.getByRole('alert')).toContainText(/This panel could not load\..* Its data is shown below\.$/);
   const data = page.getByRole('group', { name: 'Deploy as JSON' });
   await expect(data).toHaveJSProperty('tagName', 'PRE');
   expect(await data.textContent()).toBe(JSON.stringify({ env: 'staging', services: ['api', 'web'] }, null, 2));

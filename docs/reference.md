@@ -209,7 +209,7 @@ export default async function mount({ root, ui, runtime, signal }) {
 |---|---|
 | `root` | The element to draw into, inside a shadow root |
 | `ui.value` / `ui.setValue(next)` | The current JSON value; `setValue` changes what the form submits. `setValue(undefined)` throws a `TypeError` |
-| `ui.query(id, args)` | Calls a server-side data provider as the current user; returns parsed JSON |
+| `ui.query(id, args)` | Calls a server-side data provider as the current user; returns parsed JSON. When it fails, the error's `message` is a sentence for the person at the form, so print it; `cause` holds the technical line |
 | `ui.watch(id, args, onAnswer, { every })` | Calls `ui.query` now and then every `every` ms; returns a function that stops it ([below](#live-data-uiwatch)) |
 | `ui.job`, `ui.name`, `ui.schema` | Full name of the job, the parameter name, the parsed schema |
 | `runtime` | The libraries of the chosen runtime; job code gets libraries only from here |
@@ -228,8 +228,9 @@ the browser's `sessionStorage` for this, per job, form and parameter and up to
 included, puts the value back; once a submit of that form is accepted, the
 next load removes it. A page of another job's form or panel removes it as
 well, and so does closing the tab.
-If `mount` throws, the page shows the error and a JSON textarea, so a build can
-still start. If your module renders custom elements, wait for them with
+If `mount` throws, the page says that the form could not load and shows a JSON
+textarea, so a build can still start; your error text is behind *Technical
+details*. If your module renders custom elements, wait for them with
 `customElements.whenDefined` before you render.
 
 Character keys typed in a field inside `root` stop at the form, so Jenkins's

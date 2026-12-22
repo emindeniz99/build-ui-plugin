@@ -95,10 +95,22 @@ Lifecycle rules:
    page, and `test/host.test.mjs`, which runs `makeUi` and `watch` from
    `host.js` and `start` and `watch` from the boot script in Node, since the
    button removes the frame and a `mount` there never returns).
-4. If `mount` throws or rejects, the host shows the error and the JSON
+4. If `mount` throws or rejects, the host shows a message and the JSON
    textarea, so the user can still start a build. The browser does not check
-   that JSON: the controller checks it against the schema when the build is
-   submitted and answers 400 with the errors. A panel has nothing to
+   that JSON: the controller does (section 5). The message speaks to the
+   person who starts the build: what happened and what they can do now. The
+   error's own text is for the form's author and waits in a closed
+   `<details>`, set as text (owner's list 2026-12, item C1c; role review
+   UX-2). A form whose own code failed says so and sends the person to
+   whoever maintains the job. A request that failed says what the status
+   means for them: sign in again or a missing permission (401, 403, or a
+   login page where JSON should be), gone (404), busy (408, 429, 502, 503,
+   504), an error in Jenkins (other 5xx), or no answer. The rejected
+   `ui.query` carries that sentence as its `message`, because forms print
+   it, and the technical line as its `cause`; a reason Jenkins gave as JSON
+   still comes first. Only the person's part is `role="alert"`, so a screen
+   reader does not read a stack of code words (Tested,
+   `e2e/messages.spec.mjs`, on the page and in the frame). A panel has nothing to
    submit, so the host shows its data as indented text in a `<pre>` that
    carries the panel's title as its name, and leaves the read-only
    textarea hidden (Tested, `e2e/host.spec.mjs`).
@@ -1006,8 +1018,14 @@ covers the browser side: Chromium, Firefox and WebKit on Jenkins 2.541.1 and
 7. The frame sends `setValue` (a JSON string; the host writes the textarea),
    `query` (the host runs the same `ui.query` fetch with the viewer's session
    and answers on the port), `height` (from a `ResizeObserver`; the host sets
-   the iframe height, at most 10 000 px), `mounted` and `error`. An error, or
-   no `mounted` within 30 s, shows the usual error and JSON textarea.
+   the iframe height, at most 10 000 px), `started`, `mounted` and
+   `error`. An error, or no `mounted` within 30 s, shows the usual message
+   and JSON textarea. The frame's text goes only into the message's closed
+   details, because the frame's code must not speak for Jenkins on the page.
+   When no `started` came 2 s after `load`, the host asks for the boot
+   script itself, without credentials as the frame does, and an answer that
+   is not the script ends the wait with the URL and the status in the
+   details (DEVOPS-7; Tested, `e2e/messages.spec.mjs`).
 8. The theme is every custom property computed on the form's root element
    plus its `color`, `font-family`, `font-size`, `line-height` and
    `color-scheme`; the frame sets them on its `<html>`.

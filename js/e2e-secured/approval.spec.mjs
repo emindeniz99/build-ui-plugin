@@ -107,7 +107,7 @@ test('while code waits, a form with a schema is drawn from it by the plugin, wit
   const got = received(dev);
   await dev.goto('job/secured-simpler/build?delay=0sec');
   await expect(dev.locator('.build-ui-pending')).toContainText(NOTICE);
-  await expect(dev.locator('.build-ui-pending')).toContainText('a simpler form drawn from its schema is shown');
+  await expect(dev.locator('.build-ui-pending')).toContainText('you can use the simpler form below');
   await dev.getByLabel('Environment').selectOption('prod');
   await dev.waitForLoadState('networkidle');
   expect(got.urls.filter((url) => FORM_CODE.test(url)), 'the browser must not ask for unapproved form code').toEqual([]);

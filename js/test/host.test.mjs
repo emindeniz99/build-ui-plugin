@@ -110,7 +110,8 @@ test('host.js: ui.query after the form\'s signal has fired refuses at once, also
 test('host.js: query() refuses the ids "." and ".." without a request, and asks for any other id', async (t) => {
   const { query } = await load(t, [
     'const contentURL = "http://jenkins.example.com/jenkins/build-ui/";',
-    ...['parseJson', 'query'].map((name) => fn('host.js', name)),
+    'const helpful = new WeakMap();',
+    ...['parseJson', 'advice', 'failed', 'request', 'query'].map((name) => fn('host.js', name)),
     'export { query };',
   ]);
   const asked = [];
@@ -159,6 +160,6 @@ test('sandbox boot: a mount that returns after unmount sends no value and starts
     return sent;
   };
   // Alive, the value and the query go to the host.
-  assert.deepEqual(await run(false), ['setValue', 'query', 'query', 'mounted']);
-  assert.deepEqual(await run(true), []);
+  assert.deepEqual(await run(false), ['started', 'setValue', 'query', 'query', 'mounted']);
+  assert.deepEqual(await run(true), ['started']);
 });
