@@ -142,6 +142,7 @@ test('sandbox boot: a mount that returns after unmount sends no value and starts
     `const moduleURL = ${JSON.stringify(`data:text/javascript,${encodeURIComponent(mount)}`)};`,
     'const baseSheet = {};',
     fn('sandbox/boot.js', 'start'),
+    'const applyTheme = () => {};',
     fn('sandbox/boot.js', 'watch'),
     'export { start };',
   ]);

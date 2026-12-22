@@ -811,8 +811,6 @@ JenkinsRule tests, 8 browser tests).
   that, report-only too), so the sandbox still would not stop code sending
   data out; it would also need a second policy for `alpine3` and `vue3`,
   which need eval. Revisit when browsers can block WebRTC in a frame.
-- Live theme changes in a sandboxed frame: the host copies the theme once,
-  when the frame loads.
 - A release: the workflow and `CHANGELOG.md` exist, and a local rehearsal of
   its steps built `build-ui.hpi` 0.1.0. `CI` and `security` pass on `main`;
   release-please opens the 0.1.0 pull request, and merging it tags the
@@ -1028,7 +1026,12 @@ covers the browser side: Chromium, Firefox and WebKit on Jenkins 2.541.1 and
    details (DEVOPS-7; Tested, `e2e/messages.spec.mjs`).
 8. The theme is every custom property computed on the form's root element
    plus its `color`, `font-family`, `font-size`, `line-height` and
-   `color-scheme`; the frame sets them on its `<html>`.
+   `color-scheme`; the frame sets them on its `<html>`. The host sends it
+   again when `data-theme` on the page's `<html>` changes, which is what the
+   Theme Manager plugin's picker does on an open page, and when
+   `prefers-color-scheme` does, for a theme that follows the system. The
+   frame removes what the new theme does not define (Tested,
+   `e2e/sandbox.spec.mjs`).
 
 ### Measured (Chromium, Playwright 1.56.1, Jenkins 2.541.1, 2026-10-23)
 

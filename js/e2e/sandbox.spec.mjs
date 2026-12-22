@@ -298,3 +298,32 @@ test('a sandboxed uiPanel draws on the build page from the run data', async ({ p
   expect(await page.locator('.build-ui-root iframe').getAttribute('title')).toBe('Deploy summary');
   expect(problems, problems.join('\n')).toEqual([]);
 });
+
+test('the frame follows a theme the user changes while the form is open', async ({ page, request }) => {
+  // The theme plugin's picker sets data-theme on <html> of the open page. The frame got the colors once, at its start:
+  // a form opened light stayed dark on dark after the switch.
+  await pipelineJob(request, 'sandbox-live-theme', plainForms(['CFG', 'export default function mount({ root }) { root.innerHTML = "<label>Name <input></label>" }']));
+  await build(request, 'sandbox-live-theme');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('job/sandbox-live-theme/build?delay=0sec');
+  const label = frameOf(page).locator('label');
+  await expect(label).toBeVisible();
+  await page.evaluate(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(`[data-theme="test-dark"] { --text-color: rgb(230, 230, 230); --only-in-dark: 1px; color-scheme: dark; }
+      [data-theme] body { color: var(--text-color); }
+      @media (prefers-color-scheme: dark) { [data-theme="test-system"] { --text-color: rgb(200, 210, 220); } }`);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    document.documentElement.dataset.theme = 'test-dark';
+  });
+  await expect(label).toHaveCSS('color', 'rgb(230, 230, 230)');
+  const root = frameOf(page).locator('html');
+  await expect(root).toHaveCSS('color-scheme', 'dark');
+  // What the next theme does not define must not stay behind.
+  await expect(root).toHaveCSS('--only-in-dark', '1px');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'test-system'; });
+  await expect(root).toHaveCSS('--only-in-dark', '');
+  // A theme that follows the system changes with no attribute touched.
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(label).toHaveCSS('color', 'rgb(200, 210, 220)');
+});

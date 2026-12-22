@@ -395,6 +395,12 @@ async function mountSandboxed(el, textarea, signal) {
   // srcdoc inherits this page's CSP; under a policy of its own WebKit runs no script here (design.md 13).
   frame.srcdoc = doc;
   const { port1: port, port2 } = new MessageChannel();
+  // The theme plugin's picker sets data-theme on <html>; its "system" theme follows the media query.
+  const retheme = () => port.postMessage({ type: 'theme', theme: theme(el) });
+  const themes = new MutationObserver(retheme);
+  themes.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', retheme, { signal });
+  signal.addEventListener('abort', () => themes.disconnect());
   signal.addEventListener('abort', () => { port.postMessage({ type: 'unmount' }); port.close(); });
   await new Promise((resolve, reject) => {
     const bootURL = `${rootURL}/build-ui-sandbox/boot.js`;

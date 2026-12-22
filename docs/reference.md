@@ -513,7 +513,7 @@ Jenkinsfile drops `sandbox: true`.
 
 For authors: the frame is a separate document, so styles and theme come from
 `css`, the plugin's `jenkins-look.css` and the Jenkins theme colors the page copies
-into the frame when it loads. A theme change after that does not reach the frame.
+into the frame when it loads and again when the user switches the theme.
 
 ## Validation and limits
 

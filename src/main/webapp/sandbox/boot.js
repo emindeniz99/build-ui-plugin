@@ -47,6 +47,8 @@ async function start(init, port) {
       const { resolve, reject } = waiting.get(data.id);
       waiting.delete(data.id);
       if (data.ok) resolve(data.body); else reject(new Error(data.error, { cause: data.cause }));
+    } else if (data?.type === 'theme') {
+      applyTheme(data.theme);
     } else if (data?.type === 'unmount' && !signal.aborted) {
       controller.abort();
       if (typeof cleanup === 'function') cleanup();
@@ -54,8 +56,7 @@ async function start(init, port) {
   };
 
   port.postMessage({ type: 'started' });
-  // font-size goes on body: Jenkins leaves the root at the browser's size, so rem means the same here as on the page.
-  for (const [name, v] of Object.entries(init.theme || {})) (name === 'font-size' ? document.body : document.documentElement).style.setProperty(name, v);
+  applyTheme(init.theme);
 
   const ui = {
     name: init.name,
@@ -128,6 +129,16 @@ async function start(init, port) {
   } catch (error) {
     port.postMessage({ type: 'error', message: error && error.message ? error.message : String(error) });
   }
+}
+
+// The page's theme: its custom properties and text style. The names of the last one that this one lacks go.
+let themed = [];
+function applyTheme(theme = {}) {
+  // font-size goes on body: Jenkins leaves the root at the browser's size, so rem means the same here as on the page.
+  const styleOf = (name) => (name === 'font-size' ? document.body : document.documentElement).style;
+  for (const name of themed) if (!(name in theme)) styleOf(name).removeProperty(name);
+  themed = Object.keys(theme);
+  for (const name of themed) styleOf(name).setProperty(name, theme[name]);
 }
 
 // A copy of host.js's: what happened, what the person can do now, and the author's detail in a closed <details>.
