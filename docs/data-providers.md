@@ -34,20 +34,24 @@ does not parse descriptions itself.
 
 `ui.query('gitRefs', { job: ui.job })` returns
 `{ branches: [...], tags: [...], total: { branches, tags } }`, each entry
-`{ name, sha, repository }`, for the Git repositories that job already uses.
+`{ name, sha, repository }`, for the Git repositories that job already uses,
+or for one its `uiParameter` declares by name
+([`repositories`](./reference.md#git-repositories-a-form-names-repositories)).
 `total` counts the entries that pass the filters, before `offset` and
 `limit`, so a form can tell whether another page exists. The browser never
 sends a URL for Jenkins to contact: `repository` only picks among the job's
-own remotes, so Jenkins only contacts servers a job is configured for, and
-the job's credentials stay on the controller. Jenkins uses a remote's
-credential only where a checkout of that job could: where builds run as a
-user (Authorize Project), a credential that user may use. A repository on
-the controller's own disk (a path or a `file:` URL) is listed only when the
-Git plugin allows local checkouts
+own remotes and the repositories it declares, so Jenkins only contacts
+servers a job is configured for, and the job's credentials stay on the
+controller. Jenkins uses a remote's credential only where a checkout of that
+job could: where builds run as a user (Authorize Project), a credential that
+user may use. It lists over `http`, `https`, `ssh` and `git` URLs. A
+repository on the controller's own disk (a path or a `file:` URL) is listed
+only when the Git plugin allows local checkouts
 (`hudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT`). A remote URL that carries a
 user or token (`https://user:token@host/repo.git`) reaches the browser as
 `https://host/repo.git`, in answers and in errors. It needs Build permission on
-the job, works once the job has checked out at least once, caches each
+the job, works once the job has checked out at least once (a declared
+repository, before that too), caches each
 repository's refs for 30 seconds, and needs the Git plugin: without it, a
 query answers 404 with `gitRefs needs the Git plugin`.
 
@@ -55,10 +59,10 @@ When a remote cannot be listed, the query fails with the remote's URL and the
 reason in Jenkins's own words, never the text of a Git or Java error, which
 can quote a token: `could not list refs of https://git.example.com/app.git:
 authentication failed`. The reasons are `authentication failed`, `unknown
-host`, `could not connect` and `not a Git repository`; a host may also give
-the last for a private repository the credential cannot see. Any other
-failure names the class of its innermost cause, such as
-`(SSLHandshakeException)`. A submitted `x-git-ref` value that cannot be
+host`, `could not connect`, `the SSH host key is not one Jenkins accepts` and
+`not a Git repository`; a host may also give the last for a private repository
+the credential cannot see. Any other failure names the class of its innermost
+cause, such as `(SSLHandshakeException)`. A submitted `x-git-ref` value that cannot be
 checked is refused with the same message.
 
 A remote whose credential ID Jenkins cannot find, or whose credential the
@@ -72,7 +76,7 @@ configuration.
 | Argument | Default | Meaning |
 |---|---|---|
 | `job` | required | Full name of the job, usually `ui.job` |
-| `repository` | all | A glob of the remote URL, as the job configures it but without a user or token, for example `*/tools.git`. Only remotes that match are listed; a glob that matches none gets 400 |
+| `repository` | all | A glob of the remote URL, as the job configures it but without a user or token, for example `*/tools.git`. Only remotes that match are listed; a glob that matches none gets 400. A name without `/`, `:`, `*` and `?`, for example `service`, is a declared repository |
 | `branches`, `tags` | `*` | Glob filters (`*` any run, `?` one character), matched against the whole name, for example `release/*` or `v1.*` |
 | `search` | none | Keeps names that contain this text, ignoring case. Plain text, applied after the globs; at most 100 characters |
 | `sort` | `name` | `name`, or `version-desc` for newest version first: `v1.10.0` before `v1.9.0`, and `1.0.0` before `1.0.0-rc1` |
@@ -92,15 +96,18 @@ const more = 100 < page.total.tags
 To make the controller reject a ref that does not exist, mark the property in
 the schema: `{ "type": "string", "x-git-ref": "tag" }` (or `"branch"`, `"any"`,
 `true`). Add `"x-git-repository": "*/tools.git"` to look only in the remotes
-that glob matches; the controller refuses `x-git-repository` without
-`x-git-ref`. The form and `buildWithParameters` answer 400 with the reason. A
-build queued another way (a downstream `build` step, a timer, a script) waits
-in the queue while Jenkins lists the refs, and is cancelled before it starts
-if a ref does not exist or the refs cannot be listed; the reason goes to the
-controller log and onto the job's page. A slow Git server holds only that
-build, not the queue. A job
+that glob matches, or `"x-git-repository": "service"` for a declared
+repository; the controller refuses `x-git-repository` without `x-git-ref`.
+The form and `buildWithParameters` answer 400 with the reason. A build queued
+another way (a downstream `build` step, a timer, a script) waits in the queue
+while Jenkins lists the refs, and is cancelled before it starts if a ref does
+not exist; the reason goes to the controller log and onto the
+job's page. When the Git server does not answer, the build stays in the queue
+with the reason, Jenkins asks again every 30 seconds, and it cancels the build
+after 10 minutes without an answer. A slow Git server holds only that build,
+not the queue. A job
 that has not checked out yet has no refs to compare with, so the check waits
-for its first checkout; `defaultJson` is checked when a build uses it.
+for its first checkout, unless `x-git-repository` names a declared repository; `defaultJson` is checked when a build uses it.
 
 ## `argoCdApp`
 
@@ -274,7 +281,7 @@ entry, in order.
 | `tagFilter: 'v*'` | `tags: 'v*'` | Yes, except tags in folders: Git Parameter matches the end of the ref path, so `v*` also takes `old/v0.9`. `tags: '*/v*'` lists those |
 | `sortMode: 'DESCENDING_SMART'` | `sort: 'version-desc'` | Yes, except that Git Parameter puts `v1.10.0-rc1` before `v1.10.0` and `gitRefs` puts the release first |
 | `branchFilter: 'origin/(release/.*)'` | `branches: 'release/*'` | Yes. Without a group in the filter, Git Parameter names branches `origin/main` |
-| `useRepository: 'tools'` (a regex found in the URL) | `repository: '*tools*'` (a glob of the whole URL) | Yes. Without it, Git Parameter lists the job's first repository only and `gitRefs` lists all of them |
+| `useRepository: 'tools'` (a regex found in the URL) | `repository: '*tools*'` (a glob of the whole URL) | Yes. Neither reaches a repository the job does not check out; `gitRefs` does when the parameter declares it. Without it, Git Parameter lists the job's first repository only and `gitRefs` lists all of them |
 | `listSize: '5'` | `limit: 5` | No: `listSize` sets how many rows the select box shows, and Git Parameter still returns every ref. `limit` cuts the answer; `offset` and `total` page through the rest |
 | A value that is not in the list, at submission | `x-git-ref` (with `x-git-repository`) | Yes: both answer 400 on `buildWithParameters` |
 

@@ -221,7 +221,10 @@ Two notes:
   repository. If the value fails, Jenkins cancels the queued build, the
   `build` step fails, and the reason is in the controller log and on the
   page of the job it tried to start (`GitRefsProviderTest`, `FormFromTest`,
-  `RefusalsTest`; not run for this page).
+  `RefusalsTest`; not run for this page). When the repository does not
+  answer, the build stays in the queue with the reason, Jenkins asks again
+  every 30 seconds, and the `build` step waits with it. Jenkins cancels the
+  build after 10 minutes without an answer (`RefGuardTest`).
 
 ## The Jenkins CLI
 

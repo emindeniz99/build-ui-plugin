@@ -440,6 +440,20 @@ test('the verdict checks x-git-ref against the data file\'s gitRefs answers, and
   assert.deepEqual(verdict({ list: ['main'] }, null, null).notes,
     ["/list/0: x-git-ref is not checked here, because the preview has no data file (--data). Jenkins refuses a branch that the job's repository does not have"]);
 
+  // A repository the uiParameter declares: x-git-repository is its name, and the data file's case has that name in its args.
+  const service = { type: 'object', properties: {
+    own: { type: 'string', 'x-git-ref': 'tag' }, theirs: { type: 'string', 'x-git-ref': 'tag', 'x-git-repository': 'service' } } };
+  const tags = (name, repository) => ({ branches: [], tags: [{ name, sha: 'a', repository }], total: { branches: 0, tags: 1 } });
+  const two = { gitRefs: { $cases: [
+    { args: { repository: 'service' }, answer: tags('v2', 'https://git.example.com/service.git') }, { answer: tags('ops-1', repo) } ] } };
+  const named = (value, f) => valueVerdict({ name: 'CFG', schema: service, error: null }, JSON.stringify(value), f, 'data.json');
+  assert.deepEqual(named({ own: 'ops-1', theirs: 'v2' }, two), { errors: [], notes: [] });
+  assert.deepEqual(named({ own: 'v2', theirs: 'ops-1' }, two).errors,
+    [`/own: 'v2' is not a tag of the repository${by}`, `/theirs: 'ops-1' is not a tag of the repository 'service'${by}`]);
+  assert.deepEqual(named({ theirs: 'v2' }, { gitRefs: tags('ops-1', repo) }), { errors: [], notes: [
+    '/theirs: x-git-ref is not checked here, because data.json has no gitRefs answer for "repository": "service".'
+    + " Jenkins refuses a tag that the repository 'service' does not have"] });
+
   // Through the page's endpoint, on the shipped release example.
   const target = path.join(examples, 'release.Jenkinsfile');
   const dir = tempDir({ 'gone.json': JSON.stringify({ gitRefs: {

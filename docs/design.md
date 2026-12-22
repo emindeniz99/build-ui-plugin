@@ -34,7 +34,7 @@ part of this repository. Where the two disagree, this document wins.
 | Sandbox for form code | Opt-in: `sandbox: true` on `uiParameter` and `uiPanel`, or the admin setting *Run all form code in a sandbox* (`sandboxAll`, JCasC). Off by default. The code renders in `<iframe sandbox="allow-scripts">` (owner, 2026-10-23: isolated iframe, not DOM mirroring). Section 12. | An opaque-origin frame has no cookies, no Jenkins API and no access to the page, and needs no change to Jenkins's CSP. Mirroring a worker's DOM into the page would need a renderer of our own and is not built. |
 | Surfaces, in order | Build with Parameters form, then the `input` step, then panels on the build page (`uiPanel` step). All three are built. | The `input` step is the same form problem; build-page panels are a different product. |
 | Declarative no-JS tier | Built as the `schema-form` runtime, which exports `mount` itself, so a job needs no module. A form with a schema and neither a module nor html is drawn by it, whatever `runtime` says (Tested: `UiParameterDefinition.getPageRuntime` decides when the page is drawn, `config.xml` keeps the declared runtime, and the checker and the preview apply the same rule) | It needs nothing from the core and proves the contract with a second consumer. Before 2026-12-10 a schema alone showed "runtime preact11-htm3 needs a module", because the default runtime has nothing to run there; no working form depended on that. |
-| Data providers | `DataProvider` extension point; ships `jenkinsRuns` (Item/Read), `gitRefs` (Item/Build, optional Git plugin) and `argoCdApp` (admin-configured servers; labelled experimental on 2026-12-10, role review C10: it may change or be removed in a later release) | No provider takes a URL from the browser: `gitRefs` takes a job, plus a glob that picks among that job's remotes (section 16); `argoCdApp` takes a server name and an app name matched against an admin glob. That rules out SSRF through providers, and credentials stay on the controller. Admin-configured HTTP sources, discovery and `ui.watch`: section 17. |
+| Data providers | `DataProvider` extension point; ships `jenkinsRuns` (Item/Read), `gitRefs` (Item/Build, optional Git plugin) and `argoCdApp` (admin-configured servers; labelled experimental on 2026-12-10, role review C10: it may change or be removed in a later release) | No provider takes a URL from the browser: `gitRefs` takes a job, plus a glob or a declared name that picks among that job's repositories (section 16); `argoCdApp` takes a server name and an app name matched against an admin glob. That rules out SSRF through providers, and credentials stay on the controller. Admin-configured HTTP sources, discovery and `ui.watch`: section 17. |
 | Git Parameter parity | `gitRefs` gains `repository`, `search`, `offset` and a `total` count; `x-git-repository` narrows `x-git-ref`. A JenkinsRule test compares both plugins' lists on one repository (section 16) | The RFC: "do not replace it until parity is demonstrated". |
 | Forms kept in the repository | `formFrom: '<folder>'` reads `form.mjs`, `form.html`, `form.css`, `schema.json` and `default.json` from the head of the job's branch through the SCM API (owner, 2026-10-27); section 14 | Jenkins stores parameter definitions in the job, so an inline form changes only after a build runs the new Jenkinsfile. Reading the branch head shows a push on the next page load. |
 | Single-file form | One `<script type="module">` and any `<style>` in `html` or `form.html` are split out on the controller (owner, 2026-10-27); section 14 | No browser loads HTML modules, and Jenkins's CSP blocks inline scripts. Design choice, not measured here. |
@@ -523,10 +523,49 @@ did not mount and the test failed; with the fixed file served to Chromium
   For every queued build, `RefGuard` (a `QueueTaskDispatcher`) keeps the
   item blocked while a pool thread lists the refs, then lets it run or
   cancels it. When queued builds already list as many repositories as
-  section 17 allows, the item stays blocked and is checked again later; it
-  is not cancelled. A cancelled build never starts and takes no build number; the
+  section 17 allows, or the repository did not answer (below), the item
+  stays blocked and is checked again later; it is not cancelled. A cancelled build never starts and takes no build number; the
   reason is in the controller log and on the job's page (below), and a
   waiting `build` step fails.
+- A repository that does not answer (decided 2026-12-22, role review C5b).
+  Until then such a queued build was cancelled at once, so a Git server
+  that restarted for 40 seconds cost every nightly build of that minute,
+  and nobody was there to start them again. Now `RefGuard` keeps the item
+  blocked, says why in the queue ("Waiting for a repository that did not
+  answer, to check its parameters: ..."), checks it again every 30 s, and
+  cancels it with the reason on the job's page when the repository has not
+  answered for 10 minutes. The build still never starts unchecked.
+  - "Did not answer" is a class, `NoAnswerException`: the time limit of a
+    listing or a folder read, an unreachable or unknown host, and every
+    failure whose cause is not a clear no, HTTP 503 among them. A failed
+    login and "not a Git repository" are answers, and so are a ref or a
+    folder that does not exist: they cancel at once, also next to another
+    value whose repository did not answer. A `formFrom` read that fails
+    inside SCM code counts as no answer whatever the cause, because the
+    reader sees only an `IOException`; a wrong credential there costs the
+    10 minutes.
+  - No thread waits in between. Jenkins asks every blocked item again at
+    its queue maintenance (every 5 s), and the item's check starts then if
+    its time has come. `RefGuard` holds one entry per item and drops it
+    when the item leaves the queue: started, cancelled by a user, or its
+    job deleted.
+  - The state is in memory. Jenkins keeps the queue over a restart, and
+    each item is then checked anew, with a new 10 minutes.
+  - The pause (`maxWaiting` = 0) stops only forms' calls, as before
+    (section 17): a build clicked during it is queued, and waits like any
+    other when its repository does not answer.
+  - A Pipeline's `build` step waits for the queue item as it does for a
+    busy executor: it goes on when the build starts and fails when the item
+    is cancelled, so an outage holds the upstream build up to 10 minutes
+    longer. The maintainer's vote was to wait for evidence for that reason
+    (round 2); `timeout` around the step ends it earlier.
+  - A form or `buildWithParameters` request still answers 400 at once:
+    somebody is there to try again. A `formFrom` default that cannot be
+    read still fails before the build is queued (section 14), so a timer's
+    build of such a job is not saved by this.
+  - Tested: `RefGuardTest`, against a server that answers 503, with the
+    interval lowered to 0.2 s. A listing that hangs takes the same path
+    after 60 s (Tested in `GitRefsProviderTest` with the wait set to 0).
 - A `formFrom` schema lives in the repository, so it follows the same rule
   (section 14): request paths read it on the request thread, `QueueGuard`
   checks only that the value is JSON, and `RefGuard` validates the value
@@ -807,12 +846,10 @@ JenkinsRule tests, 8 browser tests).
   release and starts the `release` workflow; neither has run yet. CONTRIBUTING »
   Release lists the steps before the first one.
 - Safari and mobile browsers: not tested.
-- `formFrom` with an SCM other than Git, or with a remote that needs
-  credentials: the tests use local Git repositories without credentials
-  (on 2.541.1 and 2.580.3; section 14).
-- The Git Parameter comparison and the integration tests over HTTP or SSH
-  remotes: CI runs them on 2.541.1 and 2.580.3, with `file:` repositories
-  only (section 16).
+- `formFrom` with an SCM other than Git, or over SSH: the tests use local
+  Git repositories and one over HTTP with a password (section 14).
+- The Git Parameter comparison and the integration tests over SSH, and the
+  integration tests over HTTP (section 16).
 - A configured source against a real Kubernetes server. Public GraphQL and
   Prometheus servers were measured once by hand; the tests use local HTTP
   and HTTPS servers (section 17).
@@ -1356,10 +1393,15 @@ JenkinsRule on Jenkins 2.541.1, Git plugin 5.10.1, scm-api 728, git 2.43.0,
 - A `copyWithDefaultValue` copy keeps `formFrom` and stores the given value
   as its default. Such a copy is not meant to be saved; `readResolve` would
   report it as a conflict.
-- Only Git was tried, only `file:` repositories without credentials, only
-  Chromium. Trust was tested with scm-api's `MockSCMSource` (a trust-aware
-  repository, one untrusted and one trusted change request) and a file
-  system written for that test, not with GitHub, GitLab or Bitbucket. In
+- Only Git was tried, and only Chromium. The repositories are `file:` ones,
+  and one over HTTP that asks for a user and a password: a *Pipeline script
+  from SCM* job and a branch job read the folder with the right credential,
+  and with a wrong or a deleted one the page and the refusal say that the
+  folder could not be read, without the credential, its ID or the text of
+  Git's error (Tested: `GitCredentialsTest`). SSH was not tried. Trust was
+  tested with scm-api's `MockSCMSource` (a trust-aware repository, one
+  untrusted and one trusted change request) and a file system written for
+  that test, not with GitHub, GitLab or Bitbucket. In
   that test the untrusted change request's page showed the target branch's
   module, its first build took the target branch's `default.json`, and the
   trusted change request read its own tip.
@@ -1419,7 +1461,8 @@ Firefox and WebKit.
   `UiParameterDefinition.checkRefs` does, against the branches and tags of
   every `gitRefs` answer in the data file (all cases together, failing cases
   left out) in place of the job's repositories, with the same glob for
-  `x-git-repository`. Without a `gitRefs` answer it lists each such value as
+  `x-git-repository`. For the name of a declared repository it takes only
+  the cases with that name in `args.repository`, and the others for the rest. Without a `gitRefs` answer it lists each such value as
   not checked, and the page says the value is accepted only if its refs exist.
   The round-3 author review saw "would accept" next to a tag the form marked
   "(not in the list)"; `preview.test.mjs` and `preview.spec.mjs` pin both
@@ -1530,8 +1573,10 @@ Firefox and WebKit.
 
 ## 16. gitRefs, Git Parameter parity and other plugins (Tested)
 
-`GitRefsProviderTest` (28 tests), `GitParameterParityTest` (5) and
-`IntegrationTest` (4), JenkinsRule with local Git repositories, cover this
+`GitRefsProviderTest` (35 tests), `GitParameterParityTest` (5) and
+`IntegrationTest` (5), JenkinsRule with local Git repositories,
+`DeclaredRepositoryTest` (12) and `GitCredentialsTest` (5), with a Git
+server on the loopback address that asks for a credential, cover this
 section. The measurements below were taken on Jenkins 2.541.1; CI runs the
 tests on 2.541.1 and 2.580.3.
 
@@ -1563,6 +1608,49 @@ version), read in its source and run in the test.
 - `x-git-repository` next to `x-git-ref` restricts the submit and queue
   check to the matching remotes. The schema check refuses it without
   `x-git-ref`, or when it is not a string of 1 to 100 characters.
+- A repository the job does not check out, or not yet (role review C13,
+  decided 2026-12-22): the `uiParameter` declares it, `repositories: [[name,
+  url, credentialsId]]`, and the browser and the schema say the name. Two
+  designs were compared.
+  - In the job's definition (chosen). Who can make the controller contact
+    which host: whoever writes the Jenkinsfile or has Item/Configure, any
+    host, with a credential a build of that job may use. They could before:
+    `git url:, credentialsId:` in a Jenkinsfile, or the SCM of a freestyle
+    job, makes that pair one of the job's remotes, and `gitRefs` then lists
+    it from the controller (Fact: `GitRefsProvider.refs`). What goes away is
+    the build in between. A viewer chooses nothing but the name and still
+    needs Item/Build.
+  - In the global settings, with *Visible to*. Fewer people choose hosts,
+    but the credential would be looked up at the root for every job that may
+    see the entry, so a person with Item/Build anywhere under *Visible to*
+    reads refs with a credential no build of theirs can use: the pattern
+    of SECURITY-3954 and of SECURITY-4063 below. And every new service
+    repository needs an administrator.
+  - Read in the advisory of 2026-12-09 and applied here: ORAS Parameters
+    looked credentials up without the job as context, which gave
+    System-scoped ones to people with Item/Build or Item/Configure
+    (SECURITY-4063); here the lookup goes through the job, as the identity
+    its builds run as (Tested, with a System-scoped credential, another
+    folder's, and a build identity without Credentials/UseItem). The Git
+    plugin's guard for local checkouts was bypassed by URLs it read before
+    their final form (SECURITY-3675, SECURITY-3680); here the URL that is
+    checked is the one JGit opens, and variables in it are not expanded.
+  - A `repository` or `x-git-repository` of 1 to 50 letters, digits, `.`,
+    `_` and `-` is always a declared name, and anything else a glob. A glob
+    of that shape matched no URL before, so no working form changes. One
+    rule, whatever is declared, lets a misspelled name fail: an
+    `x-git-ref` that cannot find its repository refuses the value, also
+    before the first checkout, where an undeclared one is not checked.
+  - The error for a value says `'v9' is not a tag of deploy's repository
+    'service'`; the answer of a query holds the URL without its user part,
+    as for the job's own remotes. The credential's ID is in neither.
+  - `x-git-ref` looks in the parameter's own list first, so an `input`
+    step's parameter can declare repositories. A query names only the job,
+    so it finds those of the job's parameters, and two that give one name
+    to different repositories are an error.
+  - Setters do not run for a `config.xml` from REST or the CLI, so
+    `readResolve` checks the list again and keeps the reason, as for
+    `formFrom`.
 - Where Git Parameter behaves differently on purpose, `gitRefs` keeps its
   own behaviour and the parity test asserts the difference (below).
 - A list cut by `limit`, or narrowed by a glob, is no proof that a ref is
@@ -1584,10 +1672,14 @@ version), read in its source and run in the test.
    `CredentialsProvider.findCredentialById` would find: looked up as the
    identity the job's builds run as (`Tasks.getAuthenticationOf2`), and as
    SYSTEM too only when that identity has Credentials/UseItem (Fact: read
-   in credentials 1511; Tested with a `QueueItemAuthenticator`, not against
-   a remote that asks for the credential). A path or `file:` remote is
-   refused unless `GitSCM.ALLOW_LOCAL_CHECKOUT` is on, as `GitSCM` refuses
-   it at checkout (SECURITY-2478). Before, someone who may configure a job
+   in credentials 1511; Tested with a `QueueItemAuthenticator`, also against
+   a remote that asks for the credential: `DeclaredRepositoryTest`). A path
+   or `file:` remote is refused unless `GitSCM.ALLOW_LOCAL_CHECKOUT` is on, as `GitSCM` refuses
+   it at checkout (SECURITY-2478). JGit's own URL parser says what is
+   local, whether the path exists or not: JGit opens `/srv/app.git` for
+   `/srv/app`, so a check that looked for the path listed that one (found
+   and fixed 2026-12-22). A transport JGit has and a checkout does not, such
+   as `amazon-s3`, is refused too. Before, someone who may configure a job
    could send another team's token to a remote of their own, or read the
    branch and tag names of a clone on the controller's disk.
 2. `query` drops names that do not contain `search`, applies the branch and
@@ -1600,9 +1692,10 @@ version), read in its source and run in the test.
    the URL without its user part. `GitRefsProvider.reason` builds the
    reason from the chain of causes: `UnknownHostException`, a refused or
    timed-out connection and JGit's `NoRemoteRepositoryException` by class,
-   authentication by the words of JGit's message, which is read and never
-   copied, because it can quote the URL with its token; anything else
-   gives the class of the innermost cause. Before, every failure read
+   authentication and an SSH host key Jenkins does not accept by the words
+   of JGit's message, which is read and never copied, because it can quote
+   the URL with its token; anything else gives the class of the innermost
+   cause. Before, every failure read
    `(GitException)`, the class git-client wraps them all in (Tested:
    `GitRefsProviderTest`, against a local HTTP server that answers 401 and
    404, a closed port and an `.invalid` host).
@@ -1665,17 +1758,24 @@ JenkinsRule, Jenkins 2.541.1, Git Parameter 462.463, Git plugin 5.10.1, git
 
 ### Limits
 
-- Only `file:` repositories without credentials, CLI git for Git Parameter
-  and JGit for `gitRefs`. Over HTTP or SSH, Git Parameter's tag matching
-  goes through the same `ls-remote` rule (Assumption: not run here).
+- Remotes that ask for a credential (Tested 2026-12-22, `GitCredentialsTest`
+  and `DeclaredRepositoryTest`; the servers run on the loopback address with
+  git's own `http-backend` and `upload-pack`): `gitRefs` and `x-git-ref`
+  over HTTP with a user and a password, and over SSH with a key, each with
+  the right credential, a wrong one and none; an SSH host whose key Jenkins
+  does not accept, which gets no login attempt; and Git Parameter's tag and
+  branch lists next to `gitRefs` over HTTP. Not run: HTTPS with a private
+  certificate authority, a key with a passphrase, Git Parameter over SSH.
+  Git Parameter uses CLI git and `gitRefs` JGit.
 - Not compared: `PT_REVISION`, `PT_PULL_REQUEST`, `PT_BRANCH_TAG`,
   `selectedValue`, and Git Parameter's quick filter against `search`.
 - A job renamed or moved while a formFrom read for it is in flight can
   still store that read under the old name, for one cache window.
-- A folder rename (as opposed to moving a job into a folder) is not tested;
-  Jenkins reports it as a location change of every item inside, which
-  `FormFrom.Renames` handles (Fact: `ItemListener.fireLocationChange` walks
-  `Items.allItems2` of an `ItemGroup`, jenkins-core 2.541.1 bytecode).
+- Jenkins reports a folder rename as a location change of every item
+  inside (Fact: `ItemListener.fireLocationChange` walks `Items.allItems2` of
+  an `ItemGroup`, jenkins-core 2.541.1 bytecode), so the jobs in it keep
+  their forms and refs, and another folder that takes the old name shows
+  its own (Tested, `IntegrationTest`, inside the cache windows).
 - An approval still pending when a job moves stays approvable: approval
   keys on the code's hash, and the test approves it after the move. Which
   job name the pending list shows after the move was not checked.
@@ -1911,8 +2011,9 @@ configured source make:
   listings a minute, a quarter of them per signed-in user, which bounds
   the hung threads at 160. And queue checks start at most 16 listings a
   minute of their own, half of them for one repository, which bounds their
-  hung threads at another 160. A check that did list waits at most 60 s,
-  then cancels the build with the reason (before: 10 minutes).
+  hung threads at another 160. A check that did list waits at most 60 s
+  (before: 10 minutes); its item is then checked again 30 s later, for up
+  to 10 minutes (section 5).
 - Queue checks and their bound. Until 2026-12-11 a queue check was
   outside every limit and outside the pause, and a Build click over a
   limit or during a pause became one; a listing given up at 60 s was

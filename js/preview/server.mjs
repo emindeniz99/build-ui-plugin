@@ -19,8 +19,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
-  blank, checkSchema, checkSource, codeSizeError, contract, findCalls, formFromPathError, lineOf, offsetAt, parseJson, readFormFolder, repoRoot,
-  sourceOffset, splitHtml, tokenize,
+  blank, checkSchema, checkSource, codeSizeError, contract, findCalls, formFromPathError, isRepositoryName, lineOf, offsetAt, parseJson,
+  readFormFolder, repoRoot, sourceOffset, splitHtml, tokenize,
 } from '../scripts/check.mjs';
 import { equal, validate } from './schema.mjs';
 
@@ -410,13 +410,15 @@ export function fixtureWarnings(fixtures, dataFile) {
 
 /**
  * The branches and tags of every gitRefs answer in the data file, all cases together: the preview's stand-in for
- * the job's repositories. [{ kind, name, repository }], or null when the file has no gitRefs answer to go by.
+ * the job's repositories. With `named`, the name of a declared repository, only the cases whose args.repository is
+ * that name; without it, only the others. [{ kind, name, repository }], or null when the file has no such answer.
  */
-export function fixtureRefs(fixtures) {
+export function fixtureRefs(fixtures, named = null) {
   if (!isObject(fixtures) || !Object.hasOwn(fixtures, 'gitRefs')) return null;
   let cases;
   try { cases = casesOf('gitRefs', fixtures.gitRefs); } catch { return null; }
-  const answers = cases.filter((c) => c.error === undefined && isObject(c.answer));
+  const answers = cases.filter((c) => c.error === undefined && isObject(c.answer)
+    && (isRepositoryName(c.args?.repository) ? c.args.repository : null) === named);
   if (answers.length === 0) return null;
   return answers.flatMap(({ answer }) => [['branch', answer.branches], ['tag', answer.tags]].flatMap(([kind, list]) =>
     (Array.isArray(list) ? list.filter(isObject) : []).map((ref) => ({ kind, name: ref.name, repository: ref.repository }))));
@@ -450,10 +452,10 @@ function globMatches(glob, name) {
 
 /**
  * UiParameterDefinition.checkRefs against the refs of the data file: each string under an x-git-ref keyword must
- * name a branch or tag there, of a repository that x-git-repository matches. Without refs it lists the pointers it
- * could not check. Pointers are joined as the controller joins them, without escaping.
+ * name a branch or tag there, of the repository that x-git-repository names or matches. refsOf(named) is
+ * fixtureRefs; where it gives null, the pointer goes to the list of those not checked. Pointers are joined as the controller joins them, without escaping.
  */
-function checkRefs(schema, value, at, refs, out) {
+function checkRefs(schema, value, at, refsOf, out) {
   if (!isObject(schema)) return;
   const ref = schema['x-git-ref'];
   if (ref !== undefined && typeof value === 'string') {
@@ -461,21 +463,23 @@ function checkRefs(schema, value, at, refs, out) {
     const kind = typeof ref === 'string' ? ref : 'any';
     const repository = typeof schema['x-git-repository'] === 'string' ? schema['x-git-repository'] : null;
     const what = kind === 'any' ? 'branch or tag' : kind;
+    const named = isRepositoryName(repository) ? repository : null;
+    const refs = refsOf(named);
     if (refs === null) {
-      out.unchecked.push({ pointer, what });
+      out.unchecked.push({ pointer, what, named });
     } else if (!refs.some((r) => r.name === value && (kind === 'any' || r.kind === kind)
-        && (repository === null || (typeof r.repository === 'string' && globMatches(repository, r.repository))))) {
-      out.missing.push(`${pointer}: '${value}' is not a ${what} of the repository${repository === null ? '' : ` matching '${repository}'`}`);
+        && (repository === null || named !== null || (typeof r.repository === 'string' && globMatches(repository, r.repository))))) {
+      out.missing.push(`${pointer}: '${value}' is not a ${what} of the repository${repository === null ? '' : `${named === null ? ' matching' : ''} '${repository}'`}`);
     }
   }
   const props = isObject(schema.properties) ? schema.properties : {};
   if (isObject(value)) {
     for (const [key, child] of Object.entries(value)) {
-      if (Object.hasOwn(props, key)) checkRefs(props[key], child, `${at}/${key}`, refs, out);
-      else if ('additionalProperties' in schema) checkRefs(schema.additionalProperties, child, `${at}/${key}`, refs, out);
+      if (Object.hasOwn(props, key)) checkRefs(props[key], child, `${at}/${key}`, refsOf, out);
+      else if ('additionalProperties' in schema) checkRefs(schema.additionalProperties, child, `${at}/${key}`, refsOf, out);
     }
   }
-  if (Array.isArray(value) && 'items' in schema) value.forEach((item, i) => checkRefs(schema.items, item, `${at}/${i}`, refs, out));
+  if (Array.isArray(value) && 'items' in schema) value.forEach((item, i) => checkRefs(schema.items, item, `${at}/${i}`, refsOf, out));
 }
 
 function readFixtures(file) {
@@ -759,12 +763,15 @@ export function valueVerdict(param, text, fixtures, source) {
   const notes = [];
   if (errors.length === 0 && param.schema !== null) {
     const out = { missing: [], unchecked: [] };
-    checkRefs(param.schema, JSON.parse(text), '', fixtureRefs(fixtures), out);
+    checkRefs(param.schema, JSON.parse(text), '', (named) => fixtureRefs(fixtures, named), out);
     errors.push(...out.missing.map((message) => `${message}, going by the gitRefs answers in ${source}.`
       + ` Jenkins asks the repository itself; if the ref exists there, add it to ${source}`));
     const why = source === null ? 'the preview has no data file (--data)' : `${source} has no gitRefs answer`;
-    notes.push(...out.unchecked.map(({ pointer, what }) =>
-      `${pointer}: x-git-ref is not checked here, because ${why}. Jenkins refuses a ${what} that the job's repository does not have`));
+    notes.push(...out.unchecked.map(({ pointer, what, named }) => {
+      const whose = named === null ? "the job's repository" : `the repository '${named}'`;
+      const without = named === null || source === null ? why : `${why} for "repository": "${named}"`;
+      return `${pointer}: x-git-ref is not checked here, because ${without}. Jenkins refuses a ${what} that ${whose} does not have`;
+    }));
   }
   return { errors, notes };
 }

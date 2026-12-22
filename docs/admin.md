@@ -379,7 +379,8 @@ configured data sources [`BuildUiAction`, `SharedCalls`, `GitRefsProvider`,
 | A call that does not answer | Given up after 60 s. The next request starts a new call, and the old one's late failure is not remembered |
 | Git listings that forms started and that have not finished | 16, and 4 per signed-in user. A listing that hangs gives its place back after 60 s |
 | Git listings that checks of queued builds started and that have not finished | 16 of their own, and 8 for one repository. Forms never take these places and queue checks never take the forms', so a Git server that hangs for one side does not stop the other. A listing that hangs gives its place back after 60 s. A build over that waits in the queue as "Waiting to check its parameters" and is checked again about 5 s later; it is not cancelled for it |
-| The check of a queued build against the repository | Never turned away by the forms' limits above. A check whose listing started waits at most 60 s, then Jenkins cancels the build and logs the reason |
+| The check of a queued build against the repository | Never turned away by the forms' limits above. A check whose listing started waits at most 60 s |
+| A queued build whose repository did not answer | Stays in the queue as "Waiting for a repository that did not answer", is checked again every 30 s, and is cancelled after 10 minutes without an answer. After a restart of Jenkins the 10 minutes start again [`RefGuard`, `RefGuardTest`] |
 | Queries `/build-ui/query` answers at one time, all providers together | 100. The next one gets the same 503 |
 
 The 50 is the default of the system property
@@ -472,7 +473,8 @@ log recorder for that name at level `FINE` under *Manage Jenkins* »
 | Logger | Level | Message | When |
 |---|---|---|---|
 | `...QueueGuard` | WARNING | `Not scheduling <job>: parameter <name>: <reasons>` | A build was refused because its value, or the default, fails the schema |
-| `...RefGuard` | WARNING | `Cancelling a queued build of <job>: <reasons>` | A queued build was cancelled after the check against the repository |
+| `...RefGuard` | WARNING | `Cancelling a queued build of <job>: <reasons>` | A queued build was cancelled after the check against the repository: a value is wrong, or the repository did not answer for 10 minutes |
+| `...RefGuard` | FINE | `A queued build of <job> waits: <reasons>` | The repository did not answer; the build is checked again |
 | `...SharedCalls` | WARNING | `<work> started to fail: <reason>; <class>: <message>; .... Its next failures are logged at FINE until it works again.` `<work>` is `listing refs of <URL without user or token>`, `asking data source '<id>'` or `asking ArgoCD server '<name>'`. `<reason>` is what the form shows, or `no answer after 20 s` (`60 s` for the check of a queued build). The chain of causes follows it, as in the FINE line below | A data source, an ArgoCD server or a Git remote failed and had worked before. Once per outage |
 | `...SharedCalls` | INFO | `<work> works again` | The first answer that comes at least 10 s after the last failure |
 | `...SharedCalls` | FINE | `<work> failed: <reason>; <class>: <message>; ...`, the chain of causes. A URL in it has no user name, password or query | Each failed call |
@@ -541,7 +543,10 @@ While calls are paused [`SharedCalls`,
 - Builds in the queue are still checked against the repository. That
   check lists the job's refs when they are not in the cache (30 s), so
   starting a build of a job whose schema has `x-git-ref` still calls the
-  Git server, at most one call per job and repository at a time.
+  Git server, at most one call per job and repository at a time. While
+  that server does not answer the build waits in the queue, for up to
+  10 minutes
+  [`RefGuardTest.aBuildClickedWhileCallsArePausedWaitsForItsRepositoryToo`].
 - A build started from the job's own form or `buildWithParameters` is
   accepted without the ref check the request would make, and the queue
   makes it. Any other page that takes a value refuses it, also another

@@ -191,7 +191,9 @@ Where the preview differs from Jenkins:
   an `x-git-ref` value against the `gitRefs` answers in the data file, not
   against the repository: it refuses a ref that exists there when the file
   does not list it, and the message says to add it to the file. It says it
-  did not check a value when the file has no `gitRefs` answer.
+  did not check a value when the file has no `gitRefs` answer. For a
+  repository the parameter declares it takes the cases whose `args` have
+  `"repository": "<its name>"`.
 - An inline form shows your edit on the next reload. On Jenkins a build must
   run the new Jenkinsfile first ([When a changed form shows up](./reference.md#when-a-changed-form-shows-up)).
 - It shows `uiParameter` forms only, not `uiPanel`.

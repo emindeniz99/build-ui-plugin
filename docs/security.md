@@ -153,7 +153,7 @@ runs on the controller, on every path that creates a value
 | The form, and `buildWithParameters` | JSON limits and schema, on the request. Refused with HTTP 400 and the reason | `UiParameterTest.formSubmissionGoesThroughTheSameValidation`, `UiParameterTest.restBuildWithParametersRejectsAnInvalidValueWithTheReasonAndQueuesNothing` |
 | The `build` step of another Pipeline | The same check when the step converts the string. The calling build fails with the reason | `UiParameterTest.downstreamBuildStepConvertsAndValidatesTheStringValue` |
 | A value built in code (a plugin, a script, a timer using the default) | `QueueGuard` refuses to queue the build and logs the reason | `UiParameterTest.queueGuardRefusesAHandBuiltInvalidValue`, `SurfacesTest.anInvalidDefaultKeepsTheRestApiWorkingAndStillStartsNoBuild` |
-| A property with `x-git-ref`, and every value of a `formFrom` parameter | Checked against the repository. On a request, HTTP 400. For a queued build, `RefGuard` holds it in the queue, then lets it run or cancels it. An `input` step answered on a page that names no job is refused, because nothing could check the ref | `GitRefsProviderTest.xGitRefAcceptsARealTagAndRejectsAMissingOneOnSubmit`, `GitRefsProviderTest.xGitRefIsCheckedForBuildsThatDoNotComeFromAForm`, `GitRefsProviderTest.anInputStepAnsweredFromAPageThatNamesNoJobRefusesARefNothingCanCheck`, `FormFromTest.valuesAreValidatedAgainstTheCommittedSchemaAndAPushedSchemaChangesThatWithoutABuild` |
+| A property with `x-git-ref`, and every value of a `formFrom` parameter | Checked against the repository. On a request, HTTP 400. For a queued build, `RefGuard` holds it in the queue, then lets it run or cancels it; while the repository does not answer it is held for up to 10 minutes and then cancelled, never started unchecked. An `input` step answered on a page that names no job is refused, because nothing could check the ref | `GitRefsProviderTest.xGitRefAcceptsARealTagAndRejectsAMissingOneOnSubmit`, `GitRefsProviderTest.xGitRefIsCheckedForBuildsThatDoNotComeFromAForm`, `RefGuardTest`, `GitRefsProviderTest.anInputStepAnsweredFromAPageThatNamesNoJobRefusesARefNothingCanCheck`, `FormFromTest.valuesAreValidatedAgainstTheCommittedSchemaAndAPushedSchemaChangesThatWithoutABuild` |
 
 What the check covers [`json/Json`, `json/Schema`, `JsonTest`, `SchemaTest`]:
 
@@ -203,7 +203,7 @@ can show which permission to ask for
 | Provider | Permission it checks | Credential it uses | What it returns |
 |---|---|---|---|
 | `jenkinsRuns` | The viewer must be able to read the job | none | Number, display name, description, result, building, timestamp, duration and URL of the latest builds. With `parameter`, also the value that build got from that form. Other parameters never |
-| `gitRefs` | Build permission on the job | The credential the job's Git configuration names, where a checkout of that job could use it. Jenkins looks it up as the identity the job's builds run as, not as the viewer | Names and commit IDs of branches and tags, and the repository URL without user or token |
+| `gitRefs` | Build permission on the job | The credential the job's Git configuration, or the `repositories` field of its `uiParameter`, names, where a checkout of that job could use it. Jenkins looks it up as the identity the job's builds run as, not as the viewer | Names and commit IDs of branches and tags, and the repository URL without user or token |
 | `argoCdApp` | Job/Read on the folder or job the server's *Visible to* names. None of its own when that field is empty. The application name must match the server's glob | The server's *Secret text* token | Name, project, namespace, health, sync, revision, operation, time of the last reconcile, images |
 | `dataSources` | None of its own | none | The IDs of the providers and data sources the viewer can query, and the names of the ArgoCD servers the viewer can ask |
 | A configured data source | Job/Read on the folder or job the source's *Visible to* names. None of its own when that field is empty | The source's credential | The fields the administrator listed, or the whole upstream answer when none are listed |
@@ -232,9 +232,15 @@ Four consequences:
   Give a credential only the rights every person who can query may have.
   [admin.md](./admin.md) has the list of things to do before you add a
   source.
-- `gitRefs` contacts only the remotes the job is configured with. The
+- `gitRefs` contacts only the remotes the job is configured with, and the
+  repositories its `uiParameter` declares (`repositories`). The
   `repository` argument picks among them and cannot name another URL
-  [`GitRefsProviderTest.repositoryPicksOneOfTheJobsOwnRemotesAndNeverAnyOtherUrl`].
+  [`GitRefsProviderTest.repositoryPicksOneOfTheJobsOwnRemotesAndNeverAnyOtherUrl`,
+  `DeclaredRepositoryTest.theBrowserCanNameNoUrlAndNoRepositoryTheJobDoesNotDeclare`].
+  Whoever writes the Jenkinsfile or may configure the job chooses those URLs
+  and credential IDs, as they choose what a build checks out. System-scoped
+  credentials and those of another folder are out of reach
+  [`DeclaredRepositoryTest.aCredentialThatNoBuildOfTheJobCouldUseIsNotSent`].
   Within the two limits below Jenkins uses the job's credential, so a person
   with Build permission sees the branch and tag names of the job's
   repositories even without an account on the Git server.
@@ -244,10 +250,16 @@ Four consequences:
   Jenkins looks the credential up as SYSTEM too only when that user has
   Credentials/UseItem on the job
   [`GitRefsProviderTest.aCredentialIsUsedOnlyWhereThisJobsBuildsMayUseIt`;
-  not tested against a remote that asks for the credential]. And it refuses
+  against a remote that asks for the credential,
+  `DeclaredRepositoryTest.itNeedsBuildPermissionAndTheIdentityTheJobsBuildsRunAs`].
+  With a wrong or a missing credential, no answer, page or log line of the
+  plugin holds the password, the key or the credential's ID
+  [`GitCredentialsTest`]. And it refuses
   a remote on the controller's own disk, a path or a `file:` URL, unless
   the Git plugin's `hudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT` is on
   [`GitRefsProviderTest.aRepositoryOnTheControllersDiskIsListedOnlyWhenTheGitPluginAllowsLocalCheckouts`].
+  It lists over `http`, `https`, `ssh` and `git` only
+  [`GitRefsProviderTest.aRemoteIsListedOnlyOverATransportACheckoutHasToo`].
 - A query is a `GET` a signed-in person can also send without any form.
   Treat what a provider returns as readable by everyone the "Permission"
   column lets through.

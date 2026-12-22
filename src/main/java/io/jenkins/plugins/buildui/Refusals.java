@@ -103,7 +103,7 @@ public final class Refusals {
      * names and a cause quotes user and job names, so both can hold anything,
      * however long; the view escapes them.
      */
-    private static String line(String text, int max) {
+    static String line(String text, int max) {
         String one = text.replaceAll("[\\p{Cc}\\u2028\\u2029]+", " ").strip();
         if (one.length() <= max) {
             return one;

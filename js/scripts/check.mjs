@@ -654,12 +654,14 @@ export function codeSizeError(name, text) {
   return bytes > FORM_FROM_MAX_CODE_BYTES
     ? `${name} is ${Math.ceil(bytes / 1024)} KiB; the limit is ${FORM_FROM_MAX_CODE_BYTES / 1024} KiB` : null;
 }
+/** DeclaredRepository.isName: an x-git-repository that is a repository's name from the repositories field, not a glob of a URL. */
+export const isRepositoryName = (text) => typeof text === 'string' && /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,49}$/.test(text);
 const FORM_FROM_FIELDS = ['module', 'html', 'css', 'schema', 'defaultJson'];
 
 // The named arguments Jenkins binds: the @DataBoundConstructor parameter and the @DataBoundSetter
 // names of UiParameterDefinition (description is ParameterDefinition's) and of UiPanelStep.
 export const FIELDS = {
-  uiParameter: ['name', 'description', 'runtime', 'formFrom', ...FORM_FROM_FIELDS, 'sandbox'],
+  uiParameter: ['name', 'description', 'runtime', 'formFrom', ...FORM_FROM_FIELDS, 'sandbox', 'repositories'],
   uiPanel: ['title', 'runtime', 'module', 'html', 'css', 'data', 'sandbox'],
 };
 // Fields that hold browser code, where a "${...}" is most often JavaScript and not Groovy.
@@ -803,6 +805,7 @@ export async function checkSource(src, { root } = {}) {
     }
   }
   const calls = findCalls(tokens, ['uiParameter', 'uiPanel']);
+  const declares = calls.some((call) => 'repositories' in call.args);
   for (const call of calls) {
     const callLine = lineOf(src, call.start);
     const label = labelOf(call);
@@ -866,6 +869,15 @@ export async function checkSource(src, { root } = {}) {
       };
       schema = parseJson('schema', schemaToken.value, at);
       if (schema !== undefined) checkSchema(schema, '', at);
+      if (schema !== undefined && !declares) {
+        JSON.stringify(schema, (key, value) => {
+          if (key === 'x-git-repository' && isRepositoryName(value)) {
+            at('warning', `x-git-repository '${value}' names a repository, and no uiParameter here has a repositories field that declares it;`
+              + ` Jenkins refuses every value then. To match a remote's URL, write a glob such as '*/${value}.git'`);
+          }
+          return value;
+        });
+      }
     }
     for (const key of ['defaultJson', 'data']) {
       const token = field(key);
