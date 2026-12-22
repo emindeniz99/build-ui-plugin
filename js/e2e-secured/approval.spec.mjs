@@ -141,7 +141,7 @@ test('markup in a schema stays text in the simpler form: none of it runs or beco
   await dev.goto('job/secured-markup/build?delay=0sec');
   const form = dev.locator('.build-ui-root');
   await expect(form.getByLabel(markup, { exact: true }), 'the property name labels its field').toBeVisible();
-  await expect(form.locator('.help')).toHaveText(`${markup} description`);
+  await expect(form.getByText(`${markup} description`, { exact: true })).toBeVisible();
   await form.getByLabel(`${markup} title`).selectOption(markup);
   await expect.poll(() => dev.locator('textarea.build-ui-value').inputValue()).toContain(`"env": "${markup}"`);
   await expect(form.locator('img')).toHaveCount(0);
