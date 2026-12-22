@@ -238,6 +238,26 @@ each data source and each ArgoCD server whose saved settings cannot work: an
 invalid URL template or body, a credential that is missing, or a *Visible
 to* that names no folder or job.
 
+### Test a source before you save it
+
+*Test*, on each data source and each ArgoCD server of the settings page,
+asks the server once and shows the status, the time and what a form would
+get: the first 20 entries or lines, at most 2000 characters. Give a source's
+placeholders values under *Test arguments*, one `name = value` per line, and
+an ArgoCD server the name of an application under *Test application*. Neither
+field is saved.
+
+It tests the values on the page, saved or not, with the stored credential
+you picked. A saved source answers everyone its *Visible to* lets in, so look
+at the fields first and save after. When something is wrong it says what: an
+unknown host, a refused connection, a TLS certificate Jenkins does not
+trust, a refused credential, another HTTP status, an answer that is not
+JSON, a list that is not where *List* points, or a value its pattern
+refuses. The causes that the log would hold follow the reason. The button
+makes a call of its own: it goes past the cache and a remembered failure,
+works while requests to other servers are paused, and writes nothing to the
+log. It needs Overall/Administer.
+
 A source is for reads. Never point a `POST` source at a mutation or another
 call that changes something: every form a viewer opens can query it in their
 name, and a link on another site can send their browser to the query URL.

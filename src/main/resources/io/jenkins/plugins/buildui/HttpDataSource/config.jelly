@@ -35,6 +35,10 @@
       <f:number default="10" min="0" max="3600"/>
     </f:entry>
   </f:advanced>
+  <f:entry title="${%Test arguments}" field="testArguments" description="${%For the Test button only, never saved. One name = value per placeholder and line.}">
+    <f:textarea/>
+  </f:entry>
+  <f:validateButton title="${%Test}" progress="${%Asking...}" method="test" with="url,method,body,credentialsId,header,patterns,items,fields,testArguments"/>
   <f:entry>
     <div align="right"><f:repeatableDeleteButton/></div>
   </f:entry>

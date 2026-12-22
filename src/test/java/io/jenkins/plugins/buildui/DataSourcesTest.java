@@ -218,7 +218,7 @@ class DataSourcesTest {
 
     @Test
     void theLogSaysOnceWhichSourceFailsAndWhyButNeverItsQueryOrCredential() throws Exception {
-        // A form shows "could not reach data source 'down' (ConnectException)" and no more. The
+        // A form shows "could not reach data source 'down' (could not connect)" and no more. The
         // administrator needs the cause to act on it, and the log is the one place that may hold it.
         int closed;
         try (ServerSocket socket = new ServerSocket(0)) {
@@ -229,7 +229,7 @@ class DataSourcesTest {
         BuildUiConfiguration.get().setDataSources(List.of(down, new HttpDataSource("gone", base + "/gone/{x}")));
         try (LogRecorder log = new LogRecorder().record(SharedCalls.class, Level.FINE).capture(100)) {
             for (int i = 0; i < 2; i++) {
-                assertEquals("{\"error\":\"could not reach data source 'down' (ConnectException)\"}", body(query("down", "{}")));
+                assertEquals("{\"error\":\"could not reach data source 'down' (could not connect)\"}", body(query("down", "{}")));
                 HttpJson.CALLS.forgetFailures();
             }
             // The source answered; that it has no 'a' is not an outage.
@@ -239,10 +239,10 @@ class DataSourcesTest {
             List<String> warnings = lines.stream().filter(line -> !line.startsWith("FINE")).toList();
             assertEquals(1, warnings.size(), warnings.toString());
             assertTrue(warnings.get(0).startsWith("WARNING asking data source 'down' started to fail: could not reach data source 'down'"
-                    + " (ConnectException); java.util.concurrent.ExecutionException: java.net.ConnectException"), warnings.get(0));
+                    + " (could not connect); java.util.concurrent.ExecutionException: java.net.ConnectException"), warnings.get(0));
             assertTrue(warnings.get(0).endsWith(". Its next failures are logged at FINE until it works again."), warnings.get(0));
             String all = String.join("\n", lines);
-            assertTrue(all.contains("FINE asking data source 'down' failed: could not reach data source 'down' (ConnectException);"
+            assertTrue(all.contains("FINE asking data source 'down' failed: could not reach data source 'down' (could not connect);"
                     + " java.util.concurrent.ExecutionException: java.net.ConnectException"), all);
             assertTrue(all.contains("FINE asking data source 'gone' was told: data source 'gone' answered HTTP 404"), all);
             assertFalse(all.contains("s3cret") || all.contains("t0ken"), all);
@@ -321,7 +321,7 @@ class DataSourcesTest {
     void aRedirectIsNotFollowedAndARefusedCredentialIsNamedWithoutTheUrl() throws Exception {
         Page moved = query("moved", "{\"x\":\"a\"}");
         assertEquals(400, moved.getWebResponse().getStatusCode());
-        assertEquals("{\"error\":\"data source 'moved' answered HTTP 302\"}", body(moved));
+        assertEquals("{\"error\":\"data source 'moved' answered HTTP 302, a redirect, and Jenkins follows none\"}", body(moved));
         assertEquals(List.of("/moved/a"), requests);
         Page locked = query("locked", "{}");
         assertEquals("{\"error\":\"data source 'locked' refused the credential (HTTP 401)\"}", body(locked));

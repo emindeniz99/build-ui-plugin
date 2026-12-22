@@ -101,6 +101,11 @@ What a query to `/build-ui/query/<id>` answers [`BuildUiAction`,
 | 500 | Jenkins's error page | A provider threw an error that is none of the above |
 | 503 | `{"error": "<sentence>"}` | Over a limit, or calls are paused. See "Limits" and "In an incident" |
 
+The settings page adds two URLs of its own, which only a `POST` by an
+administrator reaches: `test` under the descriptor of a data source and of an
+ArgoCD server. They send one request to the URL on the page with a stored
+credential [`TestButtonTest.onlyAnAdministratorCanTestAndOnlyWithAPost`].
+
 Where the plugin keeps things:
 
 | What | Where |
@@ -324,7 +329,7 @@ So, before you save a source:
 2. Set *Visible to* when the data belongs to one team.
 3. Write each pattern as narrow as the API allows. A list of allowed
    values such as `staging|production` beats a character class.
-4. Always set *Fields*.
+4. Always set *Fields*, and press *Test* to see what is left of the answer.
 5. Do not grant Overall/Read to anonymous users on a controller that has a
    source with an empty *Visible to*.
 
@@ -335,8 +340,13 @@ each source and each ArgoCD server with an invalid URL template or body, a
 credential that is missing or a *Visible to* that names no folder or job
 ([Logs](#logs)) [`SettingsAtStartTest`]. That check does not cover the
 patterns, the fields or the kind of the credential, and a reload of the
-YAML is not a start. The first query shows every such error (`the
-credential of data source '<id>' is missing`), so try a new source once. Open
+YAML is not a start. Press *Test* before you save: it asks the server once
+with the values on the page and shows what a form would get, or what is wrong
+([Test a source before you save it](./data-providers.md#test-a-source-before-you-save-it))
+[`TestButtonTest`]. For a source that comes from Configuration as Code, open
+the settings page and press *Test* there.
+
+To see what a person gets, *Visible to* included, open
 `<jenkins>/build-ui/query/<id>?args=<url-encoded JSON>` in your browser, for
 example `.../build-ui/query/pods?args=%7B%22namespace%22%3A%22shop%22%7D`.
 `<jenkins>/build-ui/query/dataSources` lists the IDs you can query, so ask
@@ -558,6 +568,8 @@ While calls are paused [`SharedCalls`,
   [`GitRefsProviderTest.anInputStepRefusesATagItCannotCheckWhileCallsArePaused`].
 - The pause covers every source, ArgoCD server and Git listing at once. To
   stop one source only, remove it from the settings.
+- The *Test* button still asks, so you can see whether a server is back
+  before you end the pause.
 - The pause does not cover `formFrom`. Jenkins still reads form folders
   from the repository, within the limits under "Forms from the repository"
   [`FormFrom`].

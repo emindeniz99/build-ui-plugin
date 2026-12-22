@@ -242,10 +242,7 @@ public class HttpDataSource implements Describable<HttpDataSource> {
     JsonNode query(JsonNode args) {
         String who = "data source '" + id + "'";
         Filled filled = fill(args, who);
-        Map<String, String> wanted = fieldLines(fields, who);
-        if (items != null && !items.startsWith("/")) {
-            throw new IllegalArgumentException(who + " has a list pointer that does not start with /");
-        }
+        Map<String, String> wanted = projection(who);
         // Everything that changes the answer is in the key, so an edit in the settings never serves old answers.
         String key = id + "\n" + getMethod() + "\n" + filled.uri() + "\n" + filled.body() + "\n" + credentialsId + "\n" + header + "\n" + items + "\n" + fields;
         JsonNode cached = CACHE.get(key, cacheSeconds * 1000L);
@@ -255,29 +252,67 @@ public class HttpDataSource implements Describable<HttpDataSource> {
         return HttpJson.CALLS.get(key, "asking " + who, () -> {
             // Someone else's call may have finished between the look above and this call.
             JsonNode meanwhile = CACHE.get(key, cacheSeconds * 1000L);
-            return meanwhile != null ? meanwhile : ask(key, filled, wanted, who);
+            if (meanwhile != null) {
+                return meanwhile;
+            }
+            // Runs on a pool thread, as SYSTEM.
+            JsonNode result = ask(filled, auth(who), wanted, who).answer();
+            if (cacheSeconds > 0) {
+                CACHE.put(key, result);
+            }
+            return result;
         });
     }
 
-    /** Runs on a pool thread, as SYSTEM. */
-    private JsonNode ask(String key, Filled filled, Map<String, String> wanted, String who) {
-        Auth auth = auth(who);
+    /** The pointers of the fields by name, once they and the list's pointer are known to be usable. */
+    private Map<String, String> projection(String who) {
+        Map<String, String> wanted = fieldLines(fields, who);
+        if (items != null && !items.startsWith("/")) {
+            throw new IllegalArgumentException(who + " has a list pointer that does not start with /");
+        }
+        return wanted;
+    }
+
+    /**
+     * For the Test button: what a form would get, from a call of its own. It
+     * goes past the cache, the shared call and the remembered failure, so the
+     * administrator sees what the server says now, and an outcome never
+     * reaches a form or the log.
+     */
+    FormValidation test(String arguments) {
+        String who = "this source";
+        return TestButton.check(() -> {
+            Set<String> missing = slots(url, body);
+            ObjectNode args = JsonNodeFactory.instance.objectNode();
+            lines(arguments, "test arguments", "name = value", who).forEach((name, value) -> {
+                missing.remove(name);
+                args.put(name, value);
+            });
+            // Every other mistake gets the message a form would get. This one is about the test, not about the source.
+            if (!missing.isEmpty() && templateProblem(url) == null) {
+                throw new IllegalArgumentException("give " + String.join(", ", missing)
+                        + " a value under Test arguments, one name = value per line");
+            }
+            Filled filled = fill(args, who);
+            Map<String, String> wanted = projection(who);
+            Auth auth = auth(who);
+            return () -> ask(filled, auth, wanted, who);
+        });
+    }
+
+    private TestButton.Got ask(Filled filled, Auth auth, Map<String, String> wanted, String who) {
         HttpJson.Answer answer = HttpJson.send(getMethod().name(), filled.uri(), filled.body(), auth.headers(), auth.tls(), who);
         if (answer.status() == 401 || answer.status() == 403) {
             throw new IllegalArgumentException(who + " refused the credential (HTTP " + answer.status() + ")");
         }
         if (answer.status() < 200 || answer.status() > 299) {
-            String message = who + " answered HTTP " + answer.status();
+            String message = who + " answered " + HttpJson.status(answer);
             // Most 4xx answers are about these arguments, such as a name the source does not have: it works.
             throw answer.status() / 100 == 4 && answer.status() != 407 && answer.status() != 429
                     ? new SharedCalls.Declined(message)
                     : new IllegalArgumentException(message);
         }
-        JsonNode result = project(HttpJson.json(answer, who), items, wanted, who);
-        if (cacheSeconds > 0) {
-            CACHE.put(key, result);
-        }
-        return result;
+        return new TestButton.Got(answer.status(), project(HttpJson.json(answer, who), items, wanted, who));
     }
 
     /** The URL, and the body a POST sends (null for GET). */
@@ -773,6 +808,28 @@ public class HttpDataSource implements Describable<HttpDataSource> {
         public FormValidation doCheckVisibleTo(@QueryParameter String value) {
             Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             return VisibleTo.check(value);
+        }
+
+        /**
+         * The Test button. It takes the values of the page and not the saved
+         * source: a save opens a source to everyone with Overall/Read at once,
+         * and the administrator should see which fields leave Jenkins before
+         * that. The credential is one of the stored ones, by its ID.
+         */
+        @POST
+        public FormValidation doTest(@QueryParameter String url, @QueryParameter String method, @QueryParameter String body,
+                @QueryParameter String credentialsId, @QueryParameter String header, @QueryParameter String patterns,
+                @QueryParameter String items, @QueryParameter String fields, @QueryParameter String testArguments) {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+            HttpDataSource source = new HttpDataSource("", url);
+            source.setMethod(Method.POST.name().equals(method) ? Method.POST : Method.GET);
+            source.setBody(body);
+            source.setCredentialsId(credentialsId);
+            source.setHeader(header);
+            source.setPatterns(patterns);
+            source.setItems(items);
+            source.setFields(fields);
+            return source.test(testArguments);
         }
 
         @POST

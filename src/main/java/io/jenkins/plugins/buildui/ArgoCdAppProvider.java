@@ -44,18 +44,14 @@ public class ArgoCdAppProvider extends DataProvider {
     @Override
     public JsonNode query(JsonNode args) {
         String app = args.path("app").asText("");
-        if (!APP_NAME.matcher(app).matches()) {
-            throw new IllegalArgumentException("argoCdApp needs an 'app' that is a Kubernetes object name");
-        }
+        checkName(app);
         String serverName = args.path("server").asText("default");
         ArgoCdServer server = BuildUiConfiguration.get().server(serverName);
         // A server hidden from the viewer answers as an unconfigured one, before the cache and the shared call.
         if (server == null || server.getUrl().isEmpty() || !VisibleTo.allows(server.getVisibleTo(), "ArgoCD server '" + serverName + "'")) {
             throw new IllegalArgumentException("no ArgoCD server '" + serverName + "' is configured under Manage Jenkins » System » Build UI");
         }
-        if (!server.allows(app)) {
-            throw new IllegalArgumentException("ArgoCD server '" + serverName + "' does not allow forms to read application '" + app + "'");
-        }
+        checkApp(server, app);
         // The URL is part of the key, so changing a server in the settings never serves its old answers.
         String key = server.getUrl() + "\n" + server.getCredentialsId() + "\n" + app;
         JsonNode cached = CACHE.get(key, CACHE_MILLIS);
@@ -68,14 +64,26 @@ public class ArgoCdAppProvider extends DataProvider {
             if (meanwhile != null) {
                 return meanwhile;
             }
-            JsonNode summary = summarize(fetch(server, app));
+            JsonNode summary = ask(server, token(server), app).answer();
             CACHE.put(key, summary);
             return summary;
         });
     }
 
-    private static JsonNode fetch(ArgoCdServer server, String app) {
-        String token = token(server);
+    private static void checkName(String app) {
+        if (!APP_NAME.matcher(app).matches()) {
+            throw new IllegalArgumentException("argoCdApp needs an 'app' that is a Kubernetes object name");
+        }
+    }
+
+    static void checkApp(ArgoCdServer server, String app) {
+        checkName(app);
+        if (!server.allows(app)) {
+            throw new IllegalArgumentException("ArgoCD server '" + server.getName() + "' does not allow forms to read application '" + app + "'");
+        }
+    }
+
+    static TestButton.Got ask(ArgoCdServer server, String token, String app) {
         String who = "ArgoCD server '" + server.getName() + "'";
         URI uri;
         try {
@@ -89,12 +97,12 @@ public class ArgoCdAppProvider extends DataProvider {
             case 200 -> { }
             case 401, 403 -> throw new IllegalArgumentException(who + " refused the token");
             case 404 -> throw new SharedCalls.Declined("ArgoCD has no application '" + app + "'");
-            default -> throw new IllegalArgumentException("ArgoCD answered HTTP " + answer.status());
+            default -> throw new IllegalArgumentException("ArgoCD answered " + HttpJson.status(answer));
         }
-        return HttpJson.json(answer, who);
+        return new TestButton.Got(answer.status(), summarize(HttpJson.json(answer, who)));
     }
 
-    private static String token(ArgoCdServer server) {
+    static String token(ArgoCdServer server) {
         if (server.getCredentialsId() == null) {
             return null;
         }

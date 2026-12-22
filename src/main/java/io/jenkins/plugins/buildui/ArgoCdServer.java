@@ -146,6 +146,28 @@ public class ArgoCdServer implements Describable<ArgoCdServer> {
             return VisibleTo.check(value);
         }
 
+        /** The Test button, for the values of the page. See {@link HttpDataSource.DescriptorImpl#doTest}. */
+        @POST
+        public FormValidation doTest(@QueryParameter String name, @QueryParameter String url, @QueryParameter String credentialsId,
+                @QueryParameter String apps, @QueryParameter String testApplication) {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+            ArgoCdServer server = new ArgoCdServer(name, url, credentialsId);
+            server.setApps(apps);
+            return TestButton.check(() -> {
+                String app = Util.fixEmptyAndTrim(testApplication);
+                if (app == null) {
+                    throw new IllegalArgumentException("give the name of an application under Test application");
+                }
+                String problem = urlProblem(server.getUrl());
+                if (problem != null) {
+                    throw new IllegalArgumentException("cannot use this URL: " + problem);
+                }
+                ArgoCdAppProvider.checkApp(server, app);
+                String token = ArgoCdAppProvider.token(server);
+                return () -> ArgoCdAppProvider.ask(server, token, app);
+            });
+        }
+
         @POST
         public ListBoxModel doFillCredentialsIdItems(@QueryParameter String credentialsId) {
             if (!Jenkins.get().hasPermission(Jenkins.ADMINISTER)) {
