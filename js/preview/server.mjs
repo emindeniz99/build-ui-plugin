@@ -246,7 +246,7 @@ function page({ title, params, problems }, store) {
 <script type="module" src="/_preview/preview.js"></script>
 </head>
 <body>
-<header><h1>Preview: ${esc(title)}</h1></header>
+<header><h1>Preview: ${esc(title)}</h1><label class="preview-theme"><input type="checkbox"> Dark theme</label></header>
 <main>
 <section class="preview-findings" aria-label="Checker findings"><h2>Checker</h2>${findings}</section>
 <section class="preview-csp" aria-label="CSP violations" hidden><h2>CSP violations</h2><ul></ul></section>

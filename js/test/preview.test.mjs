@@ -719,6 +719,22 @@ test('preview --help prints the usage and every option, and exits 0', async () =
   assert.ok(wrong.stderr.endsWith(`\n${USAGE}\n`), wrong.stderr);
 });
 
+test('the preview defines every Jenkins variable that the plugin\'s own look, runtimes, examples and docs use', () => {
+  // A variable the preview lacks falls back in silence, so the form looks right here and different on Jenkins.
+  const defined = new Set(readFileSync(at('../preview/client.css'), 'utf8').match(/--[\w-]+(?=:)/g));
+  const files = ['src/main/webapp/jenkins-look.css', 'src/main/webapp/host.js', 'js/runtimes/schema-form.mjs', 'docs/cookbook.md', 'docs/reference.md',
+    'examples/form-from/forms/deploy/form.html', ...['reference', 'parallel-envs', 'release', 'deploy-console', 'cascade'].map((name) => `examples/${name}.Jenkinsfile`)];
+  let used = 0;
+  for (const file of files) {
+    const text = readFileSync(at(`../../${file}`), 'utf8');
+    const own = new Set(text.match(/--[\w-]+(?='?\s*:)/g));
+    const names = [...new Set([...text.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]))].filter((name) => !own.has(name));
+    used += names.length;
+    assert.deepEqual(names.filter((name) => !defined.has(name)), [], file);
+  }
+  assert.ok(used > 30, `${used} uses found`);
+});
+
 test('a preview on a port that is in use says how to pick another', async () => {
   const { spawnSync } = await import('node:child_process');
   // It printed "listen EADDRINUSE: address already in use 127.0.0.1:4380", which names no way out.

@@ -104,6 +104,11 @@ The page matches Jenkins where a form can break:
   checker's rules. A form the controller would refuse shows the reason and
   the JSON field, as on Jenkins.
 - A form with `sandbox: true` runs in the sandboxed frame.
+- The plugin's `jenkins-look.css` loads, and the page defines the theme
+  variables of Jenkins 2.541.1, so text, fields, cards and buttons have the
+  size and colour they have on Jenkins. The *Dark theme* box at the top
+  switches to the values of the Dark Theme plugin (version 652). It starts
+  from your system's setting, and the browser remembers your choice.
 
 To preview a `formFrom` folder without its Jenkinsfile, name the folder:
 `preview examples/form-from/forms/deploy`. The parameter
@@ -172,10 +177,12 @@ that has one of its own goes in a case's `answer`.
 
 Where the preview differs from Jenkins:
 
-- It loads none of Jenkins's stylesheets, so a form sees the fallbacks of the
-  Jenkins variables it uses, such as `#ccc` in `var(--input-border, #ccc)`.
-  The plugin's `jenkins-look.css` does load, with Jenkins's light theme as its
-  fallbacks.
+- It loads none of Jenkins's own stylesheets. A Jenkins class such as
+  `jenkins-table` has no style here, and the page defines the variables listed
+  in [`js/preview/client.css`](../js/preview/client.css), not all of them. A
+  Jenkins with another theme or a newer version has other values. The column
+  of a form is narrower here than on Jenkins (691 px against 780 px in a
+  1200 px window), because the value stands next to it.
 - `ui.job` is `preview`.
 - `alpine3` and `vue3` show the error of a Jenkins that enforces CSP.
 - The value check runs `pattern` as a JavaScript regular expression without

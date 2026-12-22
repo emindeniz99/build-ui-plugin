@@ -1,8 +1,24 @@
 // The preview's own page script, outside every form: it shows each parameter's
 // value and the controller's verdict on it, says what JSON dropped from a value
 // passed to ui.setValue, lists CSP violations, and reloads the page when the
-// server reports a changed file. host.js writes the value into the textarea
-// without an event, so this polls the textarea.
+// server reports a changed file. It also switches Jenkins's dark theme on and
+// off. host.js writes the value into the textarea without an event, so this
+// polls the textarea.
+
+// data-theme on <html>, as Jenkins's Dark Theme plugin has it. The page starts as the system is set and then
+// remembers the choice.
+const dark = document.querySelector('.preview-theme input');
+let chosen = null;
+try { chosen = localStorage.getItem('theme'); } catch { /* storage is blocked: nothing is remembered */ }
+dark.checked = chosen ? chosen === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+const applyTheme = () => { document.documentElement.dataset.theme = dark.checked ? 'dark' : 'light'; };
+applyTheme();
+dark.addEventListener('change', () => {
+  try { localStorage.setItem('theme', dark.checked ? 'dark' : 'light'); } catch { /* not remembered */ }
+  applyTheme();
+  // host.js copies the theme into a sandboxed form's frame when it loads, and not again.
+  if (document.querySelector('.build-ui-root[data-sandbox="true"]')) location.reload();
+});
 
 const cspList = document.querySelector('.preview-csp ul');
 document.addEventListener('securitypolicyviolation', (e) => {
