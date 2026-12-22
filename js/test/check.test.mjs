@@ -884,15 +884,46 @@ test('a schema.json that is not JSON gets that one error, not a second one about
   assert.match((await messages('{"type": "array"}'))[0], /needs f\/schema\.json with "type": "object"$/);
 });
 
+test('a slip in the JSON itself points at its place in the file, inline and in a formFrom folder', async (t) => {
+  // "Jenkinsfile:3:11: … (line 4 column 5)" named two places, and neither was the line to repair.
+  const json = `{
+    "type": "object",
+    "properties": {"a": {"type": "string", "title": "It\\'s a"}}
+    "required": ["a"]
+  }`;
+  const src = `uiParameter(\n  name: 'C',\n  schema: \'\'\'${json}\'\'\',\n  defaultJson: '{"a": "x",}')`;
+  const p = errors(await checkSource(src));
+  assert.deepEqual(p.map((x) => [x.line, x.column, x.message]), [
+    [6, 5, "uiParameter 'C': schema is not valid JSON: Expected ',' or '}' after property value"],
+    [8, 27, "uiParameter 'C': defaultJson is not valid JSON: Expected double-quoted property name"],
+  ]);
+  const [tail] = errors(await checkSource(`uiParameter(name: 'C', schema: '{"type": "object"}}')`));
+  assert.deepEqual([tail.column, tail.message], [51, "uiParameter 'C': schema is not valid JSON: Unexpected non-whitespace character after JSON"]);
+  // Text that stops too early: the place is its end.
+  const [end] = errors(await checkSource(`uiParameter(name: 'C', schema: '{"type": "object"')`));
+  assert.deepEqual([end.line, end.column], [1, 50]);
+
+  const root = mkdtempSync(path.join(tmpdir(), 'build-ui-'));
+  t.after(() => rmSync(root, { recursive: true }));
+  mkdirSync(path.join(root, 'f'));
+  writeFileSync(path.join(root, 'f/schema.json'), '{\n  "type": "object"\n  "properties": {}\n}');
+  writeFileSync(path.join(root, 'f/default.json'), '{\n  "a": 1,\n}');
+  const folder = errors(await checkSource("uiParameter(name: 'C', formFrom: 'f')", { root }));
+  assert.deepEqual(folder.map((x) => x.message), [
+    "uiParameter 'C': f/schema.json:3:3: schema.json is not valid JSON: Expected ',' or '}' after property value",
+    "uiParameter 'C': f/default.json:3:1: default.json is not valid JSON: Expected double-quoted property name",
+  ]);
+});
+
 test('a backslash that Groovy removed from inline JSON is explained, with what to write', async () => {
   // '\\d' in a quoted schema reaches JSON as \d. "Bad escaped character in JSON at position 71" alone never mentions Groovy.
   const schema = (pattern, quote = "'") => `uiParameter(name: 'C', runtime: 'schema-form', schema: ${quote}{"type":"object","properties":{"v":{"type":"string","pattern":"${pattern}"}}}${quote})`;
   const [p] = errors(await checkSource(schema(String.raw`^\\d+$`)));
-  assert.match(p.message, /^uiParameter 'C': schema is not valid JSON: Bad escaped character in JSON at position \d+ \(line 1 column \d+\)\. Groovy reads /);
+  assert.match(p.message, /^uiParameter 'C': schema is not valid JSON: Bad escaped character\. Groovy reads /);
   assert.ok(p.message.endsWith(String.raw`. Groovy reads \\ in a '...' string as one backslash, and JSON needs two for one: write four, as in \\\\d for the pattern \d`), p.message);
   // Written as the message says, the schema is clean.
   assert.deepEqual(errors(await checkSource(schema(String.raw`^\\\\d+$`))), []);
   // In a slashy string Groovy removes no backslash, so the hint would be wrong there.
   const [slashy] = errors(await checkSource(schema(String.raw`^\d+$`, '/')));
-  assert.match(slashy.message, /Bad escaped character in JSON at position \d+ \(line 1 column \d+\)$/);
+  assert.match(slashy.message, /Bad escaped character$/);
 });
