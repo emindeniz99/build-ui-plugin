@@ -115,7 +115,7 @@ public class RefGuard extends QueueTaskDispatcher {
             CompletableFuture<Outcome> f = CompletableFuture.supplyAsync(() -> check(id, job, values, before), Computer.threadPoolForRemoting);
             f.thenRunAsync(() -> {
                 // Jenkins may ask about an item that has just left the queue, for a page that still shows it.
-                if (Queue.getInstance().getItem(id) == null) {
+                if (queued(id) == null) {
                     CHECKS.remove(id);
                 }
                 // Only after the future is done, or the next pass would still see it running.
@@ -135,6 +135,13 @@ public class RefGuard extends QueueTaskDispatcher {
             return WAITING;
         }
         return outcome.errors().isEmpty() ? null : CHECKING;
+    }
+
+    /** The item while it is in the queue, else null: {@link Queue#getItem(long)} also finds one that left in the last 5 minutes. */
+    @CheckForNull
+    private static Queue.Item queued(long id) {
+        Queue.Item item = Queue.getInstance().getItem(id);
+        return item instanceof Queue.LeftItem ? null : item;
     }
 
     /** Shown while the item waits for a repository that did not answer; the views escape it. */
@@ -210,7 +217,7 @@ public class RefGuard extends QueueTaskDispatcher {
             Queue queue = Queue.getInstance();
             AtomicBoolean cancelled = new AtomicBoolean();
             queue.withLock(() -> {
-                Queue.Item current = queue.getItem(id);
+                Queue.Item current = queued(id);
                 // Null when someone cancelled it, or deleted its job, while the check ran.
                 if (current != null) {
                     // First: whoever waits for the item is told by the cancel, and may look at the job's page next.

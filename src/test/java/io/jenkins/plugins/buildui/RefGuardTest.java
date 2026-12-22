@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import hudson.ExtensionList;
 import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.model.Job;
@@ -28,6 +29,8 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import org.htmlunit.HttpMethod;
@@ -219,8 +222,9 @@ class RefGuardTest {
             assertEquals("not in the queue", why(aborted), "aborting the Pipeline takes the build it waits for along");
             assertThrows(CancellationException.class, () -> first.get(30, TimeUnit.SECONDS));
             assertThrows(CancellationException.class, () -> second.get(30, TimeUnit.SECONDS));
-            // A page that still shows the item asks why it waits; that must not start checks nobody ends.
-            item.getCauseOfBlockage();
+            // Whoever still holds the item may ask why it waits; that must not start checks nobody ends.
+            // Asked directly: a BlockedItem answers its getCauseOfBlockage() from memory.
+            ExtensionList.lookupSingleton(RefGuard.class).canRun(item);
             waitFor(() -> RefGuard.held() == 0, "the checks of builds that left the queue stayed");
             assertEquals(List.of(), Refusals.of(cancelled), "whoever cancelled it knows why");
             answerAgain();
@@ -299,13 +303,54 @@ class RefGuardTest {
         });
     }
 
-    /** Null: the SCM fails. "missing": it has no such folder. Else the folder's schema.json. */
-    @TestExtension("aFormFolderThatCannotBeReadHoldsTheBuildTooAndAMissingOneCancelsIt")
+    @Test
+    void aBuildThatLeftTheQueueWhileItsCheckRanIsNotListedAsRefused() throws Throwable {
+        // Queue.getItem finds an item for 5 minutes after it left. The job's page then listed a build a person had
+        // cancelled as refused, and a new job that took a deleted one's name showed the deleted one's.
+        sessions.then(j -> {
+            FlakyReader.answer = "{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"}}}";
+            FlakyReader.asked = new Semaphore(0);
+            FlakyReader.hold = new CountDownLatch(1);
+            FreeStyleProject cancelled = folderJob(j, "gone-cancelled");
+            FreeStyleProject deleted = folderJob(j, "gone-deleted");
+            assertNotNull(cancelled.scheduleBuild2(0, value("{\"n\":\"wrong\"}")));
+            assertNotNull(deleted.scheduleBuild2(0, value("{\"n\":\"wrong\"}")));
+            assertTrue(FlakyReader.asked.tryAcquire(2, 30, TimeUnit.SECONDS), "both checks run");
+            Queue.withLock(() -> assertTrue(Queue.getInstance().cancel((Queue.Task) cancelled)));
+            deleted.delete();
+            FreeStyleProject heir = j.createFreeStyleProject("gone-deleted");
+
+            // Checked last, so its refusal says that the two before it are done.
+            FreeStyleProject still = folderJob(j, "gone-still");
+            FlakyReader.hold.countDown();
+            assertNotNull(still.scheduleBuild2(0, value("{\"n\":\"wrong\"}")));
+            waitFor(() -> !Refusals.of(still).isEmpty(), "a build that did not leave is refused as before");
+            Thread.sleep(500);
+            assertEquals(List.of(), Refusals.of(cancelled), "whoever cancelled it knows why");
+            assertEquals(List.of(), Refusals.of(heir), "the name's new job never had a build");
+        });
+    }
+
+    private static FreeStyleProject folderJob(JenkinsRule j, String name) throws Exception {
+        FreeStyleProject job = j.createFreeStyleProject(name);
+        UiParameterDefinition d = new UiParameterDefinition("CFG");
+        d.setFormFrom("forms/cfg");
+        job.addProperty(new ParametersDefinitionProperty(d));
+        return job;
+    }
+
+    /** Null: the SCM fails. "missing": it has no such folder. Else the folder's schema.json, once {@code hold} opens. */
+    @TestExtension({"aFormFolderThatCannotBeReadHoldsTheBuildTooAndAMissingOneCancelsIt",
+        "aBuildThatLeftTheQueueWhileItsCheckRanIsNotListedAsRefused"})
     public static final class FlakyReader implements FormFrom.Reader {
         static volatile String answer;
+        static volatile Semaphore asked = new Semaphore(0);
+        static volatile CountDownLatch hold = new CountDownLatch(0);
 
         @Override
-        public FormFrom.Files read(Job<?, ?> job, String path) throws IOException {
+        public FormFrom.Files read(Job<?, ?> job, String path) throws IOException, InterruptedException {
+            asked.release();
+            assertTrue(hold.await(30, TimeUnit.SECONDS));
             if (answer == null) {
                 throw new IOException("connection reset by git.example.com");
             }
