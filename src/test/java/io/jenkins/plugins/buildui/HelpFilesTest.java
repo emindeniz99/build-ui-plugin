@@ -42,7 +42,7 @@ class HelpFilesTest {
         while (m.find()) {
             fields.add(m.group(1));
         }
-        assertEquals(List.of("name", "description", "runtime", "formFrom", "module", "html", "css", "sandbox", "schema", "defaultJson"), fields);
+        assertEquals(List.of("name", "description", "runtime", "formFrom", "module", "html", "css", "sandbox", "schema", "defaultJson", "repositories"), fields);
         for (String field : fields) {
             checkHelp(UiParameterDefinition.class, "help-" + field + ".html");
         }

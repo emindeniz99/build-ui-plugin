@@ -34,7 +34,7 @@ part of this repository. Where the two disagree, this document wins.
 | Sandbox for form code | Opt-in: `sandbox: true` on `uiParameter` and `uiPanel`, or the admin setting *Run all form code in a sandbox* (`sandboxAll`, JCasC). Off by default. The code renders in `<iframe sandbox="allow-scripts">` (owner, 2026-10-23: isolated iframe, not DOM mirroring). Section 12. | An opaque-origin frame has no cookies, no Jenkins API and no access to the page, and needs no change to Jenkins's CSP. Mirroring a worker's DOM into the page would need a renderer of our own and is not built. |
 | Surfaces, in order | Build with Parameters form, then the `input` step, then panels on the build page (`uiPanel` step). All three are built. | The `input` step is the same form problem; build-page panels are a different product. |
 | Declarative no-JS tier | Built as the `schema-form` runtime, which exports `mount` itself, so a job needs no module. A form with a schema and neither a module nor html is drawn by it, whatever `runtime` says (Tested: `UiParameterDefinition.getPageRuntime` decides when the page is drawn, `config.xml` keeps the declared runtime, and the checker and the preview apply the same rule) | It needs nothing from the core and proves the contract with a second consumer. Before 2026-12-10 a schema alone showed "runtime preact11-htm3 needs a module", because the default runtime has nothing to run there; no working form depended on that. |
-| Data providers | `DataProvider` extension point; ships `jenkinsRuns` (Item/Read), `gitRefs` (Item/Build, optional Git plugin) and `argoCdApp` (admin-configured servers; labelled experimental on 2026-12-10, role review C10: it may change or be removed in a later release) | No provider takes a URL from the browser: `gitRefs` takes a job, plus a glob that picks among that job's remotes (section 16); `argoCdApp` takes a server name and an app name matched against an admin glob. That rules out SSRF through providers, and credentials stay on the controller. Admin-configured HTTP sources, discovery and `ui.watch`: section 17. |
+| Data providers | `DataProvider` extension point; ships `jenkinsRuns` (Item/Read), `gitRefs` (Item/Build, optional Git plugin) and `argoCdApp` (admin-configured servers; labelled experimental on 2026-12-10, role review C10: it may change or be removed in a later release) | No provider takes a URL from the browser: `gitRefs` takes a job, plus a glob or a declared name that picks among that job's repositories (section 16); `argoCdApp` takes a server name and an app name matched against an admin glob. That rules out SSRF through providers, and credentials stay on the controller. Admin-configured HTTP sources, discovery and `ui.watch`: section 17. |
 | Git Parameter parity | `gitRefs` gains `repository`, `search`, `offset` and a `total` count; `x-git-repository` narrows `x-git-ref`. A JenkinsRule test compares both plugins' lists on one repository (section 16) | The RFC: "do not replace it until parity is demonstrated". |
 | Forms kept in the repository | `formFrom: '<folder>'` reads `form.mjs`, `form.html`, `form.css`, `schema.json` and `default.json` from the head of the job's branch through the SCM API (owner, 2026-10-27); section 14 | Jenkins stores parameter definitions in the job, so an inline form changes only after a build runs the new Jenkinsfile. Reading the branch head shows a push on the next page load. |
 | Single-file form | One `<script type="module">` and any `<style>` in `html` or `form.html` are split out on the controller (owner, 2026-10-27); section 14 | No browser loads HTML modules, and Jenkins's CSP blocks inline scripts. Design choice, not measured here. |
@@ -278,11 +278,15 @@ Lifecycle rules:
    Build bar (`#bottom-sticker`). Firefox and WebKit can leave it under the
    bar, `scroll-margin-block` or not, so the host scrolls it clear on
    `focusin`, before the browser's own scroll, which then finds it in view.
+   It measures the bar again after its scroll: on a phone the form starts
+   below the window, and the bar then sticks 34 px higher than it sat
+   (Measured 2026-12-22 on an emulated iPhone 15, Jenkins 2.541.1).
    It listens on the shadow root, because focus that moves inside it fires
    no `focusin` on the host, which stays focused. A sandboxed frame reports
-   its focused field itself (section 13, mechanism 9). It skips a focus that does not match
-   `:focus-visible` (a scroll under the pointer can lose a mouse click)
-   (Tested, `e2e/accessibility.spec.mjs`, in three engines).
+   its focused field itself (section 13, mechanism 9). It skips a focus
+   that does not match `:focus-visible` (a scroll under the pointer can lose
+   a mouse click) (Tested, `e2e/accessibility.spec.mjs`, in three engines,
+   and `e2e/mobile.spec.mjs`).
 
 Authoring rule (Tested): `js/scripts/check.mjs` reports `import` statements in
 job code as errors. That is a dependency policy, not a security control; code
@@ -482,8 +486,10 @@ did not mount and the test failed; with the fixed file served to Chromium
   a production Jenkins before 2.591, is tested on a real Jenkins for the eval
   runtimes (section 12); it is the looser case. Since 2.591 Jenkins enforces
   by default (Fact: Jenkins handbook, "Configuring Content Security Policy",
-  read 2026-12-10). No line that does is in the test matrix: the browser
-  suite enforces through development mode, on 2.541.1 and 2.580.3.
+  read 2026-12-10). On 2.541.1 and 2.580.3 the browser suite enforces through
+  development mode. On 2.592 it runs the war in production mode with the
+  `.hpi` installed through Deploy Plugin and changes no CSP setting (since
+  2026-12-22), as an administrator of the next LTS line will.
 
 ## 5. Validation (Tested)
 
@@ -572,10 +578,49 @@ did not mount and the test failed; with the fixed file served to Chromium
   For every queued build, `RefGuard` (a `QueueTaskDispatcher`) keeps the
   item blocked while a pool thread lists the refs, then lets it run or
   cancels it. When queued builds already list as many repositories as
-  section 17 allows, the item stays blocked and is checked again later; it
-  is not cancelled. A cancelled build never starts and takes no build number; the
+  section 17 allows, or the repository did not answer (below), the item
+  stays blocked and is checked again later; it is not cancelled. A cancelled build never starts and takes no build number; the
   reason is in the controller log and on the job's page (below), and a
   waiting `build` step fails.
+- A repository that does not answer (decided 2026-12-22, role review C5b).
+  Until then such a queued build was cancelled at once, so a Git server
+  that restarted for 40 seconds cost every nightly build of that minute,
+  and nobody was there to start them again. Now `RefGuard` keeps the item
+  blocked, says why in the queue ("Waiting for a repository that did not
+  answer, to check its parameters: ..."), checks it again every 30 s, and
+  cancels it with the reason on the job's page when the repository has not
+  answered for 10 minutes. The build still never starts unchecked.
+  - "Did not answer" is a class, `NoAnswerException`: the time limit of a
+    listing or a folder read, an unreachable or unknown host, and every
+    failure whose cause is not a clear no, HTTP 503 among them. A failed
+    login and "not a Git repository" are answers, and so are a ref or a
+    folder that does not exist: they cancel at once, also next to another
+    value whose repository did not answer. A `formFrom` read that fails
+    inside SCM code counts as no answer whatever the cause, because the
+    reader sees only an `IOException`; a wrong credential there costs the
+    10 minutes.
+  - No thread waits in between. Jenkins asks every blocked item again at
+    its queue maintenance (every 5 s), and the item's check starts then if
+    its time has come. `RefGuard` holds one entry per item and drops it
+    when the item leaves the queue: started, cancelled by a user, or its
+    job deleted.
+  - The state is in memory. Jenkins keeps the queue over a restart, and
+    each item is then checked anew, with a new 10 minutes.
+  - The pause (`maxWaiting` = 0) stops only forms' calls, as before
+    (section 17): a build clicked during it is queued, and waits like any
+    other when its repository does not answer.
+  - A Pipeline's `build` step waits for the queue item as it does for a
+    busy executor: it goes on when the build starts and fails when the item
+    is cancelled, so an outage holds the upstream build up to 10 minutes
+    longer. The maintainer's vote was to wait for evidence for that reason
+    (round 2); `timeout` around the step ends it earlier.
+  - A form or `buildWithParameters` request still answers 400 at once:
+    somebody is there to try again. A `formFrom` default that cannot be
+    read still fails before the build is queued (section 14), so a timer's
+    build of such a job is not saved by this.
+  - Tested: `RefGuardTest`, against a server that answers 503, with the
+    interval lowered to 0.2 s. A listing that hangs takes the same path
+    after 60 s (Tested in `GitRefsProviderTest` with the wait set to 0).
 - A `formFrom` schema lives in the repository, so it follows the same rule
   (section 14): request paths read it on the request thread, `QueueGuard`
   checks only that the value is JSON, and `RefGuard` validates the value
@@ -848,18 +893,18 @@ JenkinsRule tests, 8 browser tests).
   that, report-only too), so the sandbox still would not stop code sending
   data out; it would also need a second policy for `alpine3` and `vue3`,
   which need eval. Revisit when browsers can block WebRTC in a frame.
-- A release: the workflow and `CHANGELOG.md` exist, and a local rehearsal of
-  its steps built `build-ui.hpi` 0.1.0. `CI` and `security` pass on `main`;
-  release-please opens the 0.1.0 pull request, and merging it tags the
-  release and starts the `release` workflow; neither has run yet. CONTRIBUTING »
+- A release. The `build` job of `release.yml` ran as a rehearsal on a branch
+  (run 51132402319, 2026-12-22): it built `build-ui.hpi` 0.1.0 and installed
+  it on clean 2.541.1 and 2.580.3 controllers. The `publish` job, which needs
+  a tag, and release-please's pull request have not run. CONTRIBUTING »
   Release lists the steps before the first one.
-- Safari and mobile browsers: not tested.
-- `formFrom` with an SCM other than Git, or with a remote that needs
-  credentials: the tests use local Git repositories without credentials
-  (on 2.541.1 and 2.580.3; section 14).
-- The Git Parameter comparison and the integration tests over HTTP or SSH
-  remotes: CI runs them on 2.541.1 and 2.580.3, with `file:` repositories
-  only (section 16).
+- Safari and real phones and tablets: not tested. `e2e/mobile.spec.mjs` runs
+  on Playwright's emulated Pixel 7, iPhone 15 and iPad, which have the screen
+  and the touch events but not Safari, the on-screen keyboard or iOS's zoom.
+- `formFrom` with an SCM other than Git, or over SSH: the tests use local
+  Git repositories and one over HTTP with a password (section 14).
+- The Git Parameter comparison and the integration tests over SSH, and the
+  integration tests over HTTP (section 16).
 - A configured source against a real Kubernetes server. Public GraphQL and
   Prometheus servers were measured once by hand; the tests use local HTTP
   and HTTPS servers (section 17).
@@ -879,13 +924,13 @@ What each part promises:
 
 Baseline: the minimum Jenkins version rises when the update center stops
 serving plugins for it (about a year back), or when a needed API is newer.
-Java follows the baseline. CI always tests the minimum line and the current
-LTS line. Every raise goes in `CHANGELOG.md`.
+Java follows the baseline. CI always tests the minimum line, the current
+LTS line and the next one. Every raise goes in `CHANGELOG.md`.
 
 Size budgets (gzip): host 32 KB, sandbox boot script 8 KB, `preact11-htm3`
 8 KB, `schema-form` 12 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 72 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 10.1, 3.3, 6.7, 7.6, 23.4, 19.5 and 67.0 KB
+taken in the commit that raises it. Today: 10.2, 3.3, 6.7, 7.6, 23.4, 19.5 and 67.0 KB
 (Preact 11.3.0, Vue 3.5.47 and Alpine 3.17.6).
 
 The host's and the boot script's budgets are a guard against a library
@@ -1071,12 +1116,12 @@ covers the browser side: Chromium, Firefox and WebKit on Jenkins 2.541.1 and
    `e2e/sandbox.spec.mjs`).
 9. When a field in the frame takes keyboard focus, the boot script sends its
    top and bottom, and the host scrolls it clear of the sticky Build bar and
-   header (section 2, rule 9). Before, tabbing through 40 fields at 1280x720
+   header, measured twice as on the page (section 2, rule 9). Before, tabbing through 40 fields at 1280x720
    in Chromium left 12 covered. The frame is not trusted with this: the host
    scrolls only to a place inside the frame, only while the frame has the
    page's focus, and only as far as the bar or the header covers that
-   place. It never moves focus (Tested, `e2e/sandbox.spec.mjs`, honest and
-   hostile). What is left, code that shifts the page over its own frame
+   place. It never moves focus (Tested, `e2e/sandbox.spec.mjs`, honest
+   and hostile, and `e2e/mobile.spec.mjs`). What is left, code that shifts the page over its own frame
    while the user works in it, the browser gives a frame anyway: in
    Chromium `scrollIntoView()` in a sandboxed `srcdoc` frame scrolled the
    page around it, with focus outside the frame and no user input (Measured,
@@ -1421,24 +1466,29 @@ JenkinsRule on Jenkins 2.541.1, Git plugin 5.10.1, scm-api 728, git 2.43.0,
 - A `copyWithDefaultValue` copy keeps `formFrom` and stores the given value
   as its default. Such a copy is not meant to be saved; `readResolve` would
   report it as a conflict.
-- Only Git was tried, only `file:` repositories without credentials, only
-  Chromium. Trust was tested with scm-api's `MockSCMSource` (a trust-aware
-  repository, one untrusted and one trusted change request) and a file
-  system written for that test, not with GitHub, GitLab or Bitbucket. In
+- Only Git was tried, and only Chromium. The repositories are `file:` ones,
+  and one over HTTP that asks for a user and a password: a *Pipeline script
+  from SCM* job and a branch job read the folder with the right credential,
+  and with a wrong or a deleted one the page and the refusal say that the
+  folder could not be read, without the credential, its ID or the text of
+  Git's error (Tested: `GitCredentialsTest`). SSH was not tried. Trust was
+  tested with scm-api's `MockSCMSource` (a trust-aware repository, one
+  untrusted and one trusted change request) and a file system written for
+  that test, not with GitHub, GitLab or Bitbucket. In
   that test the untrusted change request's page showed the target branch's
   module, its first build took the target branch's `default.json`, and the
   trusted change request read its own tip.
 - A change to whom the source trusts shows up when the 10-second entry
   expires, as a push does.
-- The suite tests Rebuild through `RebuildLike`, a test action that makes
-  the plugin's two calls on a page of a build, not with the plugin: Rebuild
-  needs matrix-project, whose junit plugin (1425, from BOM 7002) needs
-  Jenkins 2.541.3, and the baseline is 2.541.1. Tested once by hand, not
-  in a suite (2026-12-10, Rebuild 338 on Jenkins 2.541.3, JenkinsRule): for
-  a build started through `buildWithParameters`, `rebuild/parameterized`
-  showed the folder's form with the old value, `rebuild/configSubmit`
-  started a build with a valid value and answered 400 with the schema's
-  reason for an invalid one. A build whose value was made in code as a
+- On 2.580 and newer the suite tests with the Rebuild plugin (344, since
+  2026-12-22), in Java and once in each browser. On 2.541.1 the Java tests use
+  `RebuildLike`, a test action that makes the plugin's two calls on a page of
+  a build, and the browser test is skipped: Rebuild needs matrix-project,
+  whose junit plugin (1425, from BOM 7002) needs Jenkins 2.541.3. For a build
+  started through `buildWithParameters`, `rebuild/parameterized` shows the
+  folder's form with the old value, and `rebuild/configSubmit` starts a build
+  with a valid value and answers 400 with the schema's reason for an invalid
+  one. By hand (2026-12-10, Rebuild 338 on Jenkins 2.541.3): a build whose value was made in code as a
   plain `StringParameterValue` got Rebuild's own text field instead of
   the form: Rebuild picks its page by the value's class, so an inline
   form gets the same (read in its source, not run).
@@ -1446,8 +1496,9 @@ JenkinsRule on Jenkins 2.541.1, Git plugin 5.10.1, scm-api 728, git 2.43.0,
 ## 15. Local preview and module types (Tested)
 
 The RFC asks for local preview and editor checking. `js/test/preview.test.mjs`
-(10 Node tests), `js/preview/preview.spec.mjs` (3 Chromium tests, no Jenkins)
-and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
+and `js/test/typecheck.test.mjs` (Node) and the specs in `js/preview/`
+(Playwright, no Jenkins) cover this section. CI runs the specs in Chromium,
+Firefox and WebKit.
 
 ### Mechanism
 
@@ -1460,7 +1511,19 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
 - It reads Jenkinsfiles and `formFrom` folders through the checker's exported
   functions (`tokenize`, `findCalls`, `splitHtml`, `readFormFolder`,
   `parseJson`, `checkSchema`), and joins the parts as `FormCode.of` does. The
-  checker and the preview keep one copy of each rule.
+  checker, the preview and `typecheck` keep one copy of each rule.
+- `splitHtml` is a second copy of `SingleFileHtml.java`, so one file of cases
+  (`src/test/resources/.../SingleFileHtmlTest/cases.json`: input, and the
+  three parts or the exact error) is read by `SingleFileHtmlTest` and by
+  `check.test.mjs`. The two disagreed before: on which of two mistakes comes
+  first, on characters that Java's `trim` and `\s` and JavaScript's count
+  differently (a no-break space, a control character), on a `$` that Java
+  matches before a line's end, and on `</ſcript` (U+017F) and `</scrıpt`,
+  which Java took for the end of a script and a browser does not. The last
+  two were the controller's mistakes. A throwaway fuzz run on 2026-12-22 fed
+  both sides 400,000 random inputs of tags, quotes, comments and such
+  characters, twice: 23,505 of the first 400,000 differed from the old Java,
+  none from the new.
 - `js/preview/schema.mjs` ports `Schema.validate` with the same keyword
   order, JSON Pointers and messages. The JSON limits come from the checker's
   `parseJson`. Differences: JavaScript regular expressions with no time
@@ -1471,7 +1534,8 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
   `UiParameterDefinition.checkRefs` does, against the branches and tags of
   every `gitRefs` answer in the data file (all cases together, failing cases
   left out) in place of the job's repositories, with the same glob for
-  `x-git-repository`. Without a `gitRefs` answer it lists each such value as
+  `x-git-repository`. For the name of a declared repository it takes only
+  the cases with that name in `args.repository`, and the others for the rest. Without a `gitRefs` answer it lists each such value as
   not checked, and the page says the value is accepted only if its refs exist.
   The round-3 author review saw "would accept" next to a tag the form marked
   "(not in the list)"; `preview.test.mjs` and `preview.spec.mjs` pin both
@@ -1491,16 +1555,24 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
   of the warning. A sandboxed form makes its JSON inside the frame, so the
   page never sees its argument and shows no such line.
 - `host.js` catches what a form throws while it loads and hands the Error to
-  `console.error` only, so the page script wraps that too. It reads the line
-  of the module from the stack (the frame of `/build-ui/<key>.mjs`) and posts
-  it to the server, which adds the line of the Jenkinsfile on which the
-  module's string starts, as the checker does for a syntax error, and prints
-  `Jenkinsfile:<line>`. The server gives a Jenkinsfile line only when the
-  string's lines are the module's: no backslash at a line's end, as many
-  line breaks in the source as in the value, and no line terminator that
-  only JavaScript counts (a lone `\r`, U+2028, U+2029). Otherwise it names
-  the module's line. The controller serves the module as written, without
+  `console.error` only, so the page script wraps that too. It reads the
+  module's line and column from the stack (the frame of
+  `/build-ui/<key>.mjs`) and posts them to the server, which prints
+  `Jenkinsfile:<line>`. The controller serves the module as written, without
   trimming (`FormCode.of`), so the browser counts the same lines on Jenkins.
+- A place in a module becomes a place in the Jenkinsfile through one
+  function, `sourceOffset`: the tokenizer notes where each escape made the
+  string shorter than its source. `check` (syntax errors), `typecheck` and
+  the preview's thrown errors use it, so `\n` inside quotes and a backslash
+  at a line's end no longer shift them. Before, `check` counted lines in the
+  module and named the wrong Jenkinsfile line for those.
+- `client.css` defines the `:root` variables of Jenkins 2.541.1 that
+  `jenkins-look.css`, the runtimes, the examples and the docs use, and under
+  `data-theme="dark"`, the attribute the Dark Theme plugin sets, that
+  plugin's values (652). A Node test fails when one of those files uses a
+  variable the preview lacks. Without them a form fell back to the light
+  values of `jenkins-look.css` while the page followed a dark system: white
+  text on a white field.
 - The server listens on loopback only and answers 403 to a Host header other
   than `127.0.0.1`, `localhost` or `[::1]` with its port. A loopback bind alone
   does not stop DNS rebinding.
@@ -1517,9 +1589,26 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
   another repository. `MountFor<id, Value>` maps a runtime id to its
   `runtime` type. `ui.query` has one overload per shipped provider, and the
   catch-all overload refuses those ids, so their arguments stay checked.
+  For a wrong argument TypeScript explains both overloads; `typecheck`
+  prints the first one's reason only.
 - `pnpm typecheck` runs the TypeScript 6.0.3 compiler API with `checkJs` and
   `strict: false`. TypeScript 6 defaults to strict; with it all four example
   modules failed (implicit `any` parameters, `useState([])` typed `never[]`).
+- A module in a Jenkinsfile or a `form.html` has no file for TypeScript to
+  read, so `typecheck` gives the compiler a virtual one next to the real
+  file, named `<file>#<n>.mjs`, which holds the text the checker extracted.
+  It puts `/** @type {import("...").MountFor<"<runtime>">} */` in front of
+  the default export, or of the function or variable that export names,
+  unless the module types it itself, and maps each error back. A module
+  whose text Groovy makes (a variable, a method call, a GString) gets a
+  warning, and a run that checked no module exits 1, so a green CI step
+  cannot hide that nothing was read.
+- The types follow the forms people write: the examples and the recipes of
+  the docs must pass (`typecheck.test.mjs`). For that, `enum`, `const`,
+  `default` and `examples` in `JsonSchema` are `any`, since a union with
+  `boolean` refused `schema.properties[x].enum.map(...)`, and the object an
+  Alpine `data` factory returns has `this` of type `any`, because Alpine adds
+  its own members to it.
 
 ### Measured (2026-10-27, Node 24.22.1, Chromium from Playwright 1.56.1)
 
@@ -1530,23 +1619,37 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
 - Under the preview's CSP, `new Function()` in a module threw, the page
   listed `script-src blocked eval`, and the server logged the report.
 
+### Measured (2026-12-22, Chromium, Jenkins 2.541.1)
+
+- One `schema-form` parameter and `examples/reference.Jenkinsfile`, on a
+  local Jenkins and in the preview, light and with the Dark Theme plugin's
+  stylesheet: font size, colour, background, border, radius, padding, height
+  and weight of the input, select, textarea, fieldset and label are equal.
+  Before the variables, text was 15 px against 14 px. The column stays
+  narrower (691 px against 780 px in a 1200 px window). The same variables
+  in Jenkins 2.580.3 differ in border width and colour, alert backgrounds
+  and the table radius.
+- `typecheck` on the 14 modules of the examples and the docs took 2.3 s.
+
 ### Limits
 
-- The preview loads no Jenkins stylesheet and shows `uiParameter` forms only;
+- The preview loads no stylesheet of Jenkins itself, so its classes
+  (`jenkins-table`) have no style, and shows `uiParameter` forms only;
   `ui.job` is `preview`.
 - The value check takes the data file's `gitRefs` answers for the job's
   repository: a ref missing from a fixture that lists only some refs is
-  refused here and accepted on Jenkins. Its `pattern` can disagree with
+  refused here and accepted on Jenkins, and the message says so. Its `pattern` can disagree with
   Java's on syntax that only one of them accepts.
-- No test compares the preview's split with `SingleFileHtml` on the same
-  input. Both follow the rules in section 14, and the checker tests pin the
-  JavaScript side.
-- Only Chromium ran the browser tests.
+- `typecheck` reads no markup, no `html` template attributes and no Alpine
+  expressions, and takes `ui.value` for `any` unless the module names a
+  value type.
 
 ## 16. gitRefs, Git Parameter parity and other plugins (Tested)
 
-`GitRefsProviderTest` (28 tests), `GitParameterParityTest` (5) and
-`IntegrationTest` (4), JenkinsRule with local Git repositories, cover this
+`GitRefsProviderTest` (35 tests), `GitParameterParityTest` (5) and
+`IntegrationTest` (5), JenkinsRule with local Git repositories,
+`DeclaredRepositoryTest` (12) and `GitCredentialsTest` (5), with a Git
+server on the loopback address that asks for a credential, cover this
 section. The measurements below were taken on Jenkins 2.541.1; CI runs the
 tests on 2.541.1 and 2.580.3.
 
@@ -1578,6 +1681,49 @@ version), read in its source and run in the test.
 - `x-git-repository` next to `x-git-ref` restricts the submit and queue
   check to the matching remotes. The schema check refuses it without
   `x-git-ref`, or when it is not a string of 1 to 100 characters.
+- A repository the job does not check out, or not yet (role review C13,
+  decided 2026-12-22): the `uiParameter` declares it, `repositories: [[name,
+  url, credentialsId]]`, and the browser and the schema say the name. Two
+  designs were compared.
+  - In the job's definition (chosen). Who can make the controller contact
+    which host: whoever writes the Jenkinsfile or has Item/Configure, any
+    host, with a credential a build of that job may use. They could before:
+    `git url:, credentialsId:` in a Jenkinsfile, or the SCM of a freestyle
+    job, makes that pair one of the job's remotes, and `gitRefs` then lists
+    it from the controller (Fact: `GitRefsProvider.refs`). What goes away is
+    the build in between. A viewer chooses nothing but the name and still
+    needs Item/Build.
+  - In the global settings, with *Visible to*. Fewer people choose hosts,
+    but the credential would be looked up at the root for every job that may
+    see the entry, so a person with Item/Build anywhere under *Visible to*
+    reads refs with a credential no build of theirs can use: the pattern
+    of SECURITY-3954 and of SECURITY-4063 below. And every new service
+    repository needs an administrator.
+  - Read in the advisory of 2026-12-09 and applied here: ORAS Parameters
+    looked credentials up without the job as context, which gave
+    System-scoped ones to people with Item/Build or Item/Configure
+    (SECURITY-4063); here the lookup goes through the job, as the identity
+    its builds run as (Tested, with a System-scoped credential, another
+    folder's, and a build identity without Credentials/UseItem). The Git
+    plugin's guard for local checkouts was bypassed by URLs it read before
+    their final form (SECURITY-3675, SECURITY-3680); here the URL that is
+    checked is the one JGit opens, and variables in it are not expanded.
+  - A `repository` or `x-git-repository` of 1 to 50 letters, digits, `.`,
+    `_` and `-` is always a declared name, and anything else a glob. A glob
+    of that shape matched no URL before, so no working form changes. One
+    rule, whatever is declared, lets a misspelled name fail: an
+    `x-git-ref` that cannot find its repository refuses the value, also
+    before the first checkout, where an undeclared one is not checked.
+  - The error for a value says `'v9' is not a tag of deploy's repository
+    'service'`; the answer of a query holds the URL without its user part,
+    as for the job's own remotes. The credential's ID is in neither.
+  - `x-git-ref` looks in the parameter's own list first, so an `input`
+    step's parameter can declare repositories. A query names only the job,
+    so it finds those of the job's parameters, and two that give one name
+    to different repositories are an error.
+  - Setters do not run for a `config.xml` from REST or the CLI, so
+    `readResolve` checks the list again and keeps the reason, as for
+    `formFrom`.
 - Where Git Parameter behaves differently on purpose, `gitRefs` keeps its
   own behaviour and the parity test asserts the difference (below).
 - A list cut by `limit`, or narrowed by a glob, is no proof that a ref is
@@ -1599,10 +1745,14 @@ version), read in its source and run in the test.
    `CredentialsProvider.findCredentialById` would find: looked up as the
    identity the job's builds run as (`Tasks.getAuthenticationOf2`), and as
    SYSTEM too only when that identity has Credentials/UseItem (Fact: read
-   in credentials 1511; Tested with a `QueueItemAuthenticator`, not against
-   a remote that asks for the credential). A path or `file:` remote is
-   refused unless `GitSCM.ALLOW_LOCAL_CHECKOUT` is on, as `GitSCM` refuses
-   it at checkout (SECURITY-2478). Before, someone who may configure a job
+   in credentials 1511; Tested with a `QueueItemAuthenticator`, also against
+   a remote that asks for the credential: `DeclaredRepositoryTest`). A path
+   or `file:` remote is refused unless `GitSCM.ALLOW_LOCAL_CHECKOUT` is on, as `GitSCM` refuses
+   it at checkout (SECURITY-2478). JGit's own URL parser says what is
+   local, whether the path exists or not: JGit opens `/srv/app.git` for
+   `/srv/app`, so a check that looked for the path listed that one (found
+   and fixed 2026-12-22). A transport JGit has and a checkout does not, such
+   as `amazon-s3`, is refused too. Before, someone who may configure a job
    could send another team's token to a remote of their own, or read the
    branch and tag names of a clone on the controller's disk.
 2. `query` drops names that do not contain `search`, applies the branch and
@@ -1615,9 +1765,10 @@ version), read in its source and run in the test.
    the URL without its user part. `GitRefsProvider.reason` builds the
    reason from the chain of causes: `UnknownHostException`, a refused or
    timed-out connection and JGit's `NoRemoteRepositoryException` by class,
-   authentication by the words of JGit's message, which is read and never
-   copied, because it can quote the URL with its token; anything else
-   gives the class of the innermost cause. Before, every failure read
+   authentication and an SSH host key Jenkins does not accept by the words
+   of JGit's message, which is read and never copied, because it can quote
+   the URL with its token; anything else gives the class of the innermost
+   cause. Before, every failure read
    `(GitException)`, the class git-client wraps them all in (Tested:
    `GitRefsProviderTest`, against a local HTTP server that answers 401 and
    404, a closed port and an `.invalid` host).
@@ -1680,17 +1831,24 @@ JenkinsRule, Jenkins 2.541.1, Git Parameter 462.463, Git plugin 5.10.1, git
 
 ### Limits
 
-- Only `file:` repositories without credentials, CLI git for Git Parameter
-  and JGit for `gitRefs`. Over HTTP or SSH, Git Parameter's tag matching
-  goes through the same `ls-remote` rule (Assumption: not run here).
+- Remotes that ask for a credential (Tested 2026-12-22, `GitCredentialsTest`
+  and `DeclaredRepositoryTest`; the servers run on the loopback address with
+  git's own `http-backend` and `upload-pack`): `gitRefs` and `x-git-ref`
+  over HTTP with a user and a password, and over SSH with a key, each with
+  the right credential, a wrong one and none; an SSH host whose key Jenkins
+  does not accept, which gets no login attempt; and Git Parameter's tag and
+  branch lists next to `gitRefs` over HTTP. Not run: HTTPS with a private
+  certificate authority, a key with a passphrase, Git Parameter over SSH.
+  Git Parameter uses CLI git and `gitRefs` JGit.
 - Not compared: `PT_REVISION`, `PT_PULL_REQUEST`, `PT_BRANCH_TAG`,
   `selectedValue`, and Git Parameter's quick filter against `search`.
 - A job renamed or moved while a formFrom read for it is in flight can
   still store that read under the old name, for one cache window.
-- A folder rename (as opposed to moving a job into a folder) is not tested;
-  Jenkins reports it as a location change of every item inside, which
-  `FormFrom.Renames` handles (Fact: `ItemListener.fireLocationChange` walks
-  `Items.allItems2` of an `ItemGroup`, jenkins-core 2.541.1 bytecode).
+- Jenkins reports a folder rename as a location change of every item
+  inside (Fact: `ItemListener.fireLocationChange` walks `Items.allItems2` of
+  an `ItemGroup`, jenkins-core 2.541.1 bytecode), so the jobs in it keep
+  their forms and refs, and another folder that takes the old name shows
+  its own (Tested, `IntegrationTest`, inside the cache windows).
 - An approval still pending when a job moves stays approvable: approval
   keys on the code's hash, and the test approves it after the move. Which
   job name the pending list shows after the move was not checked.
@@ -1726,7 +1884,8 @@ quickly and shows them live, for example a cluster's state on a deploy form.
 | Who may read | Anyone with Overall/Read, which the query endpoint already checks. With *Visible to* (`visibleTo`, also on an ArgoCD server) set to the full name of a folder or job: only people with Item/Read on it (below) | Without the field a source is as visible as Jenkins itself, and on a role-based controller nothing else is: the day an admin adds a source for one team's form, every user could read that team's data. The settings page says who can query, and the projection is how an admin keeps fields out |
 | Projection | `items`: a JSON Pointer to a list; `fields`: lines of `name = /json/pointer`, where a `*` segment takes every element of an array. Without `items`, an answer that is an array is the list (a pointer cannot name the answer itself: `/` is the key ""), and any other answer gives one object (Tested: `HttpDataSourceTest`). Without `fields` the whole answer goes back | Keeps fields such as a pod's environment out of the browser. Nothing is evaluated |
 | ID clashes | A provider's ID beats a configured source's, and the settings page flags the clash. Of two sources with one ID, or two ArgoCD servers with one name, the first answers. The settings page refuses to save such a pair (`FormException`, before anything is set) and shows the error under the ID or name of a saved pair; a setter cannot refuse, so Configuration as Code and a file on disk get one WARNING per list when they are set or loaded (Tested: `DataSourcesTest`, `ArgoCdAppProviderTest`) | A source can never take over `jenkinsRuns` |
-| Settings that cannot work | The settings page shows an error under the field and saves anyway, and Configuration as Code checks nothing. After Jenkins has loaded its jobs (`@Initializer(after = JOB_LOADED)`, not fatal), `BuildUiConfiguration` logs one WARNING per source or server with an invalid URL template or body, a credential ID that is missing, or a *Visible to* that names no folder or job. A message names the problem and the credential ID, never the URL or the body. Patterns, fields and the kind of the credential are not checked, and a save or a reload of the YAML logs nothing (Tested: `SettingsAtStartTest`, which fails when the check runs before the jobs are loaded) | A refused apply at boot keeps Jenkins from starting, so a source that cannot work is logged, not refused. The check waits for the jobs because *Visible to* names one of them |
+| Settings that cannot work | The settings page shows an error under the field and saves anyway, and Configuration as Code checks nothing. After Jenkins has loaded its jobs (`@Initializer(after = JOB_LOADED)`, not fatal), `BuildUiConfiguration` logs one WARNING per source or server whose settings make every query fail: no ID or a provider's, an invalid URL template, body, pattern or pointer, a credential that is missing or that the source cannot send (since 2026-12-22 also the ID, the patterns, the pointers and the kind of the credential: with Configuration as Code nobody sees the page's checks), or a *Visible to* that names no folder or job. A message names the problem and the credential ID, never the URL or the body. A save or a reload of the YAML logs nothing (Tested: `SettingsAtStartTest`, which fails when the check runs before the jobs are loaded) | A refused apply at boot keeps Jenkins from starting, so a source that cannot work is logged, not refused. The check waits for the jobs because *Visible to* names one of them |
+| Test button (C14, 2026-12-22) | `f:validateButton` on each source and ArgoCD server: a `POST`, Overall/Administer, one request, past the cache, the shared call and the failure memory, nothing logged. It shows status, time and the projected answer (20 entries or lines, 2000 characters, escaped), or the message a form gets with the causes the log gets, scrubbed the same way. It tests the values on the page, not the saved source. Placeholders get values from *Test arguments* (`name = value` lines, as in the two fields above it) and an ArgoCD server from *Test application*; neither is stored, because a sample is not part of the source and would end up in every JCasC export. A missing value is an error that names it, never a made-up sample (Tested: `TestButtonTest`, `js/e2e/settings.spec.mjs`) | The security role asked in 2026-12 for a test of the saved source by ID. Rejected: a save opens the source to everyone with Overall/Read at once, so the first look at which fields leave Jenkins would come after they were readable, and an edit of a working source could be tested only by breaking it for its forms. What that condition protects holds: the credential is a stored one named by its ID, and an administrator can already save any URL and query it (and run Groovy), so the button reaches nothing new. The rule that no provider takes a URL from the browser is about `/build-ui/query`, which everyone with Overall/Read can call |
 | Shared plumbing | `HttpJson` (`GET` or `POST` with an optional JSON body and client certificate, a 15 s bound on the whole exchange, a 2 MiB cap, no redirects, Jenkins's proxy settings) and `AnswerCache` (time-limited, at most 1000 entries) serve `argoCdApp` and configured sources. Both stay package-private | One tested copy of the risky code. Not public API until another plugin needs it |
 | Live data | `ui.watch(id, args, onAnswer, { every })` calls `onAnswer(answer, null)` or `onAnswer(undefined, error)` now and then every `every` ms (default 10 s, at least 5 s). It waits while the page is hidden, doubles the wait after each failure up to 5 minutes, and stops when its returned function runs or the form goes away. It is built on `ui.query`, in `host.js` and in the sandbox frame | Polling through Jenkins keeps the permission check and the cache, so many viewers cost the upstream one call per cache period. Server push (SSE, WebSocket) would hold a request thread per viewer |
 | Discovery | `ui.query('dataSources')` answers `{ providers, argoCdServers }`: the IDs a form can query and the names of the ArgoCD servers | A form shows live data where it is configured and stays quiet elsewhere |
@@ -1843,7 +2002,11 @@ A real Kubernetes API server was not tried.
   `cacheSeconds: 0`.
 - The 20 s wait and the limit of 50 waiting requests protect request
   threads, not the other server: a form can still ask for many different
-  arguments.
+  arguments, hundreds a second, unless the administrator sets *Calls per
+  minute* ("Calls to other servers" below).
+- The 1000 entries of the answer cache are shared by all sources. A form
+  that walks arguments pushes other sources' answers out, which then cost a
+  call again. *Calls per minute* on the walked source bounds that too.
 - Patterns are Java regular expressions the admin writes. Values are
   capped at 200 characters before matching.
 
@@ -1926,8 +2089,9 @@ configured source make:
   listings a minute, a quarter of them per signed-in user, which bounds
   the hung threads at 160. And queue checks start at most 16 listings a
   minute of their own, half of them for one repository, which bounds their
-  hung threads at another 160. A check that did list waits at most 60 s,
-  then cancels the build with the reason (before: 10 minutes).
+  hung threads at another 160. A check that did list waits at most 60 s
+  (before: 10 minutes); its item is then checked again 30 s later, for up
+  to 10 minutes (section 5).
 - Queue checks and their bound. Until 2026-12-11 a queue check was
   outside every limit and outside the pause, and a Build click over a
   limit or during a pause became one; a listing given up at 60 s was
@@ -2011,8 +2175,9 @@ configured source make:
   message can quote the URL, so each URL in that text loses its user part
   (`GitRefsProvider.withoutUserInfo`) and its query; all text is one line
   (Tested: `SharedCallsTest`, `DataSourcesTest`).
-- An answer about one request is no outage: ArgoCD's 404 for an
-  application and a source's 4xx (other than 401, 403, 407 and 429) go to
+- An answer about one request is no outage: ArgoCD's 404 or 403 for an
+  application (asked without a project, it answers 403 for one that does not
+  exist too; Fact: `getAppEnforceRBAC` in Argo CD 2.14.0 and 3.2.0) and a source's 4xx (other than 401, 403, 407 and 429) go to
   the browser and to FINE, and count as an answer of the server (Tested:
   `ArgoCdAppProviderTest`, `DataSourcesTest`). Limit: a source that
   answers 5xx for one argument and 200 for others can log a WARNING and an
@@ -2023,6 +2188,39 @@ configured source make:
 - `/build-ui/query` itself answers at most 100 queries at a time, half of
   the pool, for a provider of another plugin that waits without a limit
   of its own (Tested: `QueryLimitTest`).
+
+- *Calls per minute* (`callsPerMinute`) on a data source and an ArgoCD
+  server, 0 by default, which is no limit (C8, built 2026-12-22). What was
+  left without it: every argument value is a key of its own, so single
+  flight, the cache and the failure memory hold back a form that repeats a
+  question and not one that walks names. Measured with one page in one
+  browser whose form keeps 50 queries going, Jenkins 2.541.1, Chromium,
+  10 s each (`js/lab/upstream-load.mjs`):
+
+  | Upstream answers | Calls without a limit | With a limit of 60 |
+  |---|---|---|
+  | at once | 5521 (550 a second) | 60, then 503 |
+  | after 200 ms | 300 | not measured apart: the first run had used up the minute |
+
+  A second run on a busier machine made 3114 calls to the fast upstream.
+  Another source answered 200 while the first was at its limit. One page never came near 25 waiting requests, because the browser opens
+  six connections, so the limits on waiting requests turned nobody away.
+  Only new calls count: an answer from the cache, a joined call and a
+  remembered failure are free. Each source has its own count, so one at its
+  limit does not touch another. One signed-in user gets at most half, as
+  with the places for waiting requests, or a loop on one person's page would
+  turn everyone else away. Over the limit a query gets 503 with a sentence
+  that names the source and the limit; nothing was asked, so it is not
+  remembered or logged as a failure, and `ui.watch` asks again later. The
+  count is a sliding minute in `SharedCalls`. Rejected: a limit that is on
+  by default. The right number is the upstream's, and a dashboard of 40
+  cards that refresh every 10 s makes 240 calls a minute in good faith.
+  Rejected: at most N calls in flight per source (the review's proposal):
+  the browser holds one page to six already, and a fast upstream gets its
+  550 a second from those. Tested:
+  `SharedCallsTest.aLimitPerMinuteStopsAFormThatWalksArgumentsAndNobodyElse`,
+  `DataSourcesTest.aSourceWithALimitPerMinuteTurnsAwayAFormThatLoopsAndLeavesOtherSourcesAlone`,
+  `ArgoCdAppProviderTest.aLimitPerMinuteHoldsForAServerToo`.
 
 Rejected: one limit on all queries (the first version, for one evening).
 It counted cached answers and `jenkinsRuns`, so forms that waited on one

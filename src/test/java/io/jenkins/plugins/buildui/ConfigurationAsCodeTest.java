@@ -12,6 +12,8 @@ import io.jenkins.plugins.casc.ConfigurationAsCode;
 import io.jenkins.plugins.casc.ConfigurationContext;
 import io.jenkins.plugins.casc.ConfiguratorRegistry;
 import io.jenkins.plugins.casc.model.CNode;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -136,6 +138,45 @@ class ConfigurationAsCodeTest {
                 .describe(BuildUiConfiguration.get(), new ConfigurationContext(registry));
         String text = exported.toString();
         assertTrue(text.contains("k8s.example.com") && text.contains("cacheSeconds=15") && text.contains("method=POST"), text);
+    }
+
+    @Test
+    void whatJenkinsExportsSetsTheSameSettingsAgain(JenkinsRule j, @TempDir Path dir) throws Exception {
+        // An administrator sets a source up on the page, exports the YAML and applies it on the next controller.
+        HttpDataSource source = new HttpDataSource("deployments", "https://api.example.com/{team}/graphql?q=%7B%7D");
+        source.setMethod(HttpDataSource.Method.POST);
+        source.setBody("{\"query\": \"query($s: String!) \\u007B deployments(service: $s) { version } }\",\n \"variables\": {\"s\": \"{service}\"}}");
+        source.setCredentialsId("api-token");
+        source.setHeader("X-Api-Key");
+        // JCasC replaces ${...} in what it reads; the export must protect it.
+        source.setPatterns("team = [a-z]{1,9}$\nservice = ^(web|api)[-${.}]?$");
+        source.setItems("/data/deployments");
+        source.setFields("version = /version\nimages = /spec/*/a~1b");
+        source.setCacheSeconds(0);
+        source.setCallsPerMinute(120);
+        source.setVisibleTo("team-a");
+        ArgoCdServer server = new ArgoCdServer("prod", "https://argocd.example.com", "argo-token");
+        server.setApps("web-*");
+        server.setCallsPerMinute(30);
+        server.setVisibleTo("team-a/deploy");
+        BuildUiConfiguration config = BuildUiConfiguration.get();
+        config.setDataSources(List.of(source));
+        config.setArgoCdServers(List.of(server));
+        config.setRequireApproval(true);
+        String before = Files.readString(j.jenkins.getRootDir().toPath().resolve(BuildUiConfiguration.class.getName() + ".xml"));
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ConfigurationAsCode.get().export(out);
+        String all = out.toString(StandardCharsets.UTF_8);
+        String mine = all.substring(all.indexOf("\n  buildUi:\n") + 1).split("\n(?=\\S|  \\S)")[0];
+        config.setDataSources(List.of());
+        config.setArgoCdServers(List.of());
+        config.setRequireApproval(false);
+        Path file = dir.resolve("jenkins.yaml");
+        Files.writeString(file, "unclassified:\n" + mine + "\n");
+        ConfigurationAsCode.get().configure(file.toString());
+
+        assertEquals(before, Files.readString(j.jenkins.getRootDir().toPath().resolve(BuildUiConfiguration.class.getName() + ".xml")), mine);
     }
 
     @Test

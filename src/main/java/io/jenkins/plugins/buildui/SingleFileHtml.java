@@ -29,9 +29,9 @@ final class SingleFileHtml {
     static final Parts NONE = new Parts(null, null, null);
 
     private static final Pattern HANDLER = Pattern.compile("on[a-z]+", Pattern.CASE_INSENSITIVE);
-    private static final Pattern SRC = Pattern.compile("(?:^|[\\s/])src(?:\\s*=|[\\s/]|$)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SRC = Pattern.compile("(?:^|[\\s/])src(?:\\s*=|[\\s/]|\\z)", Pattern.CASE_INSENSITIVE);
     private static final Pattern MODULE_TYPE = Pattern.compile(
-            "(?:^|[\\s/])type\\s*=\\s*(?:\"\\s*module\\s*\"|'\\s*module\\s*'|module(?=[\\s/]|$))", Pattern.CASE_INSENSITIVE);
+            "(?:^|[\\s/])type\\s*=\\s*(?:\"\\s*module\\s*\"|'\\s*module\\s*'|module(?=[\\s/]|\\z))", Pattern.CASE_INSENSITIVE);
 
     /**
      * Elements whose content HTML reads as text up to their end tag, while inside
@@ -79,7 +79,10 @@ final class SingleFileHtml {
             }
             int gt = tag.end() - 1;
             String startTag = html.substring(lt, gt + 1);
-            int close = indexOfIgnoreCase(html, "</" + name, gt + 1);
+            int close = html.indexOf("</", gt + 1);
+            while (close >= 0 && !regionIsAsciiLowerCase(html, close + 2, name)) {
+                close = html.indexOf("</", close + 2);
+            }
             if (close < 0) {
                 throw new IllegalArgumentException(what + " has a <" + name + "> without </" + name + ">");
             }
@@ -315,15 +318,6 @@ final class SingleFileHtml {
             }
         }
         return true;
-    }
-
-    private static int indexOfIgnoreCase(String text, String needle, int from) {
-        for (int i = from; i + needle.length() <= text.length(); i++) {
-            if (text.regionMatches(true, i, needle, 0, needle.length())) {
-                return i;
-            }
-        }
-        return -1;
     }
 
     /** {@code a} then {@code b} on a new line; either may be null. */

@@ -16,7 +16,7 @@ You need Java 17 or newer, Maven 3.9, Node 24.24.0 and pnpm 12.29.0
 mvn verify
 
 # Plugin on the current LTS line; CI keeps the current values in
-# .github/workflows/ci.yml
+# .github/workflows/ci.yml. -DforkCount=3 runs three test classes at a time.
 mvn verify -Djenkins.baseline=2.580 -Djenkins.version=2.580.3 -Dbom.version=7583.vcc321db_c34c1
 
 # JS: runtime bundles, checker, preview and type tests
@@ -36,8 +36,13 @@ terminal, wait for "Jenkins is fully up", then run the suite:
 ```bash
 mvn hpi:run -Dhudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT=true   # Jenkins at http://localhost:8080/jenkins/
 pnpm --dir js e2e                                   # Chromium
-BROWSERS=chromium,firefox,webkit pnpm --dir js e2e  # what CI runs on the current LTS line
+BROWSERS=chromium,firefox,webkit pnpm --dir js e2e  # what CI runs on every line
 ```
+
+`mobile.spec.mjs` runs on emulated devices instead of the desktop browsers:
+a Pixel 7 with Chromium, an iPhone 15 and an iPad with WebKit. They have the
+device's screen and touch events, but they are not the device: Playwright's
+WebKit is not Safari, and there is no on-screen keyboard.
 
 `hpi:run` serves `src/main/webapp` live. Give each Jenkins line its own
 `-DJENKINS_HOME` if you switch between them.
@@ -69,13 +74,43 @@ CI's browser job stays the gate. On 2026-10-27 the preview suite passed
 under Playwright 1.64.1 with the Chromium 141 headless shell from
 Playwright 1.56.1.
 
+`hpi:run` links the plugin into a Jenkins in development mode. To test the
+`.hpi` as an administrator installs it, on clean controllers of the minimum
+and the current LTS line in production mode (needs Java 21):
+
+```bash
+mvn package -DskipTests
+.github/scripts/install-check.sh
+```
+
 After you edit anything in `js/runtimes/`, run `pnpm --dir js vendor` and
-commit the rebuilt bundles in `src/main/webapp/runtimes/`. `vendor:check`
-fails CI when a bundle is stale.
+commit the rebuilt bundles and `LICENSES.txt` in
+`src/main/webapp/runtimes/`. `vendor:check` fails CI when one is stale.
 
 Run the tests your change touches, and say in the commit or pull request
 which ones you ran and on which Jenkins line. A test you skipped counts as
 not run.
+
+### Jenkins versions in CI
+
+| Line | Why | Where its version is |
+|---|---|---|
+| 2.541.1 | the minimum the plugin promises | `pom.xml` |
+| 2.580.3 | the current LTS line | `ci.yml`, `install-check.sh` |
+| 2.592 | the next LTS line, and the first in CI that enforces the Content Security Policy by default (weekly 2.591 began it) | `ci.yml` |
+
+The versions are pinned and bumped by hand, so a new Jenkins cannot turn
+`main` red overnight:
+
+- When 2.592.1 is out, put it in place of 2.592.
+- Each time an LTS line replaces the current one, about every 12 weeks, move
+  2.580's entries to it. Its changelog names the Java versions to test.
+- Then point the last row at a newer weekly only if it changes something the
+  plugin depends on. 2.596 turns the experimental job page on by
+  default; the suite has not run on it.
+- Take the BOM from the newest release of
+  [jenkinsci/bom](https://github.com/jenkinsci/bom/releases) that has
+  `bom-<line>.x`, and change every entry of the line at once.
 
 ## Project rules
 
@@ -195,25 +230,61 @@ the version is below 1.0, a breaking change raises the minor version; 1.0
 needs a commit with a `Release-As: 1.0.0` footer. A `v*` tag pushed by
 hand also starts `release`.
 
-The `release-please` workflow needs the repository setting *Allow GitHub
-Actions to create and approve pull requests* (Settings » Actions » General).
+### Rehearse a release
 
-No release has been cut yet (2026-12-09). `CI` and `security` run on every
-push to `main` and pass there. On commit bb75bf9, CI run 48419856041 passed
-every job: the plugin on 2.541.1 (Java 17) and 2.580.3 (Java 21 and 25),
-the runtime bundles, and the browser tests in Chromium, Firefox and WebKit
-on both lines. Security run 48419856018 passed both of its jobs. The `release-please` run on the same
-commit failed with "GitHub Actions is not permitted to create or approve
-pull requests": the setting in step 1 below is still off. `release` runs
-only for a tag, so it has not run yet. Before the first release:
+`release` has two jobs. `build` does all the work with a read-only token:
+it builds and tests at the release's version, packs the tools, checks the
+manifest, writes the checksums and runs `install-check.sh`. `publish`
+attaches the files to the GitHub Release and is the only job that can write.
+It runs only when the workflow runs at a tag. Start the workflow at a branch
+(Actions » release » Run workflow) and only `build` runs, with `pom.xml`'s
+version without `-SNAPSHOT`; the four files are on the run's page for 14
+days. It creates no tag and no Release. What a rehearsal cannot show is
+`publish` itself and the notes it writes.
 
-1. Check that the repository's default workflow token is read-only, and
-   turn on *Allow GitHub Actions to create and approve pull requests*.
-2. Check that the latest `CI` and `security` runs on `main` passed.
+### Before the first release
+
+No release has been cut yet (2026-12-22). `release-please` has pushed its
+branch with the 0.1.0 entry, but fails on every push to `main` with "GitHub
+Actions is not permitted to create or approve pull requests".
+
+1. In Settings » Actions » General, check that the default workflow token is
+   read-only, and turn on *Allow GitHub Actions to create and approve pull
+   requests*. Start `release-please` again.
+2. Check that the latest `CI` and `security` runs on `main` passed, and run
+   `release` once at `main`.
 3. Merge the `chore(release): release 0.1.0` pull request and check that the
    Release carries `build-ui.hpi`, `build-ui-tools.tar.gz` and a checksum
    for each, and that its notes start with the install notes.
+4. Change the sentences that say no release exists: README's Status and
+   Install, `docs/admin.md`, and Supported versions in `SECURITY.md`.
 
-`security` lints the workflows with zizmor 1.33.1 and scans the repository's
-history for secrets with gitleaks v8.30.1. Neither found anything in run
-48419856018.
+`security` lints the workflows with zizmor and scans the repository's
+history for secrets with gitleaks.
+
+## Hosting under jenkinsci later
+
+The Jenkins update center serves only plugins whose repository is in the
+`jenkinsci` organization. The way there is a
+[hosting request](https://www.jenkins.io/doc/developer/publishing/requesting-hosting/),
+which a bot checks before a person does. This is what the bot's rules
+([repository-permissions-updater](https://github.com/jenkins-infra/repository-permissions-updater),
+read 2026-12-22) say about this repository. The parent POM, the group and
+artifact IDs, the licence, the README, `.gitignore`, Dependabot, the build
+checks in `pom.xml` and the history (no `target/`, no `work/`) pass today.
+The rest waits, because it costs users something or does nothing here:
+
+| What | Why | When |
+|---|---|---|
+| Decide to raise `jenkins.version` to 2.555.3 or whatever the bot asks for then, with the newest BOM of that line | The bot refuses an older baseline or BOM. Users on 2.541 lose updates. | Last, by the maintainer |
+| `Jenkinsfile` with one `buildPlugin(configurations: [...])` on Java 21 and 25 | ci.jenkins.io builds from it; nothing reads it here | With the request |
+| `.github/CODEOWNERS` with `* @jenkinsci/build-ui-plugin-developers` | Required; the team exists only after the move | With the request |
+| `.github/workflows/jenkins-security-scan.yml` | Required; it calls the Jenkins project's scanner | With the request |
+| Remove `<developers>` from `pom.xml`, and set `gitHubRepo` to `jenkinsci/build-ui-plugin` | Required; the maintainers come from the permissions file | With the request |
+| Sign in once to Jira and to repo.jenkins-ci.org with a Jenkins account | The bot looks the release account up in both | Before the request |
+| README: drop the Jenkins and Java versions and the manual install | The plugin site shows the first, the plugin manager does the second | When the update center serves the plugin |
+| Replace `release.yml` and release-please with the Jenkins `cd.yaml`, or release from a laptop | Only they can upload to repo.jenkins-ci.org | After the move |
+
+After the fork into `jenkinsci`, the Jenkins team asks for the old repository
+to be deleted, so that the new one is the origin and not a fork: move open
+issues first, and change the links in the docs.

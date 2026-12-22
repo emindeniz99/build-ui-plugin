@@ -235,14 +235,18 @@ function showError(el, textarea, error) {
   console.error('[build-ui]', el.dataset.name, error);
 }
 
-// Scrolls what is between two page positions clear of Jenkins's sticky header and Build bar, and no further.
-function scrollClear(top, bottom) {
+// Scrolls what `place` measures clear of Jenkins's sticky header and Build bar, and no further. Twice: while the form is
+// below the window's edge, as on a phone, the bar sits lower than where it then sticks.
+function scrollClear(place) {
   const bar = document.getElementById('bottom-sticker');
-  const under = bar ? bottom + 16 - bar.getBoundingClientRect().top : 0;
-  const header = document.querySelector('.jenkins-header')?.getBoundingClientRect().bottom ?? 0;
-  const room = top - 16 - Math.max(header, 0);
-  const by = under > 0 ? Math.min(under, Math.max(room, 0)) : Math.min(room, 0);
-  if (by) scrollBy({ top: by, behavior: 'instant' });
+  for (let i = 0; i < 2; i++) {
+    const { top, bottom } = place();
+    const under = bar ? bottom + 16 - bar.getBoundingClientRect().top : 0;
+    const header = document.querySelector('.jenkins-header')?.getBoundingClientRect().bottom ?? 0;
+    const room = top - 16 - Math.max(header, 0);
+    const by = under > 0 ? Math.min(under, Math.max(room, 0)) : Math.min(room, 0);
+    if (by) scrollBy({ top: by, behavior: 'instant' });
+  }
 }
 
 /** The form whose values /build-ui/check can check: Build with Parameters ({}), an input step ({ run, input }), or null. */
@@ -321,8 +325,7 @@ function guardSubmit(form) {
     if (boxes.length) {
       state = '';
       boxes[0].focus();
-      const { top, bottom } = boxes[0].getBoundingClientRect();
-      scrollClear(top, bottom);
+      scrollClear(() => boxes[0].getBoundingClientRect());
       return;
     }
     state = 'going';
@@ -376,8 +379,7 @@ async function mountOne(el) {
   shadow.addEventListener('focusin', (e) => {
     const t = e.composedPath()[0];
     if (t.tagName === 'IFRAME' || !t.matches(':focus-visible')) return;
-    const { top, bottom } = t.getBoundingClientRect();
-    scrollClear(top, bottom);
+    scrollClear(() => t.getBoundingClientRect());
   });
   let cleanup = null;
   const unmount = () => {
@@ -560,7 +562,10 @@ function revealInFrame(el, frame, { top, bottom }) {
   if (el.shadowRoot.activeElement !== frame) return;
   const box = frame.getBoundingClientRect();
   if (![top, bottom].every(Number.isFinite) || top < 0 || top > bottom || bottom > box.height) return;
-  scrollClear(box.top + top, box.top + bottom);
+  scrollClear(() => {
+    const y = frame.getBoundingClientRect().top;
+    return { top: y + top, bottom: y + bottom };
+  });
 }
 
 // Jenkins's theme as computed here: its custom properties and the text style, so the frame matches the page.

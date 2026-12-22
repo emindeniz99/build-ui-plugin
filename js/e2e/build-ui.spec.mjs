@@ -76,7 +76,9 @@ test('plain inputs look like Jenkins\'s own fields, and the form\'s css still wi
   const props = ['border-top-width', 'border-top-color', 'border-top-left-radius', 'padding-left', 'min-height', 'background-color', 'font-size'];
   const look = (locator) => locator.evaluate((el, names) => names.map((n) => `${n}: ${getComputedStyle(el).getPropertyValue(n)}`), props);
   expect(await look(page.locator('.build-ui-root input[name="name"]'))).toEqual(await look(page.locator('input.jenkins-input[name="value"]')));
-  await expect(page.locator('.build-ui-root button')).toHaveCSS('border-top-left-radius', '10px');
+  // A button has the fields' corners, whose size Jenkins sets: 10px up to 2.580, 11px on 2.592.
+  const corners = await page.locator('input.jenkins-input[name="value"]').evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
+  await expect(page.locator('.build-ui-root button')).toHaveCSS('border-top-left-radius', corners);
   await expect(page.locator('.build-ui-root input.mine')).toHaveCSS('border-top-left-radius', '2px');
   expect(problems, problems.join('\n')).toEqual([]);
 });

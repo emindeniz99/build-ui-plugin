@@ -11,17 +11,21 @@
 /** JSON as the controller stores it. */
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
-/** The controller's JSON Schema subset (docs/reference.md, "Validation and limits"), plus annotations and x- extensions. */
+/**
+ * The controller's JSON Schema subset (docs/reference.md, "Validation and limits"), plus annotations and x- extensions.
+ * Typed for a form that reads its own schema (ui.schema.properties.env.enum.map(...)): its values are any, and the
+ * boolean schemas that properties and items may hold are left out.
+ */
 export interface JsonSchema {
   type?: JsonSchemaType | JsonSchemaType[];
-  enum?: Json[];
-  const?: Json;
+  enum?: any[];
+  const?: any;
   required?: string[];
-  properties?: { [name: string]: JsonSchema | boolean };
+  properties?: { [name: string]: JsonSchema };
   additionalProperties?: JsonSchema | boolean;
   minProperties?: number;
   maxProperties?: number;
-  items?: JsonSchema | boolean;
+  items?: JsonSchema;
   minItems?: number;
   maxItems?: number;
   uniqueItems?: boolean;
@@ -34,8 +38,8 @@ export interface JsonSchema {
   exclusiveMaximum?: number;
   title?: string;
   description?: string;
-  default?: Json;
-  examples?: Json[];
+  default?: any;
+  examples?: any[];
   format?: string;
   readOnly?: boolean;
   writeOnly?: boolean;
@@ -44,6 +48,8 @@ export interface JsonSchema {
   $id?: string;
   $comment?: string;
   'x-git-ref'?: true | 'branch' | 'tag' | 'any';
+  /** Next to `x-git-ref`: which repository to look in, as {@link GitRefsArgs.repository}. */
+  'x-git-repository'?: string;
   'x-show-if'?: { [sibling: string]: Json };
   'x-widget'?: 'textarea';
   [extension: `x-${string}`]: unknown;
@@ -69,6 +75,7 @@ export interface JenkinsRun {
 
 export interface GitRefsArgs {
   job: string;
+  /** A repository's name from the parameter's `repositories` field, or a glob (`*`, `?`) of the URL of one the job checks out. */
   repository?: string;
   branches?: string;
   tags?: string;
@@ -209,7 +216,8 @@ export interface Preact11Htm3 {
 
 /** Alpine 3.17.6's global object; only the parts forms use are typed. */
 export interface AlpineGlobal {
-  data(name: string, factory: (...args: any[]) => object): void;
+  /** `this` in the object's methods is the component with Alpine's own members ($watch, $refs), untyped here. */
+  data(name: string, factory: (...args: any[]) => object & ThisType<any>): void;
   store(name: string, value?: unknown): any;
   /** Throws in build-ui: it would start Alpine on the whole Jenkins page. Return start(root) instead. */
   start(): never;

@@ -102,6 +102,11 @@ What a query to `/build-ui/query/<id>` answers [`BuildUiAction`,
 | 500 | Jenkins's error page | A provider threw an error that is none of the above |
 | 503 | `{"error": "<sentence>"}` | Over a limit, or calls are paused. See "Limits" and "In an incident" |
 
+The settings page adds two URLs of its own, which only a `POST` by an
+administrator reaches: `test` under the descriptor of a data source and of an
+ArgoCD server. They send one request to the URL on the page with a stored
+credential [`TestButtonTest.onlyAnAdministratorCanTestAndOnlyWithAPost`].
+
 Where the plugin keeps things:
 
 | What | Where |
@@ -209,7 +214,8 @@ change or be removed in a later release.
 
 Each entry has a name, a URL, a *Secret text* credential with an ArgoCD API
 token, a glob of the application names forms may read (`*` when empty) and,
-optionally, *Visible to* (`visibleTo`). Forms read one application's status
+optionally, *Visible to* (`visibleTo`) and *Calls per minute*
+(`callsPerMinute`, below). Forms read one application's status
 with `ui.query('argoCdApp', ...)` [`ArgoCdServer`, `ArgoCdAppProvider`].
 
 - Who can read it: with *Visible to* empty, every user with Overall/Read,
@@ -237,7 +243,7 @@ them and logs a WARNING, and only the first of them answers
 
 ## Before you add a data source
 
-Four facts decide whether a source is safe to add [`HttpDataSource`,
+Five facts decide whether a source is safe to add [`HttpDataSource`,
 `HttpJson`, `DataSourcesTest`, `HttpDataSourceTest`].
 
 **Who can read its answers.** With *Visible to* empty, a query needs
@@ -310,6 +316,15 @@ give none. It is at most 200 characters, is percent-encoded in the URL and
 JSON-escaped in the body. A `POST` source runs whenever someone opens a form
 that queries it, so point it only at reads.
 
+**How often Jenkins asks.** Equal queries share one call per *Cache seconds*.
+Different arguments are different calls, and a form can walk through many:
+one page in a loop made 550 calls a second to a server that answers at once
+(measured 2026-12-22, `docs/design.md`, section 17). The limits below protect
+Jenkins from that, not the other server. Set *Calls per minute*
+(`callsPerMinute`) on a source, or an ArgoCD server, that must be protected.
+Count the arguments one form asks for and how often it refreshes, then
+double it: one person gets at most half [`SharedCalls`, `SharedCallsTest`].
+
 **What comes back (the projection).** *List* (`items`) is a JSON Pointer to
 the list in the answer. Leave it empty when the answer itself is a list.
 *Fields* names what each entry keeps, one `name = /json/pointer` per line.
@@ -325,19 +340,25 @@ So, before you save a source:
 2. Set *Visible to* when the data belongs to one team.
 3. Write each pattern as narrow as the API allows. A list of allowed
    values such as `staging|production` beats a character class.
-4. Always set *Fields*.
+4. Always set *Fields*, and press *Test* to see what is left of the answer.
 5. Do not grant Overall/Read to anonymous users on a controller that has a
    source with an empty *Visible to*.
 
 The settings page and JCasC accept a source that cannot work, for example
 one whose credential ID does not exist. Nothing is logged when you save it.
 At each start, once Jenkins has loaded its jobs, the log has one WARNING for
-each source and each ArgoCD server with an invalid URL template or body, a
-credential that is missing or a *Visible to* that names no folder or job
-([Logs](#logs)) [`SettingsAtStartTest`]. That check does not cover the
-patterns, the fields or the kind of the credential, and a reload of the
-YAML is not a start. The first query shows every such error (`the
-credential of data source '<id>' is missing`), so try a new source once. Open
+each source and each ArgoCD server whose settings make every query fail: no
+ID or a data provider's, an invalid URL template, body, pattern, list or
+field pointer, a credential that is missing or that this source cannot send,
+or a *Visible to* that names no folder or job ([Logs](#logs))
+[`SettingsAtStartTest`]. That check asks no server, and a reload of the YAML
+is not a start. Press *Test* before you save: it asks the server once
+with the values on the page and shows what a form would get, or what is wrong
+([Test a source before you save it](./data-providers.md#test-a-source-before-you-save-it))
+[`TestButtonTest`]. For a source that comes from Configuration as Code, open
+the settings page and press *Test* there.
+
+To see what a person gets, *Visible to* included, open
 `<jenkins>/build-ui/query/<id>?args=<url-encoded JSON>` in your browser, for
 example `.../build-ui/query/pods?args=%7B%22namespace%22%3A%22shop%22%7D`.
 `<jenkins>/build-ui/query/dataSources` lists the IDs you can query, so ask
@@ -380,7 +401,8 @@ configured data sources [`BuildUiAction`, `SharedCalls`, `GitRefsProvider`,
 | A call that does not answer | Given up after 60 s. The next request starts a new call, and the old one's late failure is not remembered |
 | Git listings that forms started and that have not finished | 16, and 4 per signed-in user. A listing that hangs gives its place back after 60 s |
 | Git listings that checks of queued builds started and that have not finished | 16 of their own, and 8 for one repository. Forms never take these places and queue checks never take the forms', so a Git server that hangs for one side does not stop the other. A listing that hangs gives its place back after 60 s. A build over that waits in the queue as "Waiting to check its parameters" and is checked again about 5 s later; it is not cancelled for it |
-| The check of a queued build against the repository | Never turned away by the forms' limits above. A check whose listing started waits at most 60 s, then Jenkins cancels the build and logs the reason |
+| The check of a queued build against the repository | Never turned away by the forms' limits above. A check whose listing started waits at most 60 s |
+| A queued build whose repository did not answer | Stays in the queue as "Waiting for a repository that did not answer", is checked again every 30 s, and is cancelled after 10 minutes without an answer. After a restart of Jenkins the 10 minutes start again [`RefGuard`, `RefGuardTest`] |
 | Queries `/build-ui/query` answers at one time, all providers together | 100. The next one gets the same 503 |
 
 The 50 is the default of the system property
@@ -413,6 +435,7 @@ Configured data sources and ArgoCD [`HttpJson`, `HttpDataSource`,
 | Redirects | not followed |
 | An argument value | 200 characters, must match its pattern within 50 ms |
 | Cache of a source | `cacheSeconds`: 10 by default, 0 to 3600 |
+| New calls to one source or ArgoCD server in a minute | `callsPerMinute` (*Calls per minute*): no limit by default. One signed-in user takes at most half. Over it a query gets HTTP 503 at once, with `Jenkins has reached its limit for asking data source '<id>': <n> calls a minute, at most <n/2> of them for one person. Try again in a minute.` Answers from the cache do not count, and other sources are not affected |
 | Cache of an ArgoCD answer | 10 s |
 | Each of the two answer caches | 1000 answers and 4 194 304 characters |
 
@@ -473,14 +496,15 @@ log recorder for that name at level `FINE` under *Manage Jenkins* »
 | Logger | Level | Message | When |
 |---|---|---|---|
 | `...QueueGuard` | WARNING | `Not scheduling <job>: parameter <name>: <reasons>` | A build was refused because its value, or the default, fails the schema |
-| `...RefGuard` | WARNING | `Cancelling a queued build of <job>: <reasons>` | A queued build was cancelled after the check against the repository |
+| `...RefGuard` | WARNING | `Cancelling a queued build of <job>: <reasons>` | A queued build was cancelled after the check against the repository: a value is wrong, or the repository did not answer for 10 minutes |
+| `...RefGuard` | FINE | `A queued build of <job> waits: <reasons>` | The repository did not answer; the build is checked again |
 | `...SharedCalls` | WARNING | `<work> started to fail: <reason>; <class>: <message>; .... Its next failures are logged at FINE until it works again.` `<work>` is `listing refs of <URL without user or token>`, `asking data source '<id>'` or `asking ArgoCD server '<name>'`. `<reason>` is what the form shows, or `no answer after 20 s` (`60 s` for the check of a queued build). The chain of causes follows it, as in the FINE line below | A data source, an ArgoCD server or a Git remote failed and had worked before. Once per outage |
 | `...SharedCalls` | INFO | `<work> works again` | The first answer that comes at least 10 s after the last failure |
 | `...SharedCalls` | FINE | `<work> failed: <reason>; <class>: <message>; ...`, the chain of causes. A URL in it has no user name, password or query | Each failed call |
-| `...SharedCalls` | FINE | `<work> was told: <reason>` | The server answered about one request: HTTP 404 from ArgoCD, or 4xx from a data source other than 401, 403, 407 and 429. Not counted as a failure |
+| `...SharedCalls` | FINE | `<work> was told: <reason>` | The server answered about one request: HTTP 404 or 403 from ArgoCD, or 4xx from a data source other than 401, 403, 407 and 429. Not counted as a failure |
 | `...FormApproval` | INFO | `The code of form '<name>' of job '<job>' waits for approval under Manage Jenkins » In-process Script Approval` | A form's or panel's code went to the pending list. Once per version of the code, and again after a restart while it still waits. The code is never logged |
 | `...BuildUiConfiguration` | WARNING | `More than one data source has the ID '<id>'. Only the first of them answers, so give each its own.` The same for `ArgoCD server has the name` | Configuration as Code set such a list, or Jenkins loaded one from disk |
-| `...BuildUiConfiguration` | WARNING | `Data source '<id>' cannot work as it is saved: <problems>. Change it under Manage Jenkins » System » Build UI.` The same for `ArgoCD server '<name>'`. The problems are `its URL template is invalid (<why>)`, `its body is invalid (<why>)`, `its credential '<credential ID>' is missing` and `it is visible to '<name>', and no folder or job has that name`. The URL and the body are never logged | Once per source or server at each start, after Jenkins has loaded its jobs |
+| `...BuildUiConfiguration` | WARNING | `Data source '<id>' cannot work as it is saved: <problems>. Change it under Manage Jenkins » System » Build UI.` The same for `ArgoCD server '<name>'`. The problems are, for example, `its URL template is invalid (<why>)`, `its credential '<credential ID>' is missing`, `its ID is a data provider's, and the provider answers instead`, `this source has an invalid pattern for '<name>'` and `it is visible to '<name>', and no folder or job has that name`. The URL and the body are never logged | Once per source or server at each start, after Jenkins has loaded its jobs |
 | `...FormFrom` | WARNING, with stack trace | `Could not read formFrom '<path>' of <job>` | Reading a form folder failed for a reason the browser is not told |
 | `...FormFrom` | FINE | `Read formFrom '<path>' of <job> at <revision>` and the reason of an ordinary failure | Each uncached read |
 | `...FormFrom` | FINE | `formFrom '<path>' of <job> is still at <revision>` | A cache entry ran out and the branch head had not moved, so the files were not read |
@@ -542,7 +566,10 @@ While calls are paused [`SharedCalls`,
 - Builds in the queue are still checked against the repository. That
   check lists the job's refs when they are not in the cache (30 s), so
   starting a build of a job whose schema has `x-git-ref` still calls the
-  Git server, at most one call per job and repository at a time.
+  Git server, at most one call per job and repository at a time. While
+  that server does not answer the build waits in the queue, for up to
+  10 minutes
+  [`RefGuardTest.aBuildClickedWhileCallsArePausedWaitsForItsRepositoryToo`].
 - A build started from the job's own form or `buildWithParameters` is
   accepted without the ref check the request would make, and the queue
   makes it. Any other page that takes a value refuses it, also another
@@ -558,7 +585,10 @@ While calls are paused [`SharedCalls`,
   with 400 and that sentence, and the build keeps waiting
   [`GitRefsProviderTest.anInputStepRefusesATagItCannotCheckWhileCallsArePaused`].
 - The pause covers every source, ArgoCD server and Git listing at once. To
-  stop one source only, remove it from the settings.
+  slow one source or server down, set its *Calls per minute*. To stop it,
+  remove it from the settings.
+- The *Test* button still asks, so you can see whether a server is back
+  before you end the pause.
 - The pause does not cover `formFrom`. Jenkins still reads form folders
   from the repository, within the limits under "Forms from the repository"
   [`FormFrom`].

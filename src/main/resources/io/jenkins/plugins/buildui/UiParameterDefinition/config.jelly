@@ -30,4 +30,7 @@
   <f:entry title="${%Default value}" field="defaultJson">
     <f:textarea checkMethod="post" checkDependsOn="schema"/>
   </f:entry>
+  <f:entry title="${%Git repositories a form lists by name}" help="${descriptor.getHelpFile('repositories')}">
+    <f:repeatableProperty field="repositories" add="${%Add Git repository}"/>
+  </f:entry>
 </j:jelly>

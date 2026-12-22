@@ -69,7 +69,7 @@ class ArgoCdAppProviderTest {
             paths.add(exchange.getRequestURI().getRawPath());
             String app = exchange.getRequestURI().getPath().substring("/api/v1/applications/".length());
             byte[] body = (app.equals("web") ? WEB : "{\"error\":\"not found\"}").getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(app.equals("web") ? 200 : 404, body.length);
+            exchange.sendResponseHeaders(app.equals("web") ? 200 : app.equals("web-hidden") ? 403 : 404, body.length);
             exchange.getResponseBody().write(body);
             exchange.close();
         });
@@ -113,6 +113,19 @@ class ArgoCdAppProviderTest {
     }
 
     @Test
+    void aLimitPerMinuteHoldsForAServerToo() throws Exception {
+        BuildUiConfiguration.get().getArgoCdServers().get(0).setCallsPerMinute(1);
+        query("{\"app\":\"web\"}");
+        Page refused = query("{\"app\":\"web-old\"}");
+        assertEquals(503, refused.getWebResponse().getStatusCode());
+        assertTrue(refused.getWebResponse().getContentAsString().contains("limit for asking ArgoCD server 'default': 1 calls a minute"),
+                refused.getWebResponse().getContentAsString());
+        assertEquals(1, paths.size());
+        j.configRoundtrip();
+        assertEquals(1, BuildUiConfiguration.get().getArgoCdServers().get(0).getCallsPerMinute());
+    }
+
+    @Test
     void refusesAppsOutsideTheAllowedGlobAndNamesThatCouldChangeThePath() throws Exception {
         Page outside = query("{\"app\":\"billing\"}");
         assertEquals(400, outside.getWebResponse().getStatusCode());
@@ -143,6 +156,32 @@ class ArgoCdAppProviderTest {
         }
     }
 
+    /**
+     * Asked for an application without its project, ArgoCD answers 403 both when it does not exist and when the token
+     * may not read it (getAppEnforceRBAC in Argo CD 2.14.0 and 3.2.0), so that nobody can probe for names. A mistyped
+     * name told the form "refused the token" and logged an outage, and an administrator went to renew a good token.
+     */
+    @Test
+    void aRefusedApplicationIsNotBlamedOnTheTokenNorLoggedAsAnOutage() throws Exception {
+        try (LogRecorder log = new LogRecorder().record(SharedCalls.class, Level.FINE).capture(100)) {
+            Page page = query("{\"app\":\"web-hidden\"}");
+            assertEquals(400, page.getWebResponse().getStatusCode());
+            String reason = "ArgoCD refused application 'web-hidden' (HTTP 403): it does not exist, or the server's token may not read it";
+            assertEquals("{\"error\":\"" + reason + "\"}", page.getWebResponse().getContentAsString());
+            assertEquals(List.of("FINE asking ArgoCD server 'default' was told: " + reason),
+                    log.getRecords().stream().map(r -> r.getLevel() + " " + r.getMessage()).toList());
+        }
+    }
+
+    /** As for a data source: an administrator who picked no token read that their token travels in clear text. */
+    @Test
+    void plainHttpWarnsAboutTheTokenOnlyWhenThereIsOne() {
+        ArgoCdServer.DescriptorImpl d = j.jenkins.getDescriptorByType(ArgoCdServer.DescriptorImpl.class);
+        assertEquals(hudson.util.FormValidation.Kind.WARNING, d.doCheckUrl("http://argocd.example.com", "argo-token").kind);
+        assertEquals(hudson.util.FormValidation.Kind.OK, d.doCheckUrl("http://argocd.example.com", "").kind);
+        assertEquals(hudson.util.FormValidation.Kind.ERROR, d.doCheckUrl("argocd.example.com", "").kind);
+    }
+
     @Test
     void aServerUrlThatHoldsAPasswordNeverReachesTheBrowserInAnError() throws Exception {
         // URI.create and Java's HTTP client quote the whole URL in their messages, and the query
@@ -158,7 +197,7 @@ class ArgoCdAppProviderTest {
             assertTrue(body.contains("ArgoCD server 'default' has a URL that is not valid"), body);
         }
         assertEquals(hudson.util.FormValidation.Kind.ERROR, j.jenkins.getDescriptorByType(ArgoCdServer.DescriptorImpl.class)
-                .doCheckUrl("https://deploy:p4ssword@argocd.example.com").kind, "the settings page should refuse such a URL");
+                .doCheckUrl("https://deploy:p4ssword@argocd.example.com", null).kind, "the settings page should refuse such a URL");
     }
 
     @Test
@@ -183,7 +222,7 @@ class ArgoCdAppProviderTest {
      */
     @Test
     void aBadUrlOnTheSettingsPageGetsTheFormAUrlTakes() {
-        hudson.util.FormValidation bad = j.jenkins.getDescriptorByType(ArgoCdServer.DescriptorImpl.class).doCheckUrl("ht!tp://x y");
+        hudson.util.FormValidation bad = j.jenkins.getDescriptorByType(ArgoCdServer.DescriptorImpl.class).doCheckUrl("ht!tp://x y", null);
         assertEquals(hudson.util.FormValidation.Kind.ERROR, bad.kind);
         assertEquals("Cannot use this URL: it is not a URL; use the form https://argocd.example.com", bad.getMessage());
     }

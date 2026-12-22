@@ -34,6 +34,9 @@ jobs:
     permissions:
       contents: write # tag and create the GitHub Release
       pull-requests: write # open and update the release pull request
+      # Create the label "autorelease: pending" and put it on that pull
+      # request. release-please releases only a merged pull request with it.
+      issues: write
       actions: write # dispatch release.yml
     steps:
       - id: release

@@ -19,8 +19,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
-  checkSchema, checkSource, codeSizeError, contract, findCalls, formFromPathError, parseJson, readFormFolder, repoRoot, splitHtml,
-  tokenize,
+  blank, checkSchema, checkSource, codeSizeError, contract, findCalls, formFromPathError, isRepositoryName, lineOf, offsetAt, parseJson,
+  readFormFolder, repoRoot, sourceOffset, splitHtml, tokenize,
 } from '../scripts/check.mjs';
 import { equal, validate } from './schema.mjs';
 
@@ -40,7 +40,6 @@ const CONTENT_TYPES = { mjs: 'text/javascript;charset=UTF-8', css: 'text/css;cha
 const FORM_FIELDS = ['module', 'html', 'css', 'schema', 'defaultJson'];
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const blank = (s) => s == null || s.trim() === '';
 /**
  * Text that came with a request, as part of one terminal line. A page on another site can send requests to a
  * loopback port; raw control characters (C0, DEL, C1) in a log line would retitle the terminal or forge lines.
@@ -83,9 +82,9 @@ function formCode({ module, html, css, schema, defaultJson }, files) {
   if (d !== null) parseJson(files ? 'default.json' : 'defaultJson', d, report);
   return {
     module: m ?? parts.module,
-    // The field that holds the module, and the line of that field's text on which the module starts.
+    // The field that holds the module, and where the module starts in that field's text.
     moduleIn: m !== null ? 'module' : 'html',
-    moduleLine: m !== null || parts.module === null ? 1 : html.slice(0, parts.moduleStart).split('\n').length,
+    moduleStart: m !== null ? 0 : parts.moduleStart,
     html: parts.html,
     css: c === null ? parts.css : parts.css === null ? c : `${c}\n${parts.css}`,
     schemaText,
@@ -93,16 +92,6 @@ function formCode({ module, html, css, schema, defaultJson }, files) {
     defaultJson: d,
     error: errors[0] ?? null,
   };
-}
-
-/**
- * The line of `src` on which a string literal's text starts, or null when the lines of the literal are not the
- * lines of its value: a backslash at a line's end joins two lines, and an escape such as \n makes a line break.
- */
-function firstLine(src, token) {
-  const raw = src.slice(token.contentStart, token.end - (token.contentStart - token.start));
-  const lines = (text) => text.split('\n').length;
-  return /\\\n/.test(raw) || lines(raw) !== lines(token.value) ? null : lines(src.slice(0, token.contentStart));
 }
 
 /** A string field of a call, or throws when it is not a plain literal the preview can read. */
@@ -177,14 +166,14 @@ export async function loadForms({ target, param, root, runtime: folderRuntime })
       // As UiParameterDefinition.getPageRuntime: a schema with no module and no html is drawn by schema-form.
       if (p.schemaText !== null && p.module === null && p.html === null) p.runtime = 'schema-form';
       p.formFrom = formFrom;
-      // Where line 1 of the module is in the author's file, so an error's module line can be named there.
-      // JavaScript also ends a line at a lone \r, U+2028 and U+2029; with one of those the lines differ.
-      p.moduleAt = null;
-      if (p.module !== null && !/\r(?!\n)|[\u2028\u2029]/.test(p.module)) {
-        const first = formFrom !== null ? 1 : firstLine(src, call.args[p.moduleIn]);
-        const file = formFrom !== null ? `${formFrom}/${p.moduleIn === 'module' ? 'form.mjs' : 'form.html'}` : path.basename(target);
-        if (first !== null) p.moduleAt = { file, line: first + p.moduleLine - 1 };
-      }
+      // Names the line of the author's file that holds a line and column of the module, for an error the module
+      // throws; null for a place the module does not have.
+      p.moduleAt = (line, column) => {
+        const at = p.moduleStart + offsetAt(p.module, line, column);
+        if (!(at <= p.moduleStart + p.module.length)) return null;
+        return formFrom === null ? `${path.basename(target)}:${lineOf(src, sourceOffset(call.args[p.moduleIn], at))}`
+          : `${formFrom}/${p.moduleIn === 'module' ? 'form.mjs' : 'form.html'}:${lineOf(fields[p.moduleIn], at)}`;
+      };
     } catch (e) {
       p.error = e.message;
     }
@@ -257,7 +246,7 @@ function page({ title, params, problems }, store) {
 <script type="module" src="/_preview/preview.js"></script>
 </head>
 <body>
-<header><h1>Preview: ${esc(title)}</h1></header>
+<header><h1>Preview: ${esc(title)}</h1><label class="preview-theme"><input type="checkbox"> Dark theme</label></header>
 <main>
 <section class="preview-findings" aria-label="Checker findings"><h2>Checker</h2>${findings}</section>
 <section class="preview-csp" aria-label="CSP violations" hidden><h2>CSP violations</h2><ul></ul></section>
@@ -421,13 +410,15 @@ export function fixtureWarnings(fixtures, dataFile) {
 
 /**
  * The branches and tags of every gitRefs answer in the data file, all cases together: the preview's stand-in for
- * the job's repositories. [{ kind, name, repository }], or null when the file has no gitRefs answer to go by.
+ * the job's repositories. With `named`, the name of a declared repository, only the cases whose args.repository is
+ * that name; without it, only the others. [{ kind, name, repository }], or null when the file has no such answer.
  */
-export function fixtureRefs(fixtures) {
+export function fixtureRefs(fixtures, named = null) {
   if (!isObject(fixtures) || !Object.hasOwn(fixtures, 'gitRefs')) return null;
   let cases;
   try { cases = casesOf('gitRefs', fixtures.gitRefs); } catch { return null; }
-  const answers = cases.filter((c) => c.error === undefined && isObject(c.answer));
+  const answers = cases.filter((c) => c.error === undefined && isObject(c.answer)
+    && (isRepositoryName(c.args?.repository) ? c.args.repository : null) === named);
   if (answers.length === 0) return null;
   return answers.flatMap(({ answer }) => [['branch', answer.branches], ['tag', answer.tags]].flatMap(([kind, list]) =>
     (Array.isArray(list) ? list.filter(isObject) : []).map((ref) => ({ kind, name: ref.name, repository: ref.repository }))));
@@ -461,10 +452,10 @@ function globMatches(glob, name) {
 
 /**
  * UiParameterDefinition.checkRefs against the refs of the data file: each string under an x-git-ref keyword must
- * name a branch or tag there, of a repository that x-git-repository matches. Without refs it lists the pointers it
- * could not check. Pointers are joined as the controller joins them, without escaping.
+ * name a branch or tag there, of the repository that x-git-repository names or matches. refsOf(named) is
+ * fixtureRefs; where it gives null, the pointer goes to the list of those not checked. Pointers are joined as the controller joins them, without escaping.
  */
-function checkRefs(schema, value, at, refs, out) {
+function checkRefs(schema, value, at, refsOf, out) {
   if (!isObject(schema)) return;
   const ref = schema['x-git-ref'];
   if (ref !== undefined && typeof value === 'string') {
@@ -472,21 +463,23 @@ function checkRefs(schema, value, at, refs, out) {
     const kind = typeof ref === 'string' ? ref : 'any';
     const repository = typeof schema['x-git-repository'] === 'string' ? schema['x-git-repository'] : null;
     const what = kind === 'any' ? 'branch or tag' : kind;
+    const named = isRepositoryName(repository) ? repository : null;
+    const refs = refsOf(named);
     if (refs === null) {
-      out.unchecked.push({ pointer, what });
+      out.unchecked.push({ pointer, what, named });
     } else if (!refs.some((r) => r.name === value && (kind === 'any' || r.kind === kind)
-        && (repository === null || (typeof r.repository === 'string' && globMatches(repository, r.repository))))) {
-      out.missing.push(`${pointer}: '${value}' is not a ${what} of the repository${repository === null ? '' : ` matching '${repository}'`}`);
+        && (repository === null || named !== null || (typeof r.repository === 'string' && globMatches(repository, r.repository))))) {
+      out.missing.push(`${pointer}: '${value}' is not a ${what} of the repository${repository === null ? '' : `${named === null ? ' matching' : ''} '${repository}'`}`);
     }
   }
   const props = isObject(schema.properties) ? schema.properties : {};
   if (isObject(value)) {
     for (const [key, child] of Object.entries(value)) {
-      if (Object.hasOwn(props, key)) checkRefs(props[key], child, `${at}/${key}`, refs, out);
-      else if ('additionalProperties' in schema) checkRefs(schema.additionalProperties, child, `${at}/${key}`, refs, out);
+      if (Object.hasOwn(props, key)) checkRefs(props[key], child, `${at}/${key}`, refsOf, out);
+      else if ('additionalProperties' in schema) checkRefs(schema.additionalProperties, child, `${at}/${key}`, refsOf, out);
     }
   }
-  if (Array.isArray(value) && 'items' in schema) value.forEach((item, i) => checkRefs(schema.items, item, `${at}/${i}`, refs, out));
+  if (Array.isArray(value) && 'items' in schema) value.forEach((item, i) => checkRefs(schema.items, item, `${at}/${i}`, refsOf, out));
 }
 
 function readFixtures(file) {
@@ -699,14 +692,12 @@ export async function startPreview({ target, param, data, port = 4380, root, run
         try { fixtures = readFixtures(data); } catch { /* the page lists the data file's error; nothing to go by */ }
         json(res, 200, valueVerdict(param, String(value), fixtures, dataName ?? null));
       } else if (req.method === 'POST' && p === '/_preview/form-error') {
-        // What host.js caught while a form loaded: the message, and the line of the module from the error's stack.
+        // What host.js caught while a form loaded: the message, and the line and column of the module from the error's stack.
         const posted = await jsonBody(req);
         const param = isObject(posted) ? current.params.find((x) => x.name === posted.name) : undefined;
         if (!param) { json(res, 404, { error: 'no such parameter' }); return; }
-        const line = Number.isInteger(posted.line) && posted.line >= 1 && posted.line <= (param.module ?? '').split('\n').length ? posted.line : null;
-        const at = line !== null && param.moduleAt ? `${param.moduleAt.file}:${param.moduleAt.line + line - 1}` : null;
-        log.error(printable(`${at ? `${at}: ` : ''}${param.name}: this form could not load: ${posted.message}`
-          + `${line !== null && !at ? ` (line ${line} of its module)` : ''}`));
+        const at = param.module && Number.isInteger(posted.line) && Number.isInteger(posted.column) ? param.moduleAt(posted.line, posted.column) : null;
+        log.error(printable(`${at ? `${at}: ` : ''}${param.name}: this form could not load: ${posted.message}`));
         json(res, 200, { at });
       } else if (req.method === 'POST' && p === '/_preview/csp-report') {
         const report = (await jsonBody(req))?.['csp-report'];
@@ -772,18 +763,22 @@ export function valueVerdict(param, text, fixtures, source) {
   const notes = [];
   if (errors.length === 0 && param.schema !== null) {
     const out = { missing: [], unchecked: [] };
-    checkRefs(param.schema, JSON.parse(text), '', fixtureRefs(fixtures), out);
-    errors.push(...out.missing.map((message) => `${message}, going by the gitRefs answers in ${source}`));
+    checkRefs(param.schema, JSON.parse(text), '', (named) => fixtureRefs(fixtures, named), out);
+    errors.push(...out.missing.map((message) => `${message}, going by the gitRefs answers in ${source}.`
+      + ` Jenkins asks the repository itself; if the ref exists there, add it to ${source}`));
     const why = source === null ? 'the preview has no data file (--data)' : `${source} has no gitRefs answer`;
-    notes.push(...out.unchecked.map(({ pointer, what }) =>
-      `${pointer}: x-git-ref is not checked here, because ${why}. Jenkins refuses a ${what} that the job's repository does not have`));
+    notes.push(...out.unchecked.map(({ pointer, what, named }) => {
+      const whose = named === null ? "the job's repository" : `the repository '${named}'`;
+      const without = named === null || source === null ? why : `${why} for "repository": "${named}"`;
+      return `${pointer}: x-git-ref is not checked here, because ${without}. Jenkins refuses a ${what} that ${whose} does not have`;
+    }));
   }
   return { errors, notes };
 }
 
 /** What `preview --help` prints; a wrong option or no target prints it too, after the reason. */
 export const USAGE = `usage: pnpm --dir js preview <Jenkinsfile | formFrom folder> [options]
-       node js/preview/server.mjs <Jenkinsfile | formFrom folder> [options]
+       node build-ui-tools/js/preview/server.mjs <Jenkinsfile | formFrom folder> [options]
 
 Draws the uiParameter forms of a Jenkinsfile, or one formFrom folder, the way
 Jenkins does, under Jenkins's Content Security Policy, with each value and the
@@ -841,7 +836,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     for (const p of preview.problems) console.log(p);
     console.log(`preview of ${positionals[0]} at ${preview.url} (Ctrl+C stops it)`);
   } catch (e) {
-    console.error(`preview: ${e.message}`);
+    console.error(`preview: ${e.code === 'EADDRINUSE' ? `port ${port} is in use, perhaps by another preview; pass --port N, or --port 0 for a free one` : e.message}`);
     process.exit(1);
   }
 }

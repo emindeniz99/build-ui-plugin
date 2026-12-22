@@ -30,6 +30,7 @@ class SharedCallsTest {
     private final long callMillis = SharedCalls.maxCallMillis;
     private final long requestMillis = SharedCalls.requestWaitMillis;
     private final int waiting = SharedCalls.maxWaiting;
+    private final long minute = SharedCalls.minuteMillis;
 
     @AfterEach
     void stop() {
@@ -37,6 +38,7 @@ class SharedCallsTest {
         SharedCalls.maxCallMillis = callMillis;
         SharedCalls.requestWaitMillis = requestMillis;
         SharedCalls.maxWaiting = waiting;
+        SharedCalls.minuteMillis = minute;
     }
 
     /** A queue check: Jenkins itself, with limits of its own. */
@@ -283,6 +285,35 @@ class SharedCallsTest {
             }
         }
         assertEquals(0, SharedCalls.waiting(), "a request that ended must give its place back");
+    }
+
+    @Test
+    void aLimitPerMinuteStopsAFormThatWalksArgumentsAndNobodyElse() throws Exception {
+        // Each argument is a key of its own, so nothing above holds back a form that loops over names: one page
+        // made 550 calls a second. The limits before this one protect Jenkins's threads, not the other server.
+        SharedCalls<String> sources = new SharedCalls<>(pool, Integer.MAX_VALUE);
+        AtomicInteger asked = new AtomicInteger();
+        for (int i = 0; i < 3; i++) {
+            sources.get("pods " + i, "asking pods", form("alice", 10_000), 6, () -> "" + asked.incrementAndGet());
+        }
+        SharedCalls.Busy refused = assertThrows(SharedCalls.Busy.class,
+                () -> sources.get("pods 3", "asking pods", form("alice", 10_000), 6, () -> "" + asked.incrementAndGet()));
+        assertEquals("Jenkins has reached its limit for asking pods: 6 calls a minute, at most 3 of them for one person. Try again in a minute.",
+                refused.getMessage());
+        // The other half is there for everyone else, and then it is used up for people without a login too.
+        for (int i = 4; i < 7; i++) {
+            sources.get("pods " + i, "asking pods", form(null, 10_000), 6, () -> "" + asked.incrementAndGet());
+        }
+        assertThrows(SharedCalls.Busy.class, () -> sources.get("pods 7", "asking pods", form(null, 10_000), 6, () -> "" + asked.incrementAndGet()));
+        assertEquals(6, asked.get());
+        // Another source has its own count, and one without a limit is never held back.
+        assertEquals("nodes", sources.get("nodes", "asking nodes", form("alice", 10_000), 6, () -> "nodes"));
+        for (int i = 0; i < 20; i++) {
+            sources.get("free " + i, "asking free", form("alice", 10_000), 0, () -> "free");
+        }
+        // Nothing was asked, so a refusal is not remembered as the server's failure.
+        SharedCalls.minuteMillis = 0;
+        assertEquals("7", sources.get("pods 3", "asking pods", form("alice", 10_000), 6, () -> "" + asked.incrementAndGet()));
     }
 
     @Test

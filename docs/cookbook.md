@@ -340,14 +340,15 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
   function App() {
     const [branch, setBranch] = useState(ui.value.branch || '')
     const [search, setSearch] = useState('')
-    const [refs, setRefs] = useState({ loading: true })
+    const loading = { loading: true, names: null, error: null }
+    const [refs, setRefs] = useState(loading)
     useEffect(() => {
       // A new search aborts the query before it, so an old answer never replaces a newer one.
       const older = new AbortController()
-      setRefs({ loading: true })
+      setRefs(loading)
       ui.query('gitRefs', { job: ui.job, search, limit: 50 }, { signal: older.signal }).then(
-        (answer) => setRefs({ names: answer.branches.map((ref) => ref.name) }),
-        (error) => { if (!older.signal.aborted) setRefs({ error: error.message }) })
+        (answer) => setRefs({ ...loading, loading: false, names: answer.branches.map((ref) => ref.name) }),
+        (error) => { if (!older.signal.aborted) setRefs({ ...loading, loading: false, error: error.message }) })
       return () => older.abort()
     }, [search])
     const choose = (next) => { setBranch(next); ui.setValue({ branch: next }) }
