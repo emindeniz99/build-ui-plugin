@@ -3,7 +3,9 @@ package io.jenkins.plugins.buildui;
 import hudson.model.Computer;
 import hudson.security.ACL;
 import hudson.security.ACLContext;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,6 +44,9 @@ import org.springframework.security.core.Authentication;
  *   <li>Jenkins itself (a queue check) starts at most {@code maxRunning}
  *       calls a period too, counted apart from forms, half of them per
  *       server; the next one is told {@link TryLater} at once;</li>
+ *   <li>an administrator can limit the calls to one server per minute, half
+ *       of them per user: the limits above protect Jenkins, and that one the
+ *       other server;</li>
  *   <li>a call older than {@link #maxCallMillis} is given up: the next asker
  *       starts another, so a server that is back answers although the old
  *       connection still hangs;</li>
@@ -165,6 +170,11 @@ final class SharedCalls<T> {
 
     private record Failure(long at, String message) {}
 
+    /** What a limit per minute counts over. Not final so that a test can lower it. */
+    static long minuteMillis = 60_000;
+
+    private record Start(long at, String user) {}
+
     /** Places taken by waiting requests: "" for all, "u:name" per user, "s:what" per server. */
     private static final Map<String, Integer> WAITING = new HashMap<>();
 
@@ -181,6 +191,8 @@ final class SharedCalls<T> {
             return size() > MAX_FAILURES;
         }
     };
+    /** Calls of the last minute by {@code what}, for a server with a limit per minute; an administrator names them, so they are few. */
+    private final Map<String, Deque<Start>> starts = new HashMap<>();
     /** What fails right now, by {@code what}, with the time of its last failure. */
     private final Map<String, Long> failing = new LinkedHashMap<>() {
         @Override
@@ -213,22 +225,31 @@ final class SharedCalls<T> {
      * @throws TryLater when Jenkins itself is over its limit
      */
     T get(String key, String what, Supplier<T> call) {
-        return get(key, what, Asker.current(), call);
+        return get(key, what, 0, call);
+    }
+
+    /** @param perMinute new calls to {@code what} in one minute, for everyone together; 0 for no limit */
+    T get(String key, String what, int perMinute, Supplier<T> call) {
+        return get(key, what, Asker.current(), perMinute, call);
     }
 
     T get(String key, String what, Asker asker, Supplier<T> call) {
+        return get(key, what, asker, 0, call);
+    }
+
+    T get(String key, String what, Asker asker, int perMinute, Supplier<T> call) {
         if (!asker.form()) {
-            return await(key, what, asker, call);
+            return await(key, what, asker, perMinute, call);
         }
         enter(asker, what);
         try {
-            return await(key, what, asker, call);
+            return await(key, what, asker, perMinute, call);
         } finally {
             leave(asker, what);
         }
     }
 
-    private T await(String key, String what, Asker asker, Supplier<T> call) {
+    private T await(String key, String what, Asker asker, int perMinute, Supplier<T> call) {
         Running<T> mine;
         synchronized (this) {
             long now = System.currentTimeMillis();
@@ -252,6 +273,9 @@ final class SharedCalls<T> {
                     admit(asker, now);
                 } else {
                     admitJenkins(what, now);
+                }
+                if (perMinute > 0) {
+                    admitThisMinute(what, asker, perMinute, now);
                 }
                 Running<T> started = new Running<>(now, startedBy, what);
                 running.put(key, started);
@@ -311,6 +335,25 @@ final class SharedCalls<T> {
         if (fromJenkins.size() >= maxRunning || same >= Math.max(1, maxRunning / 2)) {
             throw new TryLater(QUEUE_FULL);
         }
+    }
+
+    /**
+     * Whether {@code what} may get one more call this minute. One user takes
+     * at most half, so a form that loops on one person's page does not turn
+     * everyone else away. Holds the lock.
+     */
+    private void admitThisMinute(String what, Asker asker, int perMinute, long now) {
+        Deque<Start> recent = starts.computeIfAbsent(what, w -> new ArrayDeque<>());
+        while (!recent.isEmpty() && now - recent.peek().at() >= minuteMillis) {
+            recent.remove();
+        }
+        int share = Math.max(1, perMinute / 2);
+        long mine = asker.user() == null ? 0 : recent.stream().filter(s -> asker.user().equals(s.user())).count();
+        if (recent.size() >= perMinute || mine >= share) {
+            throw new Busy("Jenkins has reached its limit for " + what + ": " + perMinute + " calls a minute, at most " + share
+                    + " of them for one person. Try again in a minute.");
+        }
+        recent.add(new Start(now, asker.user()));
     }
 
     private synchronized void late(Running<T> call, String what, long bound) {

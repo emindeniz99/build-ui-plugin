@@ -258,6 +258,26 @@ class DataSourcesTest {
     }
 
     @Test
+    void aSourceWithALimitPerMinuteTurnsAwayAFormThatLoopsAndLeavesOtherSourcesAlone() throws Exception {
+        HttpDataSource limited = new HttpDataSource("limited", base + "/limited/{x}");
+        limited.setCallsPerMinute(2);
+        BuildUiConfiguration.get().setDataSources(List.of(limited, new HttpDataSource("other", base + "/other/{x}")));
+        for (int i = 0; i < 2; i++) {
+            assertEquals(200, query("limited", "{\"x\":\"" + i + "\"}").getWebResponse().getStatusCode());
+        }
+        Page refused = query("limited", "{\"x\":\"2\"}");
+        assertEquals(503, refused.getWebResponse().getStatusCode(), "a form that uses ui.watch asks again later");
+        assertEquals("{\"error\":\"Jenkins has reached its limit for asking data source 'limited': 2 calls a minute,"
+                + " at most 1 of them for one person. Try again in a minute.\"}", body(refused));
+        assertEquals(200, query("limited", "{\"x\":\"0\"}").getWebResponse().getStatusCode(), "a cached answer costs no call");
+        assertEquals(200, query("other", "{\"x\":\"0\"}").getWebResponse().getStatusCode());
+        assertEquals(List.of("/limited/0", "/limited/1", "/other/0"), requests);
+
+        j.configRoundtrip();
+        assertEquals(2, BuildUiConfiguration.get().dataSource("limited").getCallsPerMinute());
+    }
+
+    @Test
     void refusedArgumentsNeverReachTheUpstream() throws Exception {
         for (String args : List.of("{\"namespace\":\"..\",\"app\":\"web\"}", "{\"namespace\":\"a/b\",\"app\":\"web\"}",
                 "{\"namespace\":\"shop\"}", "{\"namespace\":\"shop\",\"app\":\"web\",\"host\":\"example.com\"}")) {

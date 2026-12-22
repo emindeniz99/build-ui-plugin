@@ -1779,7 +1779,11 @@ A real Kubernetes API server was not tried.
   `cacheSeconds: 0`.
 - The 20 s wait and the limit of 50 waiting requests protect request
   threads, not the other server: a form can still ask for many different
-  arguments.
+  arguments, hundreds a second, unless the administrator sets *Calls per
+  minute* ("Calls to other servers" below).
+- The 1000 entries of the answer cache are shared by all sources. A form
+  that walks arguments pushes other sources' answers out, which then cost a
+  call again. *Calls per minute* on the walked source bounds that too.
 - Patterns are Java regular expressions the admin writes. Values are
   capped at 200 characters before matching.
 
@@ -1959,6 +1963,39 @@ configured source make:
 - `/build-ui/query` itself answers at most 100 queries at a time, half of
   the pool, for a provider of another plugin that waits without a limit
   of its own (Tested: `QueryLimitTest`).
+
+- *Calls per minute* (`callsPerMinute`) on a data source and an ArgoCD
+  server, 0 by default, which is no limit (C8, built 2026-12-22). What was
+  left without it: every argument value is a key of its own, so single
+  flight, the cache and the failure memory hold back a form that repeats a
+  question and not one that walks names. Measured with one page in one
+  browser whose form keeps 50 queries going, Jenkins 2.541.1, Chromium,
+  10 s each (`js/lab/upstream-load.mjs`):
+
+  | Upstream answers | Calls without a limit | With a limit of 60 |
+  |---|---|---|
+  | at once | 5521 (550 a second) | 60, then 503 |
+  | after 200 ms | 300 | not measured apart: the first run had used up the minute |
+
+  A second run on a busier machine made 3114 calls to the fast upstream.
+  Another source answered 200 while the first was at its limit. One page never came near 25 waiting requests, because the browser opens
+  six connections, so the limits on waiting requests turned nobody away.
+  Only new calls count: an answer from the cache, a joined call and a
+  remembered failure are free. Each source has its own count, so one at its
+  limit does not touch another. One signed-in user gets at most half, as
+  with the places for waiting requests, or a loop on one person's page would
+  turn everyone else away. Over the limit a query gets 503 with a sentence
+  that names the source and the limit; nothing was asked, so it is not
+  remembered or logged as a failure, and `ui.watch` asks again later. The
+  count is a sliding minute in `SharedCalls`. Rejected: a limit that is on
+  by default. The right number is the upstream's, and a dashboard of 40
+  cards that refresh every 10 s makes 240 calls a minute in good faith.
+  Rejected: at most N calls in flight per source (the review's proposal):
+  the browser holds one page to six already, and a fast upstream gets its
+  550 a second from those. Tested:
+  `SharedCallsTest.aLimitPerMinuteStopsAFormThatWalksArgumentsAndNobodyElse`,
+  `DataSourcesTest.aSourceWithALimitPerMinuteTurnsAwayAFormThatLoopsAndLeavesOtherSourcesAlone`,
+  `ArgoCdAppProviderTest.aLimitPerMinuteHoldsForAServerToo`.
 
 Rejected: one limit on all queries (the first version, for one evening).
 It counted cached answers and `jenkinsRuns`, so forms that waited on one

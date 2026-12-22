@@ -213,7 +213,8 @@ change or be removed in a later release.
 
 Each entry has a name, a URL, a *Secret text* credential with an ArgoCD API
 token, a glob of the application names forms may read (`*` when empty) and,
-optionally, *Visible to* (`visibleTo`). Forms read one application's status
+optionally, *Visible to* (`visibleTo`) and *Calls per minute*
+(`callsPerMinute`, below). Forms read one application's status
 with `ui.query('argoCdApp', ...)` [`ArgoCdServer`, `ArgoCdAppProvider`].
 
 - Who can read it: with *Visible to* empty, every user with Overall/Read,
@@ -241,7 +242,7 @@ them and logs a WARNING, and only the first of them answers
 
 ## Before you add a data source
 
-Four facts decide whether a source is safe to add [`HttpDataSource`,
+Five facts decide whether a source is safe to add [`HttpDataSource`,
 `HttpJson`, `DataSourcesTest`, `HttpDataSourceTest`].
 
 **Who can read its answers.** With *Visible to* empty, a query needs
@@ -313,6 +314,15 @@ its pattern from *Argument patterns*, or `[A-Za-z0-9._-]{1,100}` when you
 give none. It is at most 200 characters, is percent-encoded in the URL and
 JSON-escaped in the body. A `POST` source runs whenever someone opens a form
 that queries it, so point it only at reads.
+
+**How often Jenkins asks.** Equal queries share one call per *Cache seconds*.
+Different arguments are different calls, and a form can walk through many:
+one page in a loop made 550 calls a second to a server that answers at once
+(measured 2026-12-22, `docs/design.md`, section 17). The limits below protect
+Jenkins from that, not the other server. Set *Calls per minute*
+(`callsPerMinute`) on a source, or an ArgoCD server, that must be protected.
+Count the arguments one form asks for and how often it refreshes, then
+double it: one person gets at most half [`SharedCalls`, `SharedCallsTest`].
 
 **What comes back (the projection).** *List* (`items`) is a JSON Pointer to
 the list in the answer. Leave it empty when the answer itself is a list.
@@ -422,6 +432,7 @@ Configured data sources and ArgoCD [`HttpJson`, `HttpDataSource`,
 | Redirects | not followed |
 | An argument value | 200 characters, must match its pattern within 50 ms |
 | Cache of a source | `cacheSeconds`: 10 by default, 0 to 3600 |
+| New calls to one source or ArgoCD server in a minute | `callsPerMinute` (*Calls per minute*): no limit by default. One signed-in user takes at most half. Over it a query gets HTTP 503 at once, with `Jenkins has reached its limit for asking data source '<id>': <n> calls a minute, at most <n/2> of them for one person. Try again in a minute.` Answers from the cache do not count, and other sources are not affected |
 | Cache of an ArgoCD answer | 10 s |
 | Each of the two answer caches | 1000 answers and 4 194 304 characters |
 
@@ -567,7 +578,8 @@ While calls are paused [`SharedCalls`,
   with 400 and that sentence, and the build keeps waiting
   [`GitRefsProviderTest.anInputStepRefusesATagItCannotCheckWhileCallsArePaused`].
 - The pause covers every source, ArgoCD server and Git listing at once. To
-  stop one source only, remove it from the settings.
+  slow one source or server down, set its *Calls per minute*. To stop it,
+  remove it from the settings.
 - The *Test* button still asks, so you can see whether a server is back
   before you end the pause.
 - The pause does not cover `formFrom`. Jenkins still reads form folders

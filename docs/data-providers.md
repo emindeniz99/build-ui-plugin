@@ -112,8 +112,9 @@ of one ArgoCD application: `name`, `project`, `namespace`, `health`, `sync`,
 servers under *Manage Jenkins* » *System* » *Build UI*: a name, the URL, a
 *Secret text* credential holding an ArgoCD API token, a glob of the
 application names forms may read (`*` by default) and, optionally, *Visible
-to* (`visibleTo`): a folder or job whose readers alone may ask this server,
-as for a [data source](#data-sources-an-admin-configures). The browser only names an
+to* (`visibleTo`), a folder or job whose readers alone may ask this server,
+and *Calls per minute* (`callsPerMinute`), both as for a
+[data source](#data-sources-an-admin-configures). The browser only names an
 application, so Jenkins contacts only configured servers, and the token never
 leaves the controller. Answers are cached for 10 seconds, and a server that
 takes longer than 15 seconds to answer fails the query. With the
@@ -183,6 +184,7 @@ unclassified:
 | `fields` | `name = /json/pointer` lines, read from each element of the list. Without `items` they are read from each element of an answer that is a list, and from any other answer as one object. A `*` segment takes every element of an array; `~1` stands for a `/` inside a key. Without `fields` the whole answer goes back |
 | `patterns` | `name = regular expression` lines. A placeholder without a line accepts `[A-Za-z0-9._-]{1,100}`. A match gets 50 ms |
 | `cacheSeconds` | How long every viewer gets the same answer. Default 10; `0` asks the source on every query |
+| `callsPerMinute` | Optional. The most new calls Jenkins makes to the source in a minute, for all forms together; one signed-in user takes at most half. Over it a query fails with a message that says so, and `ui.watch` tries again later. Default `0`: no limit. An ArgoCD server takes it too |
 | `visibleTo` | Optional. The full name of a folder or job, for example `team-a`. Only people with Job/Read on it can query the source. Empty: everyone with Overall/Read |
 
 How Jenkins sends each kind of credential:

@@ -113,6 +113,19 @@ class ArgoCdAppProviderTest {
     }
 
     @Test
+    void aLimitPerMinuteHoldsForAServerToo() throws Exception {
+        BuildUiConfiguration.get().getArgoCdServers().get(0).setCallsPerMinute(1);
+        query("{\"app\":\"web\"}");
+        Page refused = query("{\"app\":\"web-old\"}");
+        assertEquals(503, refused.getWebResponse().getStatusCode());
+        assertTrue(refused.getWebResponse().getContentAsString().contains("limit for asking ArgoCD server 'default': 1 calls a minute"),
+                refused.getWebResponse().getContentAsString());
+        assertEquals(1, paths.size());
+        j.configRoundtrip();
+        assertEquals(1, BuildUiConfiguration.get().getArgoCdServers().get(0).getCallsPerMinute());
+    }
+
+    @Test
     void refusesAppsOutsideTheAllowedGlobAndNamesThatCouldChangeThePath() throws Exception {
         Page outside = query("{\"app\":\"billing\"}");
         assertEquals(400, outside.getWebResponse().getStatusCode());

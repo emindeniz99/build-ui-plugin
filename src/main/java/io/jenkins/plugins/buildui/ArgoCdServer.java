@@ -30,6 +30,8 @@ public class ArgoCdServer implements Describable<ArgoCdServer> {
     private final String url;
     private final String credentialsId;
     private String apps = "*";
+    /** 0, also in settings saved before it existed: no limit. */
+    private int callsPerMinute;
     /** Volatile: a rename of the item rewrites it while queries run. */
     private volatile String visibleTo;
 
@@ -60,6 +62,16 @@ public class ArgoCdServer implements Describable<ArgoCdServer> {
     @DataBoundSetter
     public void setApps(String apps) {
         this.apps = Util.fixEmptyAndTrim(apps) == null ? "*" : apps.trim();
+    }
+
+    /** The most calls Jenkins makes to this server in one minute, for all forms together; 0 for no limit. See {@link SharedCalls}. */
+    public int getCallsPerMinute() {
+        return callsPerMinute;
+    }
+
+    @DataBoundSetter
+    public void setCallsPerMinute(int callsPerMinute) {
+        this.callsPerMinute = Math.max(0, callsPerMinute);
     }
 
     /** The full name of a folder or job whose readers may ask this server; null for everyone with Overall/Read. See {@link VisibleTo}. */

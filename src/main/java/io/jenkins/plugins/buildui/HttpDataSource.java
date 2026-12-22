@@ -94,6 +94,8 @@ public class HttpDataSource implements Describable<HttpDataSource> {
     private String items;
     private String fields;
     private int cacheSeconds = 10;
+    /** 0, also in settings saved before it existed: no limit. */
+    private int callsPerMinute;
     /** Volatile: a rename of the item rewrites it while queries run. */
     private volatile String visibleTo;
 
@@ -190,6 +192,16 @@ public class HttpDataSource implements Describable<HttpDataSource> {
         this.cacheSeconds = Math.max(0, Math.min(3600, cacheSeconds));
     }
 
+    /** The most calls Jenkins makes to this source in one minute, for all forms together; 0 for no limit. See {@link SharedCalls}. */
+    public int getCallsPerMinute() {
+        return callsPerMinute;
+    }
+
+    @DataBoundSetter
+    public void setCallsPerMinute(int callsPerMinute) {
+        this.callsPerMinute = Math.max(0, callsPerMinute);
+    }
+
     /** The full name of a folder or job whose readers may query; null for everyone with Overall/Read. See {@link VisibleTo}. */
     public String getVisibleTo() {
         return visibleTo;
@@ -249,7 +261,7 @@ public class HttpDataSource implements Describable<HttpDataSource> {
         if (cached != null) {
             return cached;
         }
-        return HttpJson.CALLS.get(key, "asking " + who, () -> {
+        return HttpJson.CALLS.get(key, "asking " + who, callsPerMinute, () -> {
             // Someone else's call may have finished between the look above and this call.
             JsonNode meanwhile = CACHE.get(key, cacheSeconds * 1000L);
             if (meanwhile != null) {

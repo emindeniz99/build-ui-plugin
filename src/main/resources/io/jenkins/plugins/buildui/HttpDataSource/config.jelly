@@ -34,6 +34,9 @@
     <f:entry title="${%Cache seconds}" field="cacheSeconds" description="${%How long every viewer gets the same answer. 0 asks the source on every query.}">
       <f:number default="10" min="0" max="3600"/>
     </f:entry>
+    <f:entry title="${%Calls per minute}" field="callsPerMinute" description="${%The most calls Jenkins makes to this source in one minute, for all forms together. 0: no limit.}">
+      <f:number default="0" min="0"/>
+    </f:entry>
   </f:advanced>
   <f:entry title="${%Test arguments}" field="testArguments" description="${%For the Test button only, never saved. One name = value per placeholder and line.}">
     <f:textarea/>
