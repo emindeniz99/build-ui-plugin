@@ -152,8 +152,9 @@ function readChoices(source, schema, answer) {
   const choices = [];
   for (const entry of list) {
     const found = at(entry, source.value);
-    const value = schema.type === 'string' ? found : Number(found);
-    if (found === null || !['string', 'number', 'boolean'].includes(typeof found) || Number.isNaN(value)) {
+    // Number('') is 0 and Number(true) is 1, which the answer does not say.
+    const value = schema.type === 'string' ? found : typeof found === 'string' && found.trim() ? Number(found) : found;
+    if (schema.type === 'string' ? !['string', 'number', 'boolean'].includes(typeof found) : !(schema.type === 'integer' ? Number.isInteger : Number.isFinite)(value)) {
       throw new Error(`an entry in the answer of ${source.query} has no ${schema.type} at "${source.value ?? ''}"`);
     }
     const label = at(entry, source.label ?? source.value);

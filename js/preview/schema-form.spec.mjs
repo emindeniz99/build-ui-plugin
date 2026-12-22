@@ -229,3 +229,18 @@ test('on a phone the form keeps its width, however long a branch name, a label o
     .filter((el) => el.getBoundingClientRect().right > host.getBoundingClientRect().right + 0.5).map((el) => el.localName));
   expect(await outside()).toEqual([]);
 });
+
+test('x-enum-from: an entry that is no number is never offered as one', async ({ page }) => {
+  // Number('') is 0 and Number(true) is 1: the list offered a replica count that the answer does not hold, and Build sent it.
+  const count = (type) => ({ type: 'object', properties: { count: { type, title: 'Count', 'x-enum-from': { query: 'counts', value: '/n' } } } });
+  for (const [type, n] of [['integer', ''], ['integer', ' '], ['number', true], ['integer', 1.5], ['integer', 'two']]) {
+    await open(page, { schema: count(type), data: { counts: [{ n: 2 }, { n }] } });
+    await expect(page.getByText(`an entry in the answer of counts has no ${type} at "/n"`), JSON.stringify(n)).toBeVisible();
+    await preview.close();
+    rmSync(dir, { recursive: true });
+  }
+  await open(page, { schema: count('number'), data: { counts: [{ n: 2 }, { n: '1.5' }] } });
+  await expect(options(page, 'Count')).toHaveText(['(none)', '2', '1.5']);
+  await field(page, 'Count').selectOption('1.5');
+  await sent(page).toEqual({ count: 1.5 });
+});
