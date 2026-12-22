@@ -53,8 +53,12 @@ Open:
 - 2026-12-18: pnpm moved to 12.29.0 (install, test and vendor:check
   passed locally). Dependabot's Maven run failed when Maven Central
   answered 429; `.github/dependabot.yml` now has a `registries:` entry
-  for repo.jenkins-ci.org with `replaces-base: true`, untested until
-  Dependabot next runs.
+  for repo.jenkins-ci.org with `replaces-base: true`, and the Maven run
+  after it (2026-12-18) succeeded.
+- 2026-12-22, all updates past the seven-day wait taken. Still inside
+  it: pnpm 12.30.1 (free on 2026-12-24) and parent POM
+  6.2268.v7f93f89e0e95 (free on 2026-12-26). Held on purpose:
+  TypeScript 7 (no compiler API) and Node 26 (the pin is Node 24).
 - CI's step "Start Jenkins with the plugin" can fail before any test
   runs when Maven Central answers 429 and the Maven cache lacks the
   artifacts (seen on main on 2026-12-18, the 2.580 browser job, right
