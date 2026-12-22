@@ -5,8 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import hudson.model.FreeStyleProject;
 import hudson.model.Item;
 import hudson.model.ParametersDefinitionProperty;
+import hudson.plugins.git.GitSCM;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
@@ -118,9 +120,15 @@ class ValueCheckTest {
     /** x-git-ref is the submit's to check: a lookup per press of Build would double what the repository answers. */
     @Test
     void looksUpNoRef() throws Exception {
-        define("{\"type\":\"string\",\"x-git-ref\":\"branch\"}");
-        // The job has no repository, so a lookup could only fail.
-        assertEquals(List.of(), errors(check("builder", "job", "p", "parameter", "CFG", "value", "\"no-such-branch\"")));
+        FreeStyleProject withRepository = j.createProject(FreeStyleProject.class, "repo");
+        // No lookup can succeed here, so whoever tries one gets an error.
+        withRepository.setScm(new GitSCM("file:///no/such/repository"));
+        UiParameterDefinition d = new UiParameterDefinition("CFG");
+        d.setSchema("{\"type\":\"object\",\"properties\":{\"ref\":{\"type\":\"string\",\"x-git-ref\":\"branch\"}}}");
+        withRepository.addProperty(new ParametersDefinitionProperty(d));
+        String value = "{\"ref\":\"main\"}";
+        assertEquals(1, d.errorsFor(value, withRepository).size(), "the submit's check must try the repository");
+        assertEquals(List.of(), errors(check("builder", "job", "repo", "parameter", "CFG", "value", value)));
     }
 
     @Test
