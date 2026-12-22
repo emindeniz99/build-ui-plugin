@@ -228,6 +228,7 @@ export function suggestKeyword(keyword) {
 }
 
 const SHOW_IF_SHAPE = 'x-show-if must be an object such as {"environment": "production"} or {"environment": ["staging", "production"]}';
+const ENUM_FROM_SHAPE = 'x-enum-from must be an object with "query", such as {"query": "versions", "args": {"service": "{service}"}, "value": "/name"}';
 const isScalar = (v) => v === null || ['string', 'number', 'boolean'].includes(typeof v);
 
 /** Whether a property with this schema can have the value, going by its type and its list of choices only. */
@@ -250,6 +251,31 @@ function showIfError(rule, properties, name) {
     if (never !== undefined) return `x-show-if waits for ${JSON.stringify(never)}, a value that '${key}' cannot have`;
   }
   return null;
+}
+
+/** What is wrong with the x-enum-from of the property `name`, or null. */
+function enumFromError(schema, properties, name) {
+  const from = schema['x-enum-from'];
+  if (!isObject(from) || typeof from.query !== 'string' || from.query === '') return ENUM_FROM_SHAPE;
+  const other = Object.keys(from).find((key) => !['query', 'args', 'items', 'value', 'label'].includes(key));
+  if (other) return `x-enum-from has no '${other}'; it takes query, args, items, value and label`;
+  for (const key of ['items', 'value', 'label']) {
+    if (key in from && !(typeof from[key] === 'string' && (from[key] === '' || from[key].startsWith('/')))) {
+      return `${key} of x-enum-from must be a JSON Pointer such as "/name"`;
+    }
+  }
+  const args = from.args ?? {};
+  if (!isObject(args) || Object.values(args).some((v) => v === null || !isScalar(v))) return 'args of x-enum-from must be an object of strings, numbers and booleans';
+  for (const arg of Object.values(args).filter((v) => typeof v === 'string')) {
+    for (const [, key] of arg.matchAll(/\{([^{}]*)\}/g)) {
+      if (key === name || !Object.hasOwn(properties, key)) return `args of x-enum-from name '{${key}}', which is not another property next to it`;
+      if (['array', 'object'].includes(properties[key]?.type)) return `args of x-enum-from name '{${key}}', which is an array or an object`;
+    }
+    if (/[{}]/.test(arg.replace(/\{[^{}]*\}/g, ''))) return 'args of x-enum-from have a brace that is not part of a {property}';
+  }
+  if (!['string', 'integer', 'number'].includes(schema.type)) return 'x-enum-from needs "type": "string", "integer" or "number" next to it';
+  const both = ['enum', 'const', 'oneOf'].find((key) => key in schema);
+  return both ? `x-enum-from and ${both} both give the choices; keep one` : null;
 }
 
 const SHOW_IF_PLACE = 'x-show-if belongs on a property, or on a choice in its oneOf';
@@ -285,8 +311,8 @@ const extensionTypo = (key) => (key.startsWith('x-') && !contract.schemaExtensio
 
 // Mirrors Schema.check in the controller, which rejects these when the job is configured.
 // reportAt(level, message, path) also gets the keys from the root to the keyword at fault, for keyOffsets().
-// `beside` is { properties, name, items } for the property `name` of `properties`, or for its items: what x-show-if
-// may name.
+// `beside` is { properties, name, items } for the property `name` of `properties`, or for its items: what x-show-if and
+// x-enum-from may name.
 export function checkSchema(schema, at, reportAt, path = [], beside = undefined) {
   if (typeof schema === 'boolean') return;
   const where = `schema${at ? ' at ' + at : ''}`;
@@ -309,6 +335,10 @@ export function checkSchema(schema, at, reportAt, path = [], beside = undefined)
     }
     if (key === 'x-show-if') {
       const problem = beside && !beside.items ? showIfError(value, beside.properties, beside.name) : SHOW_IF_PLACE;
+      if (problem) report('error', `${where}: ${problem}`);
+    }
+    if (key === 'x-enum-from') {
+      const problem = beside && !beside.items ? enumFromError(schema, beside.properties, beside.name) : 'x-enum-from belongs on a property';
       if (problem) report('error', `${where}: ${problem}`);
     }
     if (extensionTypo(key)) report('error', `${where}: keyword '${key}' is not supported (did you mean '${extensionTypo(key)}'?)`);

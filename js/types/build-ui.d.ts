@@ -49,6 +49,8 @@ export interface JsonSchema {
   'x-git-repository'?: string;
   /** On a property: shown, and required if `required` names it, only while this holds. */
   'x-show-if'?: ShowIf;
+  /** schema-form offers these choices; the controller does not check the value against them. */
+  'x-enum-from'?: EnumFrom;
   'x-widget'?: 'textarea';
   [extension: `x-${string}`]: unknown;
 }
@@ -57,6 +59,19 @@ export interface ShowIf { [sibling: string]: Scalar | Scalar[] }
 type Scalar = null | boolean | number | string;
 /** One choice of `oneOf`. With x-show-if the controller allows it only while that holds. */
 export interface Choice { const: Json; title?: string; $comment?: string; 'x-show-if'?: ShowIf; [extension: `x-${string}`]: unknown }
+/** Where schema-form asks for the choices of a field. */
+export interface EnumFrom {
+  /** A provider or a configured data source, as for `ui.query`. */
+  query: string;
+  /** `{name}` in a string is the value of the property `name` of the same object. */
+  args?: { [name: string]: string | number | boolean };
+  /** JSON Pointer to the list in the answer; the answer itself without it. */
+  items?: string;
+  /** JSON Pointer to the value in each entry of the list; the entry itself without it. */
+  value?: string;
+  /** JSON Pointer to the label in each entry; the value without it. */
+  label?: string;
+}
 export type JsonSchemaType = 'string' | 'number' | 'integer' | 'boolean' | 'object' | 'array' | 'null';
 
 // ---- data providers ------------------------------------------------------

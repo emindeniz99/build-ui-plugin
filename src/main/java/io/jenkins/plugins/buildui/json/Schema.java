@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import io.jenkins.plugins.buildui.Contract;
@@ -49,6 +50,9 @@ public final class Schema {
     /** Keywords an author reaches for to say "required when"; the list alone does not say what to do instead. */
     private static final Set<String> CONDITIONAL = Set.of("if", "then", "else", "anyOf", "allOf", "not", "dependentRequired");
     private static final Set<String> TYPES = Contract.SCHEMA_TYPES;
+    private static final Set<String> ENUM_FROM_KEYS = Set.of("query", "args", "items", "value", "label");
+    /** A {@code {property}} in an argument of x-enum-from. */
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\{([^{}]*)\\}");
     private static final String SHOW_IF_SHAPE = "x-show-if must be an object such as"
             + " {\"environment\": \"production\"} or {\"environment\": [\"staging\", \"production\"]}";
     private static final String SHOW_IF_PLACE = "x-show-if belongs on a property, or on a choice in its oneOf";
@@ -192,7 +196,7 @@ public final class Schema {
 
     /**
      * Where a schema stands: the property {@code name} of {@code properties},
-     * or that property's items. What x-show-if may name.
+     * or that property's items. What x-show-if and x-enum-from may name.
      */
     private record Beside(JsonNode properties, String name, boolean items) {}
 
@@ -222,6 +226,9 @@ public final class Schema {
             }
             if (k.equals("x-show-if")) {
                 checkShowIf(v, at, beside != null && beside.items() ? null : beside);
+            }
+            if (k.equals("x-enum-from")) {
+                checkEnumFrom(s, at, beside);
             }
             if (isExtensionTypo(k)) {
                 unknown.add(new String[] {at, k});
@@ -386,6 +393,65 @@ public final class Schema {
             if (!t.isTextual() || !TYPES.contains(t.asText())) return true;
         }
         return matchesType(type, value);
+    }
+
+    /** The shape only: schema-form asks the query, and the controller never checks a value against its answer. */
+    private static void checkEnumFrom(JsonNode s, String at, Beside beside) {
+        if (beside == null || beside.items()) {
+            throw bad(at, "x-enum-from belongs on a property");
+        }
+        JsonNode from = s.get("x-enum-from");
+        if (!from.isObject() || !from.path("query").isTextual() || from.get("query").asText().isEmpty()) {
+            throw bad(at, "x-enum-from must be an object with \"query\", such as"
+                    + " {\"query\": \"versions\", \"args\": {\"service\": \"{service}\"}, \"value\": \"/name\"}");
+        }
+        from.fieldNames().forEachRemaining(k -> {
+            if (!ENUM_FROM_KEYS.contains(k)) {
+                throw bad(at, "x-enum-from has no '" + k + "'; it takes query, args, items, value and label");
+            }
+        });
+        for (String k : List.of("items", "value", "label")) {
+            JsonNode pointer = from.get(k);
+            if (pointer != null && !(pointer.isTextual() && (pointer.asText().isEmpty() || pointer.asText().startsWith("/")))) {
+                throw bad(at, k + " of x-enum-from must be a JSON Pointer such as \"/name\"");
+            }
+        }
+        JsonNode args = from.get("args");
+        if (args != null) {
+            boolean scalars = args.isObject();
+            for (JsonNode arg : args) {
+                scalars &= arg.isTextual() || arg.isNumber() || arg.isBoolean();
+            }
+            if (!scalars) {
+                throw bad(at, "args of x-enum-from must be an object of strings, numbers and booleans");
+            }
+            for (JsonNode arg : args) {
+                if (arg.isTextual()) checkPlaceholders(arg.asText(), at, beside);
+            }
+        }
+        JsonNode type = s.path("type");
+        if (!type.isTextual() || !Set.of("string", "integer", "number").contains(type.asText())) {
+            throw bad(at, "x-enum-from needs \"type\": \"string\", \"integer\" or \"number\" next to it");
+        }
+        for (String k : List.of("enum", "const", "oneOf")) {
+            if (s.has(k)) throw bad(at, "x-enum-from and " + k + " both give the choices; keep one");
+        }
+    }
+
+    private static void checkPlaceholders(String arg, String at, Beside beside) {
+        for (Matcher m = PLACEHOLDER.matcher(arg); m.find(); ) {
+            String key = m.group(1);
+            if (key.equals(beside.name()) || !beside.properties().has(key)) {
+                throw bad(at, "args of x-enum-from name '{" + key + "}', which is not another property next to it");
+            }
+            if (Set.of("array", "object").contains(beside.properties().get(key).path("type").asText())) {
+                throw bad(at, "args of x-enum-from name '{" + key + "}', which is an array or an object");
+            }
+        }
+        String rest = PLACEHOLDER.matcher(arg).replaceAll("");
+        if (rest.indexOf('{') >= 0 || rest.indexOf('}') >= 0) {
+            throw bad(at, "args of x-enum-from have a brace that is not part of a {property}");
+        }
     }
 
     private static IllegalArgumentException bad(String at, String message) {

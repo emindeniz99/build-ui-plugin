@@ -3,7 +3,7 @@
   "evalRuntimes": ["alpine3", "vue3"],
   "schemaAnnotations": ["$schema", "$id", "$comment", "title", "description", "default", "examples", "readOnly", "writeOnly", "deprecated", "format"],
   "schemaValidations": ["type", "enum", "const", "oneOf", "required", "properties", "additionalProperties", "minProperties", "maxProperties", "items", "minItems", "maxItems", "uniqueItems", "minLength", "maxLength", "pattern", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"],
-  "schemaExtensions": ["x-show-if", "x-git-ref", "x-git-repository", "x-widget"],
+  "schemaExtensions": ["x-show-if", "x-enum-from", "x-git-ref", "x-git-repository", "x-widget"],
   "schemaTypes": ["string", "number", "integer", "boolean", "object", "array", "null"],
   "maxPatternLength": 256
 }

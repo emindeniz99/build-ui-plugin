@@ -199,6 +199,20 @@
         { "value": { "mode": "x", "inner": { "mode": 2.0 } }, "errors": ["/inner/b: is required"] },
         { "value": { "mode": "x", "inner": {} }, "errors": [] }
       ]
+    },
+    {
+      "name": "x-enum-from is not a check: the property's own rules are, and nothing else",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "service": { "type": "string" },
+          "version": { "type": "string", "pattern": "^v", "x-enum-from": { "query": "versions", "args": { "service": "{service}", "limit": 50 }, "items": "/list", "value": "/name", "label": "/title" } }
+        }
+      },
+      "cases": [
+        { "value": { "service": "api", "version": "v-nobody-listed" }, "errors": [] },
+        { "value": { "service": "api", "version": "1" }, "errors": ["/version: must match ^v"] }
+      ]
     }
   ],
   "refused": [
@@ -235,6 +249,19 @@
     { "schema": { "x-show-if": { "a": 1 } }, "error": "schema: x-show-if belongs on a property, or on a choice in its oneOf" },
     { "schema": { "properties": { "a": {}, "b": { "items": { "x-show-if": { "a": 1 } } } } }, "error": "schema at /properties/b/items: x-show-if belongs on a property, or on a choice in its oneOf" },
     { "schema": { "oneOf": [{ "const": 1, "x-show-if": { "a": 1 } }] }, "error": "schema at /oneOf/0: x-show-if belongs on a property, or on a choice in its oneOf" },
-    { "schema": { "properties": { "b": { "x-shwo-if": { "a": 1 } } } }, "error": "schema at /properties/b: keyword 'x-shwo-if' is not supported (did you mean 'x-show-if'?)" }
+    { "schema": { "properties": { "b": { "x-shwo-if": { "a": 1 } } } }, "error": "schema at /properties/b: keyword 'x-shwo-if' is not supported (did you mean 'x-show-if'?)" },
+
+    { "schema": { "properties": { "a": { "type": "string", "x-enum-from": "versions" } } }, "error": "schema at /properties/a: x-enum-from must be an object with \"query\", such as {\"query\": \"versions\", \"args\": {\"service\": \"{service}\"}, \"value\": \"/name\"}" },
+    { "schema": { "properties": { "a": { "type": "string", "x-enum-from": { "query": "" } } } }, "error": "schema at /properties/a: x-enum-from must be an object with \"query\", such as {\"query\": \"versions\", \"args\": {\"service\": \"{service}\"}, \"value\": \"/name\"}" },
+    { "schema": { "properties": { "a": { "type": "string", "x-enum-from": { "query": "q", "lable": "/n" } } } }, "error": "schema at /properties/a: x-enum-from has no 'lable'; it takes query, args, items, value and label" },
+    { "schema": { "properties": { "a": { "type": "string", "x-enum-from": { "query": "q", "value": "name" } } } }, "error": "schema at /properties/a: value of x-enum-from must be a JSON Pointer such as \"/name\"" },
+    { "schema": { "properties": { "a": { "type": "string", "x-enum-from": { "query": "q", "args": { "x": null } } } } }, "error": "schema at /properties/a: args of x-enum-from must be an object of strings, numbers and booleans" },
+    { "schema": { "properties": { "a": { "type": "string", "x-enum-from": { "query": "q", "args": ["x"] } } } }, "error": "schema at /properties/a: args of x-enum-from must be an object of strings, numbers and booleans" },
+    { "schema": { "properties": { "service": {}, "a": { "type": "string", "x-enum-from": { "query": "q", "args": { "x": "{servce}" } } } } }, "error": "schema at /properties/a: args of x-enum-from name '{servce}', which is not another property next to it" },
+    { "schema": { "properties": { "service": {}, "a": { "type": "string", "x-enum-from": { "query": "q", "args": { "x": "{service" } } } } }, "error": "schema at /properties/a: args of x-enum-from have a brace that is not part of a {property}" },
+    { "schema": { "properties": { "s": { "type": "array" }, "a": { "type": "string", "x-enum-from": { "query": "q", "args": { "x": "{s}" } } } } }, "error": "schema at /properties/a: args of x-enum-from name '{s}', which is an array or an object" },
+    { "schema": { "properties": { "a": { "x-enum-from": { "query": "q" } } } }, "error": "schema at /properties/a: x-enum-from needs \"type\": \"string\", \"integer\" or \"number\" next to it" },
+    { "schema": { "properties": { "a": { "type": "string", "enum": ["x"], "x-enum-from": { "query": "q" } } } }, "error": "schema at /properties/a: x-enum-from and enum both give the choices; keep one" },
+    { "schema": { "properties": { "a": { "type": "array", "items": { "type": "string", "x-enum-from": { "query": "q" } } } } }, "error": "schema at /properties/a/items: x-enum-from belongs on a property" }
   ]
 }
