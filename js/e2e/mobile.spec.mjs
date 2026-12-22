@@ -64,7 +64,8 @@ test('a form drawn from its schema fits the screen, and its value reaches the bu
   await page.getByLabel('Dry run').tap();
   expect(await offScreen(page)).toEqual([]);
   expect(await smallTargets(page)).toEqual([]);
-  expect(await tapBuild(page, request, 'mobile-schema')).toMatch(/CFG=.*"env":"staging".*"dryRun":true/);
+  const log = await tapBuild(page, request, 'mobile-schema');
+  expect(JSON.parse(log.match(/CFG=(.*)/)[1])).toEqual({ service: 'api', replicas: 1, env: 'staging', dryRun: true });
 });
 
 test('a field that takes focus is not under Jenkins\'s sticky Build bar', async ({ page, request }) => {
@@ -103,6 +104,9 @@ test('a sandboxed form takes taps inside its frame and fits the screen', async (
   await build(request, 'mobile-sandbox');
   await page.goto('job/mobile-sandbox/build?delay=0sec');
   const frame = page.frameLocator('.build-ui-root iframe');
+  // The frame starts behind the Build bar on a small phone. WebKit counts it as in view, so scroll as a person does.
+  await expect(frame.getByRole('button', { name: 'production' })).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await frame.getByRole('button', { name: 'production' }).tap();
   await expect(frame.getByText('Deploys to production')).toBeVisible();
   expect(await offScreen(page)).toEqual([]);
