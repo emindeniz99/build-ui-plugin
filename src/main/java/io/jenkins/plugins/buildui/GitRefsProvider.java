@@ -160,12 +160,14 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
 
     @Override
     public boolean hasRef(Job<?, ?> job, String name, String kind, @CheckForNull String repository, List<DeclaredRepository> own) {
-        for (Ref ref : refs(job, repository, own)) {
-            if (ref.name().equals(name) && (kind.equals("any") || ref.kind().equals(kind))) {
-                return true;
-            }
+        boolean found = false;
+        for (UserRemoteConfig remote : remotes(job, repository, own)) {
+            // Looked up, not searched: a value can name a thousand refs of a repository that has a hundred thousand.
+            Map<String, String> refs = remoteRefs(job, remote);
+            found |= !kind.equals("tag") && refs.containsKey("refs/heads/" + name)
+                    || !kind.equals("branch") && !name.endsWith("^{}") && refs.containsKey("refs/tags/" + name);
         }
-        return false;
+        return found;
     }
 
     private static void write(ArrayNode out, List<Ref> refs, int offset, int limit) {
@@ -195,9 +197,13 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
      * itself.
      */
     static List<Ref> refs(Job<?, ?> job, @CheckForNull String repository, List<DeclaredRepository> own) {
+        return refs(job, remotes(job, repository, own));
+    }
+
+    private static List<UserRemoteConfig> remotes(Job<?, ?> job, @CheckForNull String repository, List<DeclaredRepository> own) {
         if (DeclaredRepository.isName(repository)) {
             DeclaredRepository declared = DeclaredRepository.find(job, repository, own);
-            return refs(job, List.of(new UserRemoteConfig(declared.getUrl(), null, null, declared.getCredentialsId())));
+            return List.of(new UserRemoteConfig(declared.getUrl(), null, null, declared.getCredentialsId()));
         }
         SCMTriggerItem scmItem = SCMTriggerItem.SCMTriggerItems.asSCMTriggerItem(job);
         List<UserRemoteConfig> remotes = new ArrayList<>();
@@ -221,7 +227,7 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
                 throw new IllegalArgumentException("no Git repository of " + job.getFullName() + " matches '" + repository + "'");
             }
         }
-        return refs(job, remotes);
+        return remotes;
     }
 
     private static List<Ref> refs(Job<?, ?> job, List<UserRemoteConfig> remotes) {

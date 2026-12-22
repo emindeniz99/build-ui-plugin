@@ -159,7 +159,7 @@ public class RefGuard extends QueueTaskDispatcher {
         when.handleAsync((answer, failure) -> {
             Outcome outcome;
             try {
-                outcome = wait.run(() -> check(id, job, values, check.before()));
+                outcome = check(id, job, values, check.before(), wait);
             } catch (QueueWait.Pending e) {
                 run(check, id, job, values, wait, e.answer());
                 return null;
@@ -233,18 +233,21 @@ public class RefGuard extends QueueTaskDispatcher {
     }
 
     /** Runs on a pool thread, never under the queue lock. */
-    private static Outcome check(long id, Job<?, ?> job, List<Value> values, @CheckForNull NoAnswer before) {
+    private static Outcome check(long id, Job<?, ?> job, List<Value> values, @CheckForNull NoAnswer before, QueueWait wait) {
         List<String> errors = new ArrayList<>();
         List<String> unanswered = new ArrayList<>();
         String unexpected = null;
         try {
-            for (Value value : values) {
-                List<String> wrong = new ArrayList<>();
-                List<String> open = new ArrayList<>();
-                value.ui().checkQueued(value.json(), job, wrong, open);
-                wrong.forEach(e -> errors.add(value.ui().getName() + ": " + e));
-                open.forEach(e -> unanswered.add(value.ui().getName() + ": " + e));
-            }
+            // Not the cancel below: it calls the queue listeners of other plugins on this thread.
+            wait.run(() -> {
+                for (Value value : values) {
+                    List<String> wrong = new ArrayList<>();
+                    List<String> open = new ArrayList<>();
+                    value.ui().checkQueued(value.json(), job, wrong, open);
+                    wrong.forEach(e -> errors.add(value.ui().getName() + ": " + e));
+                    open.forEach(e -> unanswered.add(value.ui().getName() + ": " + e));
+                }
+            });
         } catch (QueueWait.Pending e) {
             throw e;
         } catch (SharedCalls.TryLater e) {
