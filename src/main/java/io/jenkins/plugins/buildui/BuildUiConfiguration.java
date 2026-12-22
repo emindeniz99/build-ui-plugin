@@ -16,6 +16,7 @@ import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.logging.Logger;
 import jenkins.model.GlobalConfiguration;
+import net.sf.json.JSONArray;
 import net.sf.json.JSONObject;
 import org.jenkinsci.Symbol;
 import org.kohsuke.accmod.Restricted;
@@ -56,6 +57,7 @@ public class BuildUiConfiguration extends GlobalConfiguration {
     /** Stapler calls setters only for keys the form sends, and a form with no servers sends none. */
     @Override
     public boolean configure(StaplerRequest2 req, JSONObject json) throws FormException {
+        defaultForAnEmptyCacheTime(json.get("dataSources"));
         // Refused before anything is set: the later of two would never answer, and nothing would say so.
         String sources = twice(SOURCE_ID, req.bindJSONToList(HttpDataSource.class, json.get("dataSources")), HttpDataSource::getId);
         if (sources != null) {
@@ -75,6 +77,15 @@ public class BuildUiConfiguration extends GlobalConfiguration {
             throw new FormException(e, "buildUi");
         }
         return true;
+    }
+
+    /** The page sends an emptied number field as "", which Stapler reads as 0: a call for every query. Without the key the default stays. */
+    private static void defaultForAnEmptyCacheTime(Object sources) {
+        if (sources instanceof JSONArray list) {
+            list.forEach(BuildUiConfiguration::defaultForAnEmptyCacheTime);
+        } else if (sources instanceof JSONObject source && source.optString("cacheSeconds").isBlank()) {
+            source.remove("cacheSeconds");
+        }
     }
 
     @DataBoundSetter

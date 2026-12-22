@@ -119,11 +119,14 @@ of one ArgoCD application: `name`, `project`, `namespace`, `health`, `sync`,
 servers under *Manage Jenkins* » *System* » *Build UI*: a name, the URL, a
 *Secret text* credential holding an ArgoCD API token, a glob of the
 application names forms may read (`*` by default) and, optionally, *Visible
-to* (`visibleTo`): a folder or job whose readers alone may ask this server,
-as for a [data source](#data-sources-an-admin-configures). The browser only names an
+to* (`visibleTo`), a folder or job whose readers alone may ask this server,
+and *Calls per minute* (`callsPerMinute`), both as for a
+[data source](#data-sources-an-admin-configures). The browser only names an
 application, so Jenkins contacts only configured servers, and the token never
 leaves the controller. Answers are cached for 10 seconds, and a server that
-takes longer than 15 seconds to answer fails the query. With the
+takes longer than 15 seconds to answer fails the query. ArgoCD answers 403
+both for an application that does not exist and for one the token may not
+read, and the query's error says so. With the
 Configuration as Code plugin the same settings live under `unclassified.buildUi`.
 
 ```yaml
@@ -189,7 +192,8 @@ unclassified:
 | `items` | Optional JSON Pointer to the list in the answer. Leave it empty when the answer itself is a list |
 | `fields` | `name = /json/pointer` lines, read from each element of the list. Without `items` they are read from each element of an answer that is a list, and from any other answer as one object. A `*` segment takes every element of an array; `~1` stands for a `/` inside a key. Without `fields` the whole answer goes back |
 | `patterns` | `name = regular expression` lines. A placeholder without a line accepts `[A-Za-z0-9._-]{1,100}`. A match gets 50 ms |
-| `cacheSeconds` | How long every viewer gets the same answer. Default 10; `0` asks the source on every query |
+| `cacheSeconds` | How long every viewer gets the same answer. Default 10, also when the field on the page is empty; `0` asks the source on every query |
+| `callsPerMinute` | Optional. The most new calls Jenkins makes to the source in a minute, for all forms together; one signed-in user takes at most half. Over it a query fails with a message that says so, and `ui.watch` tries again later. Default `0`: no limit. An ArgoCD server takes it too |
 | `visibleTo` | Optional. The full name of a folder or job, for example `team-a`. Only people with Job/Read on it can query the source. Empty: everyone with Overall/Read |
 
 How Jenkins sends each kind of credential:
@@ -241,9 +245,30 @@ one request, such as HTTP 404 for a name the server does not have, is at
 `FINE` only.
 
 At each start, once Jenkins has loaded its jobs, the log has one WARNING for
-each data source and each ArgoCD server whose saved settings cannot work: an
-invalid URL template or body, a credential that is missing, or a *Visible
-to* that names no folder or job.
+each data source and each ArgoCD server whose saved settings make every query
+fail, such as an invalid URL template, body, pattern or pointer, a missing
+credential, an ID that is a data provider's, or a *Visible to* that names no
+folder or job.
+
+### Test a source before you save it
+
+*Test*, on each data source and each ArgoCD server of the settings page,
+asks the server once and shows the status, the time and what a form would
+get: the first 20 entries or lines, at most 2000 characters. Give a source's
+placeholders values under *Test arguments*, one `name = value` per line, and
+an ArgoCD server the name of an application under *Test application*. Neither
+field is saved.
+
+It tests the values on the page, saved or not, with the stored credential
+you picked. A saved source answers everyone its *Visible to* lets in, so look
+at the fields first and save after. When something is wrong it says what: an
+unknown host, a refused connection, a TLS certificate Jenkins does not
+trust, a refused credential, another HTTP status, an answer that is not
+JSON, a list that is not where *List* points, or a value its pattern
+refuses. The causes that the log would hold follow the reason. The button
+makes a call of its own: it goes past the cache and a remembered failure,
+works while requests to other servers are paused, and writes nothing to the
+log. It needs Overall/Administer.
 
 A source is for reads. Never point a `POST` source at a mutation or another
 call that changes something: every form a viewer opens can query it in their

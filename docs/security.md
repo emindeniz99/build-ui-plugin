@@ -300,6 +300,11 @@ Where it stops:
   [`ArgoCdAppProviderTest.returnsASummaryOfTheApplicationAndSendsTheTokenOnlyToTheServer`,
   `DataSourcesTest.aNamedHeaderCarriesTheBareCredentialAndZeroSecondsSkipsTheCache`,
   `DataSourcesTest.aSecretHttpCannotCarryFailsWithoutReachingTheBrowser`].
+- **The Test button.** On the settings page it sends one request to the URL
+  on the page with a stored credential, before anything is saved. That
+  needs Overall/Administer and a `POST` with a crumb. An administrator can
+  save the same source and query it, so the button adds no reach
+  [`TestButtonTest.onlyAnAdministratorCanTestAndOnlyWithAPost`].
 - **Upstream URLs and secrets in errors.** A failed query names the source
   and the kind of failure
   [`DataSourcesTest.aRedirectIsNotFollowedAndARefusedCredentialIsNamedWithoutTheUrl`,

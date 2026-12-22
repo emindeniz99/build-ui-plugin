@@ -30,6 +30,8 @@ public class ArgoCdServer implements Describable<ArgoCdServer> {
     private final String url;
     private final String credentialsId;
     private String apps = "*";
+    /** 0, also in settings saved before it existed: no limit. */
+    private int callsPerMinute;
     /** Volatile: a rename of the item rewrites it while queries run. */
     private volatile String visibleTo;
 
@@ -60,6 +62,16 @@ public class ArgoCdServer implements Describable<ArgoCdServer> {
     @DataBoundSetter
     public void setApps(String apps) {
         this.apps = Util.fixEmptyAndTrim(apps) == null ? "*" : apps.trim();
+    }
+
+    /** The most calls Jenkins makes to this server in one minute, for all forms together; 0 for no limit. See {@link SharedCalls}. */
+    public int getCallsPerMinute() {
+        return callsPerMinute;
+    }
+
+    @DataBoundSetter
+    public void setCallsPerMinute(int callsPerMinute) {
+        this.callsPerMinute = Math.max(0, callsPerMinute);
     }
 
     /** The full name of a folder or job whose readers may ask this server; null for everyone with Overall/Read. See {@link VisibleTo}. */
@@ -128,14 +140,14 @@ public class ArgoCdServer implements Describable<ArgoCdServer> {
         }
 
         @POST
-        public FormValidation doCheckUrl(@QueryParameter String value) {
+        public FormValidation doCheckUrl(@QueryParameter String value, @QueryParameter String credentialsId) {
             Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             String url = value.trim();
             String problem = urlProblem(url);
             if (problem != null) {
                 return FormValidation.error("Cannot use this URL: " + problem);
             }
-            return url.startsWith("http:")
+            return url.startsWith("http:") && Util.fixEmptyAndTrim(credentialsId) != null
                     ? FormValidation.warning("The token travels in clear text over http")
                     : FormValidation.ok();
         }
@@ -144,6 +156,28 @@ public class ArgoCdServer implements Describable<ArgoCdServer> {
         public FormValidation doCheckVisibleTo(@QueryParameter String value) {
             Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             return VisibleTo.check(value);
+        }
+
+        /** The Test button, for the values of the page. See {@link HttpDataSource.DescriptorImpl#doTest}. */
+        @POST
+        public FormValidation doTest(@QueryParameter String name, @QueryParameter String url, @QueryParameter String credentialsId,
+                @QueryParameter String apps, @QueryParameter String testApplication) {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+            ArgoCdServer server = new ArgoCdServer(name, url, credentialsId);
+            server.setApps(apps);
+            return TestButton.check(() -> {
+                String app = Util.fixEmptyAndTrim(testApplication);
+                if (app == null) {
+                    throw new IllegalArgumentException("give the name of an application under Test application");
+                }
+                String problem = urlProblem(server.getUrl());
+                if (problem != null) {
+                    throw new IllegalArgumentException("cannot use this URL: " + problem);
+                }
+                ArgoCdAppProvider.checkApp(server, app);
+                String token = ArgoCdAppProvider.token(server);
+                return () -> ArgoCdAppProvider.ask(server, token, app);
+            });
         }
 
         @POST

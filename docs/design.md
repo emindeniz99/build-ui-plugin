@@ -1811,7 +1811,8 @@ quickly and shows them live, for example a cluster's state on a deploy form.
 | Who may read | Anyone with Overall/Read, which the query endpoint already checks. With *Visible to* (`visibleTo`, also on an ArgoCD server) set to the full name of a folder or job: only people with Item/Read on it (below) | Without the field a source is as visible as Jenkins itself, and on a role-based controller nothing else is: the day an admin adds a source for one team's form, every user could read that team's data. The settings page says who can query, and the projection is how an admin keeps fields out |
 | Projection | `items`: a JSON Pointer to a list; `fields`: lines of `name = /json/pointer`, where a `*` segment takes every element of an array. Without `items`, an answer that is an array is the list (a pointer cannot name the answer itself: `/` is the key ""), and any other answer gives one object (Tested: `HttpDataSourceTest`). Without `fields` the whole answer goes back | Keeps fields such as a pod's environment out of the browser. Nothing is evaluated |
 | ID clashes | A provider's ID beats a configured source's, and the settings page flags the clash. Of two sources with one ID, or two ArgoCD servers with one name, the first answers. The settings page refuses to save such a pair (`FormException`, before anything is set) and shows the error under the ID or name of a saved pair; a setter cannot refuse, so Configuration as Code and a file on disk get one WARNING per list when they are set or loaded (Tested: `DataSourcesTest`, `ArgoCdAppProviderTest`) | A source can never take over `jenkinsRuns` |
-| Settings that cannot work | The settings page shows an error under the field and saves anyway, and Configuration as Code checks nothing. After Jenkins has loaded its jobs (`@Initializer(after = JOB_LOADED)`, not fatal), `BuildUiConfiguration` logs one WARNING per source or server with an invalid URL template or body, a credential ID that is missing, or a *Visible to* that names no folder or job. A message names the problem and the credential ID, never the URL or the body. Patterns, fields and the kind of the credential are not checked, and a save or a reload of the YAML logs nothing (Tested: `SettingsAtStartTest`, which fails when the check runs before the jobs are loaded) | A refused apply at boot keeps Jenkins from starting, so a source that cannot work is logged, not refused. The check waits for the jobs because *Visible to* names one of them |
+| Settings that cannot work | The settings page shows an error under the field and saves anyway, and Configuration as Code checks nothing. After Jenkins has loaded its jobs (`@Initializer(after = JOB_LOADED)`, not fatal), `BuildUiConfiguration` logs one WARNING per source or server whose settings make every query fail: no ID or a provider's, an invalid URL template, body, pattern or pointer, a credential that is missing or that the source cannot send (since 2026-12-22 also the ID, the patterns, the pointers and the kind of the credential: with Configuration as Code nobody sees the page's checks), or a *Visible to* that names no folder or job. A message names the problem and the credential ID, never the URL or the body. A save or a reload of the YAML logs nothing (Tested: `SettingsAtStartTest`, which fails when the check runs before the jobs are loaded) | A refused apply at boot keeps Jenkins from starting, so a source that cannot work is logged, not refused. The check waits for the jobs because *Visible to* names one of them |
+| Test button (C14, 2026-12-22) | `f:validateButton` on each source and ArgoCD server: a `POST`, Overall/Administer, one request, past the cache, the shared call and the failure memory, nothing logged. It shows status, time and the projected answer (20 entries or lines, 2000 characters, escaped), or the message a form gets with the causes the log gets, scrubbed the same way. It tests the values on the page, not the saved source. Placeholders get values from *Test arguments* (`name = value` lines, as in the two fields above it) and an ArgoCD server from *Test application*; neither is stored, because a sample is not part of the source and would end up in every JCasC export. A missing value is an error that names it, never a made-up sample (Tested: `TestButtonTest`, `js/e2e/settings.spec.mjs`) | The security role asked in 2026-12 for a test of the saved source by ID. Rejected: a save opens the source to everyone with Overall/Read at once, so the first look at which fields leave Jenkins would come after they were readable, and an edit of a working source could be tested only by breaking it for its forms. What that condition protects holds: the credential is a stored one named by its ID, and an administrator can already save any URL and query it (and run Groovy), so the button reaches nothing new. The rule that no provider takes a URL from the browser is about `/build-ui/query`, which everyone with Overall/Read can call |
 | Shared plumbing | `HttpJson` (`GET` or `POST` with an optional JSON body and client certificate, a 15 s bound on the whole exchange, a 2 MiB cap, no redirects, Jenkins's proxy settings) and `AnswerCache` (time-limited, at most 1000 entries) serve `argoCdApp` and configured sources. Both stay package-private | One tested copy of the risky code. Not public API until another plugin needs it |
 | Live data | `ui.watch(id, args, onAnswer, { every })` calls `onAnswer(answer, null)` or `onAnswer(undefined, error)` now and then every `every` ms (default 10 s, at least 5 s). It waits while the page is hidden, doubles the wait after each failure up to 5 minutes, and stops when its returned function runs or the form goes away. It is built on `ui.query`, in `host.js` and in the sandbox frame | Polling through Jenkins keeps the permission check and the cache, so many viewers cost the upstream one call per cache period. Server push (SSE, WebSocket) would hold a request thread per viewer |
 | Discovery | `ui.query('dataSources')` answers `{ providers, argoCdServers }`: the IDs a form can query and the names of the ArgoCD servers | A form shows live data where it is configured and stays quiet elsewhere |
@@ -1928,7 +1929,11 @@ A real Kubernetes API server was not tried.
   `cacheSeconds: 0`.
 - The 20 s wait and the limit of 50 waiting requests protect request
   threads, not the other server: a form can still ask for many different
-  arguments.
+  arguments, hundreds a second, unless the administrator sets *Calls per
+  minute* ("Calls to other servers" below).
+- The 1000 entries of the answer cache are shared by all sources. A form
+  that walks arguments pushes other sources' answers out, which then cost a
+  call again. *Calls per minute* on the walked source bounds that too.
 - Patterns are Java regular expressions the admin writes. Values are
   capped at 200 characters before matching.
 
@@ -2097,8 +2102,9 @@ configured source make:
   message can quote the URL, so each URL in that text loses its user part
   (`GitRefsProvider.withoutUserInfo`) and its query; all text is one line
   (Tested: `SharedCallsTest`, `DataSourcesTest`).
-- An answer about one request is no outage: ArgoCD's 404 for an
-  application and a source's 4xx (other than 401, 403, 407 and 429) go to
+- An answer about one request is no outage: ArgoCD's 404 or 403 for an
+  application (asked without a project, it answers 403 for one that does not
+  exist too; Fact: `getAppEnforceRBAC` in Argo CD 2.14.0 and 3.2.0) and a source's 4xx (other than 401, 403, 407 and 429) go to
   the browser and to FINE, and count as an answer of the server (Tested:
   `ArgoCdAppProviderTest`, `DataSourcesTest`). Limit: a source that
   answers 5xx for one argument and 200 for others can log a WARNING and an
@@ -2109,6 +2115,39 @@ configured source make:
 - `/build-ui/query` itself answers at most 100 queries at a time, half of
   the pool, for a provider of another plugin that waits without a limit
   of its own (Tested: `QueryLimitTest`).
+
+- *Calls per minute* (`callsPerMinute`) on a data source and an ArgoCD
+  server, 0 by default, which is no limit (C8, built 2026-12-22). What was
+  left without it: every argument value is a key of its own, so single
+  flight, the cache and the failure memory hold back a form that repeats a
+  question and not one that walks names. Measured with one page in one
+  browser whose form keeps 50 queries going, Jenkins 2.541.1, Chromium,
+  10 s each (`js/lab/upstream-load.mjs`):
+
+  | Upstream answers | Calls without a limit | With a limit of 60 |
+  |---|---|---|
+  | at once | 5521 (550 a second) | 60, then 503 |
+  | after 200 ms | 300 | not measured apart: the first run had used up the minute |
+
+  A second run on a busier machine made 3114 calls to the fast upstream.
+  Another source answered 200 while the first was at its limit. One page never came near 25 waiting requests, because the browser opens
+  six connections, so the limits on waiting requests turned nobody away.
+  Only new calls count: an answer from the cache, a joined call and a
+  remembered failure are free. Each source has its own count, so one at its
+  limit does not touch another. One signed-in user gets at most half, as
+  with the places for waiting requests, or a loop on one person's page would
+  turn everyone else away. Over the limit a query gets 503 with a sentence
+  that names the source and the limit; nothing was asked, so it is not
+  remembered or logged as a failure, and `ui.watch` asks again later. The
+  count is a sliding minute in `SharedCalls`. Rejected: a limit that is on
+  by default. The right number is the upstream's, and a dashboard of 40
+  cards that refresh every 10 s makes 240 calls a minute in good faith.
+  Rejected: at most N calls in flight per source (the review's proposal):
+  the browser holds one page to six already, and a fast upstream gets its
+  550 a second from those. Tested:
+  `SharedCallsTest.aLimitPerMinuteStopsAFormThatWalksArgumentsAndNobodyElse`,
+  `DataSourcesTest.aSourceWithALimitPerMinuteTurnsAwayAFormThatLoopsAndLeavesOtherSourcesAlone`,
+  `ArgoCdAppProviderTest.aLimitPerMinuteHoldsForAServerToo`.
 
 Rejected: one limit on all queries (the first version, for one evening).
 It counted cached answers and `jenkinsRuns`, so forms that waited on one
