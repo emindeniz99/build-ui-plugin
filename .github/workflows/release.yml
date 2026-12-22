@@ -64,7 +64,7 @@ jobs:
       - name: Build and test at that version
         run: |
           mvn -B -ntp org.codehaus.mojo:versions-maven-plugin:2.26.0:set -DnewVersion="$VERSION" -DgenerateBackupPoms=false
-          mvn -B -ntp verify
+          mvn -B -ntp -DforkCount=3 verify
       # check, preview and typecheck for form authors (docs/tools.md, "In your own
       # repository"). pack-tools.mjs needs Node and git only: no pnpm, no
       # installed package and no network. A cache restored here could end
