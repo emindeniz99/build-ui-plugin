@@ -37,7 +37,11 @@ Who counts as an author:
   `FormFromTest.aChangeRequestFromAnUntrustedAuthorGetsTheFormOfTheTrustedRevisionLikeItsJenkinsfile`].
 - A form drawn by `schema-form` from a schema alone runs only the plugin's
   code. Its author decides which fields exist, not what JavaScript runs
-  [`FormApprovalTest.aFormWithoutCodeNeedsNoApproval`].
+  [`FormApprovalTest.aFormWithoutCodeNeedsNoApproval`]. The schema can name
+  providers and data sources to read choices from (`x-enum-from`,
+  `x-git-ref`). The form asks them when it opens, with the viewer's
+  permissions, and shows the answer to the viewer only; a chosen value reaches
+  the build when the viewer submits it.
 
 Serving the code from its own URL does not separate it from Jenkins. It runs
 on the Jenkins origin (`docs/design.md`, section 3).
@@ -61,8 +65,9 @@ simpler form instead, which the plugin draws from the schema with its own
 `schema-form` code, and a button that leads to the JSON field
 [`FormApprovalTest.whileCodeWaitsAFormWithASchemaIsDrawnFromItAndNoneOfTheCodeIsSent`].
 
-- Nobody approves a schema, and that simpler form shows its text before an
-  administrator has read anything. The text of a title, a description, an
+- Nobody approves a schema, and that simpler form shows its text, and asks
+  the providers it names for choices, before an administrator has read
+  anything. The text of a title, a description, an
   enum value or a property name goes into the page as text, never as markup
   [`js/e2e-secured/approval.spec.mjs`].
 
@@ -154,6 +159,24 @@ runs on the controller, on every path that creates a value
 | The `build` step of another Pipeline | The same check when the step converts the string. The calling build fails with the reason | `UiParameterTest.downstreamBuildStepConvertsAndValidatesTheStringValue` |
 | A value built in code (a plugin, a script, a timer using the default) | `QueueGuard` refuses to queue the build and logs the reason | `UiParameterTest.queueGuardRefusesAHandBuiltInvalidValue`, `SurfacesTest.anInvalidDefaultKeepsTheRestApiWorkingAndStillStartsNoBuild` |
 | A property with `x-git-ref`, and every value of a `formFrom` parameter | Checked against the repository. On a request, HTTP 400. For a queued build, `RefGuard` holds it in the queue, then lets it run or cancels it; while the repository does not answer it is held for up to 10 minutes and then cancelled, never started unchecked. An `input` step answered on a page that names no job is refused, because nothing could check the ref | `GitRefsProviderTest.xGitRefAcceptsARealTagAndRejectsAMissingOneOnSubmit`, `GitRefsProviderTest.xGitRefIsCheckedForBuildsThatDoNotComeFromAForm`, `RefGuardTest`, `GitRefsProviderTest.anInputStepAnsweredFromAPageThatNamesNoJobRefusesARefNothingCanCheck`, `FormFromTest.valuesAreValidatedAgainstTheCommittedSchemaAndAPushedSchemaChangesThatWithoutABuild` |
+
+When a repository cannot be listed, the reason names its URL without the
+user part. Two of the places that show it need only Item/Read on the job:
+the reason a build waits in the queue, and *Builds that did not start* on
+the job's page. So everyone who can read the job learns the address of a
+repository it lists refs from, although reading the job's configuration
+needs Item/Configure or Item/ExtendedRead. If that address must stay
+private, do not give Item/Read to people who may not know it [`RefGuard`,
+`Refusals`].
+
+The form also asks `POST /build-ui/check` before it submits, so that a
+person reads the errors while the form is still there. That is help, not a
+check to rely on: the submit runs the checks above whatever it answered.
+The endpoint asks for Item/Build on the job, or for whatever an `input` step
+asks of the person who answers it. It checks the value against the
+definition Jenkins holds, takes no schema from the caller, contacts no
+repository for `x-git-ref`, and starts and stores nothing [`ValueCheck`,
+`ValueCheckTest`].
 
 What the check covers [`json/Json`, `json/Schema`, `JsonTest`, `SchemaTest`]:
 

@@ -83,6 +83,7 @@ URLs on the controller:
 | `/build-ui/<sha256>.mjs`, `.css`, `.html.txt` | Overall/Read | The code of a form, by the hash of its text. Cached by the browser as immutable [`BuildUiAction`] |
 | `/build-ui/query/<id>?args=<json>` | Overall/Read, then whatever the provider checks | The JSON answer of a data provider, never cached by the browser [`BuildUiAction`] |
 | `/build-ui/frame` | Overall/Read | The document of a sandboxed form's frame [`BuildUiAction`] |
+| `/build-ui/check` | Item/Build on the job; for an `input` step, whoever may answer it | POST only. What the job's own schema says of a value a form is about to submit. Changes nothing [`ValueCheck`, `ValueCheckTest`] |
 | `/build-ui-sandbox/boot.js`, `/build-ui-sandbox/runtimes/<id>.js` | anyone, no session | The plugin's own scripts for sandboxed forms, from a fixed list [`SandboxAction`] |
 | `/build-ui-sandbox/module/<token>.mjs` | anyone who holds the token | The code of one sandboxed form, once per token [`SandboxAction`, `SandboxTokens`] |
 | `/plugin/build-ui/...` | as for every plugin's static files | `host.js`, the runtime bundles and one stylesheet |
@@ -233,7 +234,9 @@ with `ui.query('argoCdApp', ...)` [`ArgoCdServer`, `ArgoCdAppProvider`].
 
 Each entry lets forms read one HTTP JSON API with `ui.query('<id>', ...)`.
 *Visible to* (`visibleTo`) limits an entry to the people who can read one
-folder or job. Read the next section before you add one.
+folder or job. Read the next section before you add one. On the settings
+page *Method*, *Body*, *Argument patterns*, *Header*, *Cache seconds* and
+*Calls per minute* are under *Advanced*.
 
 Each source needs its own ID, and each ArgoCD server its own name. The
 settings page refuses to save two with one. Configuration as Code saves
@@ -322,7 +325,10 @@ one page in a loop made 550 calls a second to a server that answers at once
 Jenkins from that, not the other server. Set *Calls per minute*
 (`callsPerMinute`) on a source, or an ArgoCD server, that must be protected.
 Count the arguments one form asks for and how often it refreshes, then
-double it: one person gets at most half [`SharedCalls`, `SharedCallsTest`].
+double it: one person gets at most half, so a limit of 1 lets one person use
+all of it. People without a login, and everyone when security is off, have
+no share of their own: one of them can use the whole limit [`SharedCalls`,
+`SharedCallsTest`].
 
 **What comes back (the projection).** *List* (`items`) is a JSON Pointer to
 the list in the answer. Leave it empty when the answer itself is a list.
@@ -349,7 +355,9 @@ At each start, once Jenkins has loaded its jobs, the log has one WARNING for
 each source and each ArgoCD server whose settings make every query fail: no
 ID or a data provider's, an invalid URL template, body, pattern, list or
 field pointer, a credential that is missing or that this source cannot send,
-or a *Visible to* that names no folder or job ([Logs](#logs))
+or a *Visible to* that names no folder or job ([Logs](#logs)). An entry whose
+check breaks, such as one without an ID in a file edited by hand, gets a
+WARNING too, and the others are still checked
 [`SettingsAtStartTest`]. That check asks no server, and a reload of the YAML
 is not a start. Press *Test* before you save: it asks the server once
 with the values on the page and shows what a form would get, or what is wrong
@@ -400,7 +408,7 @@ configured data sources [`BuildUiAction`, `SharedCalls`, `GitRefsProvider`,
 | A call that does not answer | Given up after 60 s. The next request starts a new call, and the old one's late failure is not remembered |
 | Git listings that forms started and that have not finished | 16, and 4 per signed-in user. A listing that hangs gives its place back after 60 s |
 | Git listings that checks of queued builds started and that have not finished | 16 of their own, and 8 for one repository. Forms never take these places and queue checks never take the forms', so a Git server that hangs for one side does not stop the other. A listing that hangs gives its place back after 60 s. A build over that waits in the queue as "Waiting to check its parameters" and is checked again about 5 s later; it is not cancelled for it |
-| The check of a queued build against the repository | Never turned away by the forms' limits above. A check whose listing started waits at most 60 s |
+| The check of a queued build against the repository | Never turned away by the forms' limits above. A check whose listing started waits at most 60 s. Builds that wait for one listing or `formFrom` read share it and hold no thread; 4 threads run the checks [`RefGuard`] |
 | A queued build whose repository did not answer | Stays in the queue as "Waiting for a repository that did not answer", is checked again every 30 s, and is cancelled after 10 minutes without an answer. After a restart of Jenkins the 10 minutes start again [`RefGuard`, `RefGuardTest`] |
 | Queries `/build-ui/query` answers at one time, all providers together | 100. The next one gets the same 503 |
 
@@ -434,7 +442,7 @@ Configured data sources and ArgoCD [`HttpJson`, `HttpDataSource`,
 | Redirects | not followed |
 | An argument value | 200 characters, must match its pattern within 50 ms |
 | Cache of a source | `cacheSeconds`: 10 by default, 0 to 3600 |
-| New calls to one source or ArgoCD server in a minute | `callsPerMinute` (*Calls per minute*): no limit by default. One signed-in user takes at most half. Over it a query gets HTTP 503 at once, with `Jenkins has reached its limit for asking data source '<id>': <n> calls a minute, at most <n/2> of them for one person. Try again in a minute.` Answers from the cache do not count, and other sources are not affected |
+| New calls to one source or ArgoCD server in a minute | `callsPerMinute` (*Calls per minute*): no limit by default. One signed-in user takes at most half, but at least 1; callers without a user have no limit of their own. Over it a query gets HTTP 503 at once, with `Jenkins has reached its limit for asking data source '<id>': <n> calls a minute, at most <n/2> of them for one person. Try again in a minute.` Answers from the cache do not count, and other sources are not affected |
 | Cache of an ArgoCD answer | 10 s |
 | Each of the two answer caches | 1000 answers and 4 194 304 characters |
 
@@ -616,12 +624,13 @@ work with this. Nobody has tested it.
 **Sandboxed forms.** The frame has no origin of its own and sends no
 cookie. It loads its scripts from `/build-ui-sandbox/` without a session.
 A proxy that answers those requests with a login page stops every
-sandboxed form: after 30 seconds the person sees an error and the JSON
-field. Let `/build-ui-sandbox/` through without a session. What it serves
+sandboxed form: after about 2 seconds the person sees a message and the JSON
+field, and the message's details name the URL that failed
+[`js/e2e/messages.spec.mjs`]. Let `/build-ui-sandbox/` through without a session. What it serves
 is listed under "What the plugin adds": the plugin's own scripts, and a
 form's code only to a request that holds a token, which works once and
-for 60 seconds. This too comes from reading the code. Nobody has tested it
-behind a proxy.
+for 60 seconds. The proxy's part comes from reading the code: the test
+fakes the refused request, and nobody has tried a real proxy.
 
 **More than one controller process behind one address.** The plugin keeps
 this state in the memory of one Jenkins process: the form code it serves by

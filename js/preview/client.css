@@ -99,6 +99,6 @@ section { margin: 0 0 16px; }
 .jenkins-form-description { color: var(--text-color-secondary); line-height: 1.66; margin: -.2rem 0 .5rem; }
 .build-ui-value { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; }
 .build-ui-form-error { color: var(--preview-bad); }
-.preview-json { margin: 0 0 8px; padding: 8px; background: #8881; border-radius: 4px; overflow: auto; max-height: 24rem; }
+.preview-json { margin: 0 0 8px; padding: 8px; background: #8881; border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; max-height: 24rem; }
 .preview-value[data-valid="true"] .preview-verdict { color: var(--preview-good); }
 .preview-value[data-valid="false"] .preview-verdict, .preview-value[data-valid="false"] .preview-errors { color: var(--preview-bad); }

@@ -60,6 +60,9 @@ test.describe('accessibility', () => {
     await page.goto('job/a11y-refused/build?delay=0sec');
     const input = page.locator('.build-ui-root').getByLabel('Name');
     await input.fill('far too long');
+    // The first press only shows what is wrong (check.spec.mjs); the second one sends the value all the same.
+    await page.getByRole('button', { name: 'Build', exact: true }).click();
+    await expect(page.locator('.build-ui-error')).toBeFocused();
     const [answer] = await Promise.all([
       page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/job/a11y-refused/build')),
       // The answer arrives before its page is shown; going back in between fails (seen in Chromium).
@@ -72,6 +75,44 @@ test.describe('accessibility', () => {
     await expect(input).toHaveValue('far too long');
     await expect(page.locator('.build-ui-refused')).toBeVisible();
     expect(await axe(page)).toEqual([]);
+  });
+
+  test('dependent choices work from the keyboard, say what they cleared, and stay accessible', async ({ page, request }) => {
+    await pipelineJob(request, 'a11y-cascade', example('cascade.Jenkinsfile'));
+    await build(request, 'a11y-cascade');
+    await page.goto('job/a11y-cascade/build?delay=0sec');
+    const cluster = page.getByRole('combobox', { name: 'Cluster', exact: true });
+    // The live region is there before it has anything to say, or a screen reader would not speak it.
+    const note = page.locator(`#${await cluster.getAttribute('aria-describedby')}`);
+    await expect(note).toHaveRole('status');
+    await expect(note).toHaveText('');
+    await page.getByRole('combobox', { name: 'Environment', exact: true }).focus();
+    await page.keyboard.type('Prod');
+    await expect(note).toHaveText('\u201cShared development cluster\u201d is not one of these choices, so it was cleared.');
+    expect(await axe(page)).toEqual([]);
+    // The focus stays on the field the person changed; the next Tab reaches the select that needs an answer.
+    await page.keyboard.press('Tab');
+    await expect(cluster).toBeFocused();
+    // One word: the space key opens the list in WebKit, also while a person types a label.
+    await page.keyboard.type('Europe');
+    await expect(cluster).toHaveValue('prod-eu-1');
+    await expect(note).toHaveText('');
+  });
+
+  test('a list that cannot be read leaves a labelled text field and says why', async ({ page, request }) => {
+    // A job with no checkout has no refs to list.
+    await pipelineJob(request, 'a11y-refs', `
+      pipeline { agent none
+        parameters { uiParameter(name: 'CFG', schema: '{"type":"object","properties":{"ref":{"type":"string","title":"Ref","x-git-ref":"branch"}}}') }
+        stages { stage('s') { steps { echo 'ok' } } } }`);
+    await build(request, 'a11y-refs');
+    await page.goto('job/a11y-refs/build?delay=0sec');
+    const input = page.getByRole('textbox', { name: 'Ref', exact: true });
+    await expect(input).toHaveAccessibleDescription(/^The choices could not be loaded, so type a value\. /);
+    expect(await axe(page)).toEqual([]);
+    await input.focus();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Try again to load Ref' })).toBeFocused();
   });
 
   test('the schema-form runtime produces an accessible form', async ({ page, request }) => {
@@ -139,7 +180,7 @@ test.describe('accessibility', () => {
         stages { stage('s') { steps { echo 'ok' } } } }`);
     await build(request, 'a11y-broken');
     await page.goto('job/a11y-broken/build?delay=0sec');
-    await expect(page.getByRole('alert')).toContainText('boom');
+    await expect(page.locator('.build-ui-error')).toContainText('boom');
     // The JSON field is now the only way to start the build, so a screen reader must say what it is.
     await expect(page.getByRole('textbox', { name: 'CFG as JSON' })).toBeVisible();
     expect(await axe(page)).toEqual([]);
@@ -166,7 +207,7 @@ test.describe('accessibility', () => {
     const n = await build(request, 'a11y-panel');
     await page.goto(`job/a11y-panel/${n}/`);
     await expect(page.locator('.build-ui-container p')).toHaveText('staging');
-    await expect(page.getByRole('alert')).toContainText('boom');
+    await expect(page.locator('.build-ui-error')).toContainText('boom');
     // A failed panel shows its data as text, and that block needs a name as well.
     await expect(page.getByRole('group', { name: 'Broken as JSON' })).toBeVisible();
     expect(await axe(page)).toEqual([]);

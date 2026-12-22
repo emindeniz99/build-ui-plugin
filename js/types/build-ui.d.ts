@@ -20,6 +20,8 @@ export interface JsonSchema {
   type?: JsonSchemaType | JsonSchemaType[];
   enum?: any[];
   const?: any;
+  /** The choices of a field, each with its label; no other use of oneOf is supported. */
+  oneOf?: Choice[];
   required?: string[];
   properties?: { [name: string]: JsonSchema };
   additionalProperties?: JsonSchema | boolean;
@@ -50,9 +52,30 @@ export interface JsonSchema {
   'x-git-ref'?: true | 'branch' | 'tag' | 'any';
   /** Next to `x-git-ref`: which repository to look in, as {@link GitRefsArgs.repository}. */
   'x-git-repository'?: string;
-  'x-show-if'?: { [sibling: string]: Json };
+  /** On a property: shown, and required if `required` names it, only while this holds. */
+  'x-show-if'?: ShowIf;
+  /** schema-form offers these choices; the controller does not check the value against them. */
+  'x-enum-from'?: EnumFrom;
   'x-widget'?: 'textarea';
   [extension: `x-${string}`]: unknown;
+}
+/** Properties of the same object and the value, or one of the values, each must have. */
+export interface ShowIf { [sibling: string]: Scalar | Scalar[] }
+type Scalar = null | boolean | number | string;
+/** One choice of `oneOf`. With x-show-if the controller allows it only while that holds. */
+export interface Choice { const: any; title?: string; $comment?: string; 'x-show-if'?: ShowIf; [extension: `x-${string}`]: unknown }
+/** Where schema-form asks for the choices of a field. */
+export interface EnumFrom {
+  /** A provider or a configured data source, as for `ui.query`. */
+  query: string;
+  /** `{name}` in a string is the value of the property `name` of the same object. */
+  args?: { [name: string]: string | number | boolean };
+  /** JSON Pointer to the list in the answer; the answer itself without it. */
+  items?: string;
+  /** JSON Pointer to the value in each entry of the list; the entry itself without it. */
+  value?: string;
+  /** JSON Pointer to the label in each entry; the value without it. */
+  label?: string;
 }
 export type JsonSchemaType = 'string' | 'number' | 'integer' | 'boolean' | 'object' | 'array' | 'null';
 
@@ -137,7 +160,10 @@ export interface Ui<V = any> {
    * leaves the value as it was; pass `null` or `{}` for an empty value. Does nothing once `signal` has fired.
    */
   setValue(next: V): void;
-  /** Calls a data provider on the controller as the current user; rejects with the provider's error message. */
+  /**
+   * Calls a data provider on the controller as the current user. Rejects with an Error whose message is for the
+   * person at the form (the provider's own reason, where it gave one) and whose cause is the technical line.
+   */
   query<P extends keyof Providers>(provider: P, ...rest: {} extends Providers[P]['args']
     ? [args?: Providers[P]['args'], options?: QueryOptions]
     : [args: Providers[P]['args'], options?: QueryOptions]): Promise<Providers[P]['answer']>;

@@ -231,7 +231,7 @@ test('a sandboxed module that throws falls back to the JSON textarea', async ({ 
   await pipelineJob(request, 'sandbox-broken', plainForms(['CFG', 'export default function mount() { throw new Error("boom") }']));
   await build(request, 'sandbox-broken');
   await page.goto('job/sandbox-broken/build?delay=0sec');
-  await expect(page.getByRole('alert')).toContainText('boom');
+  await expect(page.locator('.build-ui-error')).toContainText('boom');
   await expect(page.locator('.build-ui-root iframe')).toHaveCount(0);
   await page.locator('textarea.build-ui-value').fill('{"typed":true}');
   expect(await submit(page, request, 'sandbox-broken')).toContain('CFG={"typed":true}');
@@ -300,4 +300,104 @@ test('a sandboxed uiPanel draws on the build page from the run data', async ({ p
   await expect(frameOf(page).locator('p.summary')).toHaveText('env: staging');
   expect(await page.locator('.build-ui-root iframe').getAttribute('title')).toBe('Deploy summary');
   expect(problems, problems.join('\n')).toEqual([]);
+});
+
+test('the frame follows a theme the user changes while the form is open', async ({ page, request }) => {
+  // The theme plugin's picker sets data-theme on <html> of the open page. The frame got the colors once, at its start:
+  // a form opened light stayed dark on dark after the switch.
+  await pipelineJob(request, 'sandbox-live-theme', plainForms(['CFG', 'export default function mount({ root }) { root.innerHTML = "<label>Name <input></label>" }']));
+  await build(request, 'sandbox-live-theme');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('job/sandbox-live-theme/build?delay=0sec');
+  const label = frameOf(page).locator('label');
+  await expect(label).toBeVisible();
+  await page.evaluate(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(`[data-theme="test-dark"] { --text-color: rgb(230, 230, 230); --only-in-dark: 1px; color-scheme: dark; }
+      [data-theme] body { color: var(--text-color); }
+      @media (prefers-color-scheme: dark) { [data-theme="test-system"] { --text-color: rgb(200, 210, 220); } }`);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    document.documentElement.dataset.theme = 'test-dark';
+  });
+  await expect(label).toHaveCSS('color', 'rgb(230, 230, 230)');
+  const root = frameOf(page).locator('html');
+  await expect(root).toHaveCSS('color-scheme', 'dark');
+  // What the next theme does not define must not stay behind.
+  await expect(root).toHaveCSS('--only-in-dark', '1px');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'test-system'; });
+  await expect(root).toHaveCSS('--only-in-dark', '');
+  // A theme that follows the system changes with no attribute touched.
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(label).toHaveCSS('color', 'rgb(200, 210, 220)');
+});
+
+test('a field that takes keyboard focus in a sandbox frame is never under Jenkins\'s sticky Build bar or header', async ({ page, request }) => {
+  // The same rule as for a form on the page (accessibility.spec.mjs). The bar belongs to the page, so the frame cannot
+  // see that it covers a field: at 1280x720 it covered 12 of 40.
+  const fields = 40;
+  await pipelineJob(request, 'sandbox-focus', plainForms(['CFG', `export default function mount({ root }) {
+    root.innerHTML = Array.from({ length: ${fields} }, (_, i) => "<p><label>Field " + (i + 1) + " <input></label></p>").join("")
+  }`]));
+  await build(request, 'sandbox-focus');
+  await page.goto('job/sandbox-focus/build?delay=0sec');
+  const f = frameOf(page);
+  await f.getByLabel('Field 1', { exact: true }).click();
+  const iframe = page.locator('.build-ui-root iframe');
+  const covered = async (key, order) => {
+    const hidden = [];
+    for (const i of order) {
+      const field = f.getByLabel(`Field ${i}`, { exact: true });
+      await expect(field).toBeFocused();
+      // The frame reports to the page in a message, so the scroll comes a moment after the focus.
+      const seen = async () => {
+        const box = await field.boundingBox();
+        return iframe.evaluate((el, b) => [b.y + 2, b.y + b.height - 2].every((y) => el.getRootNode().elementFromPoint(b.x + 20, y) === el), box);
+      };
+      await expect.poll(seen, { timeout: 1000, intervals: [20, 50, 100, 200] }).toBe(true).catch(() => hidden.push(`Field ${i}`));
+      await page.keyboard.press(key);
+    }
+    return hidden;
+  };
+  const down = Array.from({ length: fields }, (_, i) => i + 1);
+  expect(await covered('Tab', down)).toEqual([]);
+  await f.getByLabel(`Field ${fields}`, { exact: true }).focus();
+  expect(await covered('Shift+Tab', down.reverse())).toEqual([]);
+});
+
+test('a frame cannot scroll the page with focus messages while its user is elsewhere, nor out of its own box', async ({ page, request }) => {
+  // Only the frame's boot script holds the port, but the form's code shares its realm: it can focus fields at will.
+  await pipelineJob(request, 'sandbox-scroll', plainForms(
+    ['CFG', `export default function mount({ root }) {
+      root.innerHTML = Array.from({ length: 40 }, (_, i) => "<p><input aria-label=f" + i + "></p>").join("")
+      const post = MessagePort.prototype.postMessage
+      // Takes the port from the boot script's own messages and sends what it likes.
+      MessagePort.prototype.postMessage = function (m, ...rest) { globalThis.port = this; return post.call(this, m, ...rest) }
+      let n = 0
+      setInterval(() => {
+        root.dispatchEvent(new Event("focusin"))
+        if (globalThis.port) for (const [top, bottom] of globalThis.lies || []) post.call(globalThis.port, { type: "focus", top, bottom })
+      }, 50)
+    }`]));
+  await build(request, 'sandbox-scroll');
+  await page.goto('job/sandbox-scroll/build?delay=0sec');
+  const f = frameOf(page);
+  const frame = await (await page.locator('.build-ui-root iframe').elementHandle()).contentFrame();
+  // A real focus from the keyboard, so the module has the port; then back to the top with the user in the page's search.
+  await f.getByLabel('f0', { exact: true }).click();
+  await page.keyboard.press('Tab');
+  await expect.poll(() => frame.evaluate(() => Boolean(globalThis.port))).toBe(true);
+  const at = () => page.evaluate(() => scrollY);
+  const still = async (what) => {
+    const before = await at();
+    await page.waitForTimeout(500);
+    expect(await at(), what).toBe(before);
+  };
+  // Places outside the frame, and things that are no place.
+  await frame.evaluate(() => { globalThis.lies = [[1e6, 1e6 + 10], [-5000, -4000], [NaN, NaN], ['0', '99999'], [0, Infinity], [20, 10]]; });
+  await still('messages about places outside the frame');
+  // A place in the frame, but the user has left it.
+  await page.evaluate(() => { const b = document.createElement('button'); document.body.prepend(b); b.focus({ preventScroll: true }); scrollTo(0, 0); });
+  await frame.evaluate(() => { globalThis.lies = [[1200, 1230]]; });
+  await still('messages while the focus is on the page');
+  expect(await page.evaluate(() => document.activeElement.tagName)).toBe('BUTTON');
 });

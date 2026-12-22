@@ -15,6 +15,7 @@ import io.jenkins.plugins.buildui.json.Json;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -46,7 +47,8 @@ public final class FormFrom {
 
     static final long CACHE_MILLIS = 10_000;
     static final int CACHE_ENTRIES = 256;
-    static final long TIMEOUT_MILLIS = 20_000;
+    /** How long a caller waits for a read. Not final so that a test can lower it. */
+    static long timeoutMillis = 20_000;
     static final int MAX_PATH_CHARS = 200;
     /** For form.mjs, form.html and form.css; JSON files use the JSON limit. */
     static final int MAX_CODE_BYTES = 512 * 1024;
@@ -154,15 +156,45 @@ public final class FormFrom {
         // One job is one head, and the reader decides per head which revision it trusts, so an
         // untrusted change request's entry (read at the trusted revision) never serves another job.
         String key = job.getFullName() + "\n" + path;
+        QueueWait check = QueueWait.current();
+        CompletableFuture<Cached> reading;
+        if (check == null) {
+            reading = start(key, job, path);
+        } else {
+            reading = check.once(List.of(FormFrom.class, key), () -> QueueWait.bounded(start(key, job, path), timeoutMillis));
+            QueueWait.arrived(reading);
+        }
+        try {
+            return result(reading.get(timeoutMillis, TimeUnit.MILLISECONDS));
+        } catch (TimeoutException e) {
+            throw tooLate(job, path);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new NoAnswerException("formFrom: interrupted while reading '" + path + "'", e);
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof TimeoutException) {
+                throw tooLate(job, path);
+            }
+            throw new IllegalArgumentException("formFrom: could not read '" + path + "' (" + e.getCause().getClass().getSimpleName() + ")", e);
+        }
+    }
+
+    private static NoAnswerException tooLate(Job<?, ?> job, String path) {
+        // The read goes on and fills the cache; the next page load may find it there.
+        return new NoAnswerException("formFrom: reading '" + path + "' from the repository of " + job.getFullName()
+                + " took longer than " + timeoutMillis / 1000 + " s; try again shortly");
+    }
+
+    /** The cached folder, else the read in progress, else a new read. */
+    private static CompletableFuture<Cached> start(String key, Job<?, ?> job, String path) {
         synchronized (CACHE) {
             Cached cached = CACHE.get(key);
             if (cached != null && System.currentTimeMillis() - cached.at() < CACHE_MILLIS) {
-                return result(cached);
+                return CompletableFuture.completedFuture(cached);
             }
         }
-        CompletableFuture<Cached> reading;
         synchronized (READING) {
-            reading = READING.get(key);
+            CompletableFuture<Cached> reading = READING.get(key);
             if (reading == null) {
                 CompletableFuture<Cached> started = CompletableFuture.supplyAsync(() -> load(key, job, path), Computer.threadPoolForRemoting);
                 READING.put(key, started);
@@ -173,18 +205,7 @@ public final class FormFrom {
                 });
                 reading = started;
             }
-        }
-        try {
-            return result(reading.get(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS));
-        } catch (TimeoutException e) {
-            // The read goes on and fills the cache; the next page load may find it there.
-            throw new NoAnswerException("formFrom: reading '" + path + "' from the repository of " + job.getFullName()
-                    + " took longer than " + TIMEOUT_MILLIS / 1000 + " s; try again shortly");
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new NoAnswerException("formFrom: interrupted while reading '" + path + "'", e);
-        } catch (ExecutionException e) {
-            throw new IllegalArgumentException("formFrom: could not read '" + path + "' (" + e.getCause().getClass().getSimpleName() + ")", e);
+            return reading;
         }
     }
 

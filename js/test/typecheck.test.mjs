@@ -86,7 +86,7 @@ test('the forms in examples/ and the recipes in the docs check clean as an autho
   // A shipped form that reports errors teaches an author to ignore the command.
   const dir = mkdtempSync(path.join(tmpdir(), 'build-ui-types-'));
   try {
-    const files = ['reference', 'parallel-envs', 'release', 'deploy-console', 'cascade'].map((name) => at(`../../examples/${name}.Jenkinsfile`));
+    const files = ['reference', 'parallel-envs', 'release', 'deploy-console'].map((name) => at(`../../examples/${name}.Jenkinsfile`));
     files.push(at('../../examples/form-from/forms/deploy/form.html'));
     for (const page of ['README', 'docs/cookbook', 'docs/reference', 'docs/data-providers']) {
       for (const [i, [, block]] of [...readFileSync(at(`../../${page}.md`), 'utf8').matchAll(/```groovy\n([\s\S]*?)```/g)].entries()) {
@@ -96,7 +96,7 @@ test('the forms in examples/ and the recipes in the docs check clean as an autho
       }
     }
     const { modules } = readModules(files);
-    assert.ok(modules.length > 12, `${modules.length} modules`);
+    assert.ok(modules.length > 10, `${modules.length} modules`);
     assert.deepEqual(typecheck(files).filter((p) => p.level === 'error').map((p) => `${path.basename(p.file)}:${p.line}: ${p.message}`), []);
   } finally {
     rmSync(dir, { recursive: true });

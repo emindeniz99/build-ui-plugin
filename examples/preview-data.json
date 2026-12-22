@@ -37,6 +37,12 @@
     ],
     "total": { "branches": 2, "tags": 3 }
   },
+  "versions": {
+    "$cases": [
+      { "args": { "service": "api" }, "answer": { "versions": [{ "name": "1.4.2", "title": "1.4.2 (latest)" }, { "name": "1.4.1", "title": "1.4.1" }] } },
+      { "args": { "service": "web" }, "answer": { "versions": [{ "name": "3.0.0", "title": "3.0.0 (latest)" }, { "name": "2.9.5", "title": "2.9.5" }] } }
+    ]
+  },
   "dataSources": { "providers": ["jenkinsRuns", "gitRefs", "argoCdApp", "dataSources"], "argoCdServers": ["default"] },
   "argoCdApp": {
     "$cases": [

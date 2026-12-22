@@ -95,9 +95,11 @@ const more = 100 < page.total.tags
 
 To make the controller reject a ref that does not exist, mark the property in
 the schema: `{ "type": "string", "x-git-ref": "tag" }` (or `"branch"`, `"any"`,
-`true`). Add `"x-git-repository": "*/tools.git"` to look only in the remotes
+`true`). `schema-form` draws such a property as a list of the job's refs, with no
+other keyword. Add `"x-git-repository": "*/tools.git"` to look only in the remotes
 that glob matches, or `"x-git-repository": "service"` for a declared
-repository; the controller refuses `x-git-repository` without `x-git-ref`.
+repository; the list and the check follow it, and the controller refuses
+`x-git-repository` without `x-git-ref`.
 The form and `buildWithParameters` answer 400 with the reason. A build queued
 another way (a downstream `build` step, a timer, a script) waits in the queue
 while Jenkins lists the refs, and is cancelled before it starts if a ref does
@@ -193,7 +195,7 @@ unclassified:
 | `fields` | `name = /json/pointer` lines, read from each element of the list. Without `items` they are read from each element of an answer that is a list, and from any other answer as one object. A `*` segment takes every element of an array; `~1` stands for a `/` inside a key. Without `fields` the whole answer goes back |
 | `patterns` | `name = regular expression` lines. A placeholder without a line accepts `[A-Za-z0-9._-]{1,100}`. A match gets 50 ms |
 | `cacheSeconds` | How long every viewer gets the same answer. Default 10, also when the field on the page is empty; `0` asks the source on every query |
-| `callsPerMinute` | Optional. The most new calls Jenkins makes to the source in a minute, for all forms together; one signed-in user takes at most half. Over it a query fails with a message that says so, and `ui.watch` tries again later. Default `0`: no limit. An ArgoCD server takes it too |
+| `callsPerMinute` | Optional. The most new calls Jenkins makes to the source in a minute, for all forms together; one signed-in user takes at most half, but at least 1, and callers without a user have no limit of their own. Over it a query fails with a message that says so, and `ui.watch` tries again later. Default `0`: no limit. An ArgoCD server takes it too |
 | `visibleTo` | Optional. The full name of a folder or job, for example `team-a`. Only people with Job/Read on it can query the source. Empty: everyone with Overall/Read |
 
 How Jenkins sends each kind of credential:
@@ -296,6 +298,39 @@ The Java API is beta until 1.0: it may change in a 0.x release, and a plugin
 that uses it opts in with `<useBeta>true</useBeta>`.
 
 ## Coming from Git Parameter
+
+A tag parameter needs no form code. This one:
+
+```text
+gitParameter(name: 'TAG', type: 'PT_TAG', tagFilter: 'v1.*',
+  sortMode: 'DESCENDING_SMART', defaultValue: 'v1.0.0')
+```
+
+becomes:
+
+```groovy
+uiParameter(
+  name: 'RELEASE',
+  schema: '''{
+    "type": "object",
+    "required": ["tag"],
+    "additionalProperties": false,
+    "properties": {
+      "tag": {"type": "string", "title": "Tag", "x-git-ref": "tag",
+        "x-enum-from": {"query": "gitRefs", "args": {"tags": "v1.*", "sort": "version-desc", "limit": 1000},
+          "items": "/tags", "value": "/name"}}
+    }
+  }''',
+  defaultJson: '{"tag": "v1.0.0"}')
+```
+
+`params.TAG` in the Pipeline becomes `readUiParameter('RELEASE').tag`.
+`x-git-ref` alone lists the tags too, up to 1000 and the newest version
+first; `x-enum-from` next to it adds the filter. Keep `limit`: without it the
+answer stops at 200 tags. The controller checks
+`x-git-ref` and not the filter, so it accepts any tag the repository has, also
+one that `v1.*` leaves out. Add a `pattern` to refuse those. The arguments in
+the table below work in `args` as they do in `ui.query`.
 
 `GitParameterParityTest` asks Git Parameter 462.463 and `gitRefs` for the
 refs of one job with the settings below, and compares both lists entry by
