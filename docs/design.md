@@ -1381,8 +1381,9 @@ JenkinsRule on Jenkins 2.541.1, Git plugin 5.10.1, scm-api 728, git 2.43.0,
 ## 15. Local preview and module types (Tested)
 
 The RFC asks for local preview and editor checking. `js/test/preview.test.mjs`
-(10 Node tests), `js/preview/preview.spec.mjs` (3 Chromium tests, no Jenkins)
-and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
+and `js/test/typecheck.test.mjs` (Node) and the specs in `js/preview/`
+(Playwright, no Jenkins) cover this section. CI runs the specs in Chromium,
+Firefox and WebKit.
 
 ### Mechanism
 
@@ -1395,7 +1396,19 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
 - It reads Jenkinsfiles and `formFrom` folders through the checker's exported
   functions (`tokenize`, `findCalls`, `splitHtml`, `readFormFolder`,
   `parseJson`, `checkSchema`), and joins the parts as `FormCode.of` does. The
-  checker and the preview keep one copy of each rule.
+  checker, the preview and `typecheck` keep one copy of each rule.
+- `splitHtml` is a second copy of `SingleFileHtml.java`, so one file of cases
+  (`src/test/resources/.../SingleFileHtmlTest/cases.json`: input, and the
+  three parts or the exact error) is read by `SingleFileHtmlTest` and by
+  `check.test.mjs`. The two disagreed before: on which of two mistakes comes
+  first, on characters that Java's `trim` and `\s` and JavaScript's count
+  differently (a no-break space, a control character), on a `$` that Java
+  matches before a line's end, and on `</ſcript` (U+017F) and `</scrıpt`,
+  which Java took for the end of a script and a browser does not. The last
+  two were the controller's mistakes. A throwaway fuzz run on 2026-12-22 fed
+  both sides 400,000 random inputs of tags, quotes, comments and such
+  characters, twice: 23,505 of the first 400,000 differed from the old Java,
+  none from the new.
 - `js/preview/schema.mjs` ports `Schema.validate` with the same keyword
   order, JSON Pointers and messages. The JSON limits come from the checker's
   `parseJson`. Differences: JavaScript regular expressions with no time
@@ -1426,16 +1439,24 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
   of the warning. A sandboxed form makes its JSON inside the frame, so the
   page never sees its argument and shows no such line.
 - `host.js` catches what a form throws while it loads and hands the Error to
-  `console.error` only, so the page script wraps that too. It reads the line
-  of the module from the stack (the frame of `/build-ui/<key>.mjs`) and posts
-  it to the server, which adds the line of the Jenkinsfile on which the
-  module's string starts, as the checker does for a syntax error, and prints
-  `Jenkinsfile:<line>`. The server gives a Jenkinsfile line only when the
-  string's lines are the module's: no backslash at a line's end, as many
-  line breaks in the source as in the value, and no line terminator that
-  only JavaScript counts (a lone `\r`, U+2028, U+2029). Otherwise it names
-  the module's line. The controller serves the module as written, without
+  `console.error` only, so the page script wraps that too. It reads the
+  module's line and column from the stack (the frame of
+  `/build-ui/<key>.mjs`) and posts them to the server, which prints
+  `Jenkinsfile:<line>`. The controller serves the module as written, without
   trimming (`FormCode.of`), so the browser counts the same lines on Jenkins.
+- A place in a module becomes a place in the Jenkinsfile through one
+  function, `sourceOffset`: the tokenizer notes where each escape made the
+  string shorter than its source. `check` (syntax errors), `typecheck` and
+  the preview's thrown errors use it, so `\n` inside quotes and a backslash
+  at a line's end no longer shift them. Before, `check` counted lines in the
+  module and named the wrong Jenkinsfile line for those.
+- `client.css` defines the `:root` variables of Jenkins 2.541.1 that
+  `jenkins-look.css`, the runtimes, the examples and the docs use, and under
+  `data-theme="dark"`, the attribute the Dark Theme plugin sets, that
+  plugin's values (652). A Node test fails when one of those files uses a
+  variable the preview lacks. Without them a form fell back to the light
+  values of `jenkins-look.css` while the page followed a dark system: white
+  text on a white field.
 - The server listens on loopback only and answers 403 to a Host header other
   than `127.0.0.1`, `localhost` or `[::1]` with its port. A loopback bind alone
   does not stop DNS rebinding.
@@ -1452,9 +1473,26 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
   another repository. `MountFor<id, Value>` maps a runtime id to its
   `runtime` type. `ui.query` has one overload per shipped provider, and the
   catch-all overload refuses those ids, so their arguments stay checked.
+  For a wrong argument TypeScript explains both overloads; `typecheck`
+  prints the first one's reason only.
 - `pnpm typecheck` runs the TypeScript 6.0.3 compiler API with `checkJs` and
   `strict: false`. TypeScript 6 defaults to strict; with it all four example
   modules failed (implicit `any` parameters, `useState([])` typed `never[]`).
+- A module in a Jenkinsfile or a `form.html` has no file for TypeScript to
+  read, so `typecheck` gives the compiler a virtual one next to the real
+  file, named `<file>#<n>.mjs`, which holds the text the checker extracted.
+  It puts `/** @type {import("...").MountFor<"<runtime>">} */` in front of
+  the default export, or of the function or variable that export names,
+  unless the module types it itself, and maps each error back. A module
+  whose text Groovy makes (a variable, a method call, a GString) gets a
+  warning, and a run that checked no module exits 1, so a green CI step
+  cannot hide that nothing was read.
+- The types follow the forms people write: the examples and the recipes of
+  the docs must pass (`typecheck.test.mjs`). For that, `enum`, `const`,
+  `default` and `examples` in `JsonSchema` are `any`, since a union with
+  `boolean` refused `schema.properties[x].enum.map(...)`, and the object an
+  Alpine `data` factory returns has `this` of type `any`, because Alpine adds
+  its own members to it.
 
 ### Measured (2026-10-27, Node 24.22.1, Chromium from Playwright 1.56.1)
 
@@ -1465,18 +1503,30 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
 - Under the preview's CSP, `new Function()` in a module threw, the page
   listed `script-src blocked eval`, and the server logged the report.
 
+### Measured (2026-12-22, Chromium, Jenkins 2.541.1)
+
+- One `schema-form` parameter and `examples/reference.Jenkinsfile`, on a
+  local Jenkins and in the preview, light and with the Dark Theme plugin's
+  stylesheet: font size, colour, background, border, radius, padding, height
+  and weight of the input, select, textarea, fieldset and label are equal.
+  Before the variables, text was 15 px against 14 px. The column stays
+  narrower (691 px against 780 px in a 1200 px window). The same variables
+  in Jenkins 2.580.3 differ in border width and colour, alert backgrounds
+  and the table radius.
+- `typecheck` on the 14 modules of the examples and the docs took 2.3 s.
+
 ### Limits
 
-- The preview loads no Jenkins stylesheet and shows `uiParameter` forms only;
+- The preview loads no stylesheet of Jenkins itself, so its classes
+  (`jenkins-table`) have no style, and shows `uiParameter` forms only;
   `ui.job` is `preview`.
 - The value check takes the data file's `gitRefs` answers for the job's
   repository: a ref missing from a fixture that lists only some refs is
-  refused here and accepted on Jenkins. Its `pattern` can disagree with
+  refused here and accepted on Jenkins, and the message says so. Its `pattern` can disagree with
   Java's on syntax that only one of them accepts.
-- No test compares the preview's split with `SingleFileHtml` on the same
-  input. Both follow the rules in section 14, and the checker tests pin the
-  JavaScript side.
-- Only Chromium ran the browser tests.
+- `typecheck` reads no markup, no `html` template attributes and no Alpine
+  expressions, and takes `ui.value` for `any` unless the module names a
+  value type.
 
 ## 16. gitRefs, Git Parameter parity and other plugins (Tested)
 

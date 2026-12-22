@@ -142,6 +142,7 @@ registers it; *Build with Parameters* shows the form from the second run on.
 ```bash
 pnpm --dir js install   # once; the checker needs esbuild
 pnpm --dir js check path/to/Jenkinsfile
+pnpm --dir js typecheck path/to/Jenkinsfile
 pnpm --dir js preview examples/reference.Jenkinsfile \
   --data examples/preview-data.json
 ```
@@ -153,7 +154,9 @@ need no clone and no pnpm: its `build-ui-tools.tar.gz` holds `check`,
 `preview` and `typecheck` for Node 22.13 or newer and npm
 ([In your own repository](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/tools.md#in-your-own-repository)).
 
-`check` reports mistakes with Jenkinsfile line numbers. `preview` shows each `uiParameter` of the file at
+`check` reports mistakes with Jenkinsfile line numbers. `typecheck` does the
+same for the types in a form's JavaScript, such as a misspelt field of
+`ui`. `preview` shows each `uiParameter` of the file at
 `http://127.0.0.1:4380/`, with no Jenkins and no build, next to its JSON
 value and the answer the controller would give.
 [Check, preview and type-check a form](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/tools.md) says what each tool

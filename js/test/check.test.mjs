@@ -477,6 +477,19 @@ export default function mount({ root, ui }) { root.onchange = () => ui.setValue(
   assert.match(p[0].message, /^uiParameter 'C': module: /);
 });
 
+test('a syntax error in a module is reported at its own line and column in the Jenkinsfile', async () => {
+  // The line was counted in the module and the column taken from it: 3:1 for the first call, whose error is on line 1.
+  const src = String.raw`uiParameter(name: 'A', module: 'export default function mount({ ui }) {\n  ui.setValue(1\n}')
+uiParameter(name: 'B', module: '''export default function mount({ ui }) { ui.setValue(1 @}''')
+uiParameter(name: 'C', html: '''<p title="\\">x</p>\
+<script type="module">/* é𝒳 */ export default ({ ui }) => ui.setValue("\'" @)</script>''')
+`;
+  const problems = errors(await checkSource(src));
+  assert.deepEqual(problems.map((p) => [p.message.slice(0, 15), p.line, src.split('\n')[p.line - 1].slice(p.column - 1)[0]]), [
+    ["uiParameter 'A'", 1, '}'], ["uiParameter 'B'", 2, '@'], ["uiParameter 'C'", 4, '@'],
+  ]);
+});
+
 test('single-file html refuses what would not run: classic and src scripts, two modules, handlers, module twice', async () => {
   const messages = async (src) => errors(await checkSource(src)).map((x) => x.message.replace(/^uiParameter '\w': /, '').split(';')[0]);
   assert.deepEqual(await messages(`uiParameter(name: 'A', html: '<script>go()</script>')`),
@@ -504,6 +517,16 @@ export default function mount({ root, ui }) { root.firstChild.textContent = ui.v
     ["uiPanel 'B': html has a <script type=\"module\"> and the form has module too"]);
   assert.deepEqual(await messages(`uiPanel(title: 'C', html: '<script type="module">export default () => { nope( }</script>')`).then((m) => m.map((x) => x.split(':').slice(0, 2).join(':'))),
     ["uiPanel 'C': module"]);
+});
+
+test('splitHtml splits and refuses the shared cases as SingleFileHtml.java does', () => {
+  // SingleFileHtmlTest.java reads the same file. The controller stops at the first error, so that one is compared.
+  const cases = JSON.parse(readFileSync(new URL('../../src/test/resources/io/jenkins/plugins/buildui/SingleFileHtmlTest/cases.json', import.meta.url), 'utf8'));
+  assert.ok(cases.length > 40);
+  for (const { name, input, ...expected } of cases) {
+    const { module, html, css, errors } = splitHtml(input, 'html');
+    assert.deepEqual(errors.length ? { error: errors[0] } : { module, html, css }, expected, name);
+  }
 });
 
 test('splitHtml matches the controller: styles join in order, comments keep their scripts', () => {

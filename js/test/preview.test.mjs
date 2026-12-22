@@ -408,7 +408,7 @@ test('the verdict checks x-git-ref against the data file\'s gitRefs answers, and
     { answer: { branches: [{ name: 'dev', sha: 'c', repository: 'https://git.example.com/tools.git' }], tags: [], total: { branches: 1, tags: 0 } } },
   ] } };
   const verdict = (value, f = fixtures, source = 'data.json') => valueVerdict(param, JSON.stringify(value), f, source);
-  const by = ', going by the gitRefs answers in data.json';
+  const by = ', going by the gitRefs answers in data.json. Jenkins asks the repository itself; if the ref exists there, add it to data.json';
 
   // Every case's answer counts; a case that fails gives nothing.
   assert.deepEqual(verdict({ branch: 'dev', tag: 'v1.0.0', any: 'main', tools: 'dev', list: ['main', 'dev'], 'a/b': 'main', extra: 'v1.0.0' }),
@@ -452,7 +452,7 @@ test('the verdict checks x-git-ref against the data file\'s gitRefs answers, and
   try {
     await withPreview({ target, data: path.join(examples, 'preview-data.json') }, async ({ url }) => assert.deepEqual(await ask(url), { errors: [], notes: [] }));
     await withPreview({ target, data: path.join(dir, 'gone.json') }, async ({ url }) => assert.deepEqual(await ask(url), {
-      errors: ["/baseTag: 'v1.0.0' is not a tag of the repository, going by the gitRefs answers in gone.json"], notes: [],
+      errors: ["/baseTag: 'v1.0.0' is not a tag of the repository, going by the gitRefs answers in gone.json. Jenkins asks the repository itself; if the ref exists there, add it to gone.json"], notes: [],
     }));
     await withPreview({ target }, async ({ url }) => assert.deepEqual((await ask(url)).notes, [
       "/branch: x-git-ref is not checked here, because the preview has no data file (--data). Jenkins refuses a branch that the job's repository does not have",
@@ -587,7 +587,7 @@ test('a page on another site cannot POST to the preview, and no request writes c
   });
 });
 
-test('a module line becomes a Jenkinsfile line only when the lines of the literal are the lines of the module', async () => {
+test('a line and column of a module become the line of the Jenkinsfile, whatever the lines of the literal are', async () => {
   // A wrong line sends the author to the wrong statement, which is worse than no line.
   const dir = tempDir({
     Jenkinsfile: [
@@ -597,6 +597,10 @@ test('a module line becomes a Jenkinsfile line only when the lines of the litera
       "}''')",
       // \n inside the quotes is one Jenkinsfile line and two module lines.
       "uiParameter(name: 'ESCAPED', module: 'const a = 1\\nexport default function mount() { throw new Error(a) }')",
+      // A backslash at the end of a line makes one module line of two Jenkinsfile lines.
+      "uiParameter(name: 'JOINED', html: '''<p>x</p>\\",
+      '<script type="module">const a = 1; \\',
+      "export default function mount() { throw new Error(a) }</script>''')",
       '',
     ].join('\n'),
   });
@@ -609,19 +613,25 @@ test('a module line becomes a Jenkinsfile line only when the lines of the litera
         return res.status === 200 ? (await res.json()).at : res.status;
       };
       // Line 1 of the module is what follows the opening quotes; the throw is on its line 3.
-      assert.equal(await report({ name: 'EXACT', message: 'x', line: 3 }), 'Jenkinsfile:3');
-      assert.equal(await report({ name: 'EXACT', message: 'x', line: 99 }), null, 'a line the module does not have');
-      assert.equal(await report({ name: 'EXACT', message: 'not from the module', line: 0 }), null);
-      assert.equal(await report({ name: 'ESCAPED', message: '1', line: 2 }), null);
+      assert.equal(await report({ name: 'EXACT', message: 'x', line: 3, column: 9 }), 'Jenkinsfile:3');
+      assert.equal(await report({ name: 'EXACT', message: 'x', line: 99, column: 1 }), null, 'a line the module does not have');
+      assert.equal(await report({ name: 'EXACT', message: 'x', line: 'a', column: {} }), null);
+      assert.equal(await report({ name: 'EXACT', message: 'not from the module' }), null);
+      assert.equal(await report({ name: 'ESCAPED', message: '1', line: 2, column: 35 }), 'Jenkinsfile:5');
+      assert.equal(await report({ name: 'JOINED', message: '1', line: 1, column: 5 }), 'Jenkinsfile:7');
+      assert.equal(await report({ name: 'JOINED', message: '1', line: 1, column: 48 }), 'Jenkinsfile:8');
       assert.equal(await report({ name: 'NOPE', message: 'x', line: 1 }), 404);
       assert.deepEqual(logged.splice(0), [
         'Jenkinsfile:3: EXACT: this form could not load: x',
         'EXACT: this form could not load: x',
+        'EXACT: this form could not load: x',
         'EXACT: this form could not load: not from the module',
-        'ESCAPED: this form could not load: 1 (line 2 of its module)',
+        'Jenkinsfile:5: ESCAPED: this form could not load: 1',
+        'Jenkinsfile:7: JOINED: this form could not load: 1',
+        'Jenkinsfile:8: JOINED: this form could not load: 1',
       ]);
       // The message is the form's own text, and the endpoint is a POST like the others.
-      await report({ name: 'EXACT', message: 'a\nFAKE LINE\u001b[2K', line: 3 });
+      await report({ name: 'EXACT', message: 'a\nFAKE LINE\u001b[2K', line: 3, column: 1 });
       assert.deepEqual(logged.splice(0), ['Jenkinsfile:3: EXACT: this form could not load: a?FAKE LINE?[2K']);
       assert.equal(await report({ name: 'EXACT', message: 'x', line: 3 }, 'https://evil.example'), 403);
       assert.deepEqual(logged, []);
@@ -707,4 +717,31 @@ test('preview --help prints the usage and every option, and exits 0', async () =
   assert.equal(wrong.status, 2);
   assert.match(wrong.stderr, /^Unknown option '--nope'/);
   assert.ok(wrong.stderr.endsWith(`\n${USAGE}\n`), wrong.stderr);
+});
+
+test('the preview defines every Jenkins variable that the plugin\'s own look, runtimes, examples and docs use', () => {
+  // A variable the preview lacks falls back in silence, so the form looks right here and different on Jenkins.
+  const defined = new Set(readFileSync(at('../preview/client.css'), 'utf8').match(/--[\w-]+(?=:)/g));
+  const files = ['src/main/webapp/jenkins-look.css', 'src/main/webapp/host.js', 'js/runtimes/schema-form.mjs', 'docs/cookbook.md', 'docs/reference.md',
+    'examples/form-from/forms/deploy/form.html', ...['reference', 'parallel-envs', 'release', 'deploy-console', 'cascade'].map((name) => `examples/${name}.Jenkinsfile`)];
+  let used = 0;
+  for (const file of files) {
+    const text = readFileSync(at(`../../${file}`), 'utf8');
+    const own = new Set(text.match(/--[\w-]+(?='?\s*:)/g));
+    const names = [...new Set([...text.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]))].filter((name) => !own.has(name));
+    used += names.length;
+    assert.deepEqual(names.filter((name) => !defined.has(name)), [], file);
+  }
+  assert.ok(used > 30, `${used} uses found`);
+});
+
+test('a preview on a port that is in use says how to pick another', async () => {
+  const { spawnSync } = await import('node:child_process');
+  // It printed "listen EADDRINUSE: address already in use 127.0.0.1:4380", which names no way out.
+  await withPreview({ target: path.join(examples, 'reference.Jenkinsfile') }, async ({ url }) => {
+    const { port } = new URL(url);
+    const second = spawnSync(process.execPath, [at('../preview/server.mjs'), path.join(examples, 'reference.Jenkinsfile'), '--port', port], { encoding: 'utf8' });
+    assert.equal(second.status, 1);
+    assert.match(second.stderr, new RegExp(`^preview: port ${port} is in use, perhaps by another preview; pass --port N, or --port 0 for a free one\n`));
+  });
 });

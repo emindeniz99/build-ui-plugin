@@ -198,8 +198,7 @@ test('an error thrown while a form loads is named with the line of the Jenkinsfi
     '}',
     "</script>''')",
     "    uiParameter(name: 'FOLDER', runtime: 'none', formFrom: 'forms/bad')",
-    // A backslash at the line's end joins two lines in Groovy, so the literal's lines are not the module's:
-    // the preview names the module's line and no Jenkinsfile line, which could be wrong.
+    // A backslash at the line's end joins two lines in Groovy, so the literal's lines are not the module's.
     "    uiParameter(name: 'JOINED', runtime: 'none', module: '''\\",
     'const a = 1 + \\',
     '  1',
@@ -220,9 +219,9 @@ test('an error thrown while a form loads is named with the line of the Jenkinsfi
     await expect(thrown('INLINE')).toHaveText(`The form threw this error at Jenkinsfile:${lineOf('boom inline')}.`);
     await expect(thrown('ONE_FILE')).toHaveText(`The form threw this error at Jenkinsfile:${lineOf('noSuchFunction')}.`);
     await expect(thrown('FOLDER')).toHaveText('The form threw this error at forms/bad/form.mjs:3.');
-    await expect(thrown('JOINED')).toHaveText('The form threw this error at line 3 of its module.');
+    await expect(thrown('JOINED')).toHaveText(`The form threw this error at Jenkinsfile:${lineOf('boom joined')}.`);
     await expect.poll(() => [...logged].sort()).toEqual([
-      'JOINED: this form could not load: boom joined (line 3 of its module)',
+      `Jenkinsfile:${lineOf('boom joined')}: JOINED: this form could not load: boom joined`,
       // The engine words the TypeError; WebKit 27 adds where it happened (CI run 48667827262).
       `Jenkinsfile:${lineOf('noSuchFunction')}: ONE_FILE: this form could not load: root.noSuchFunction is not a function${
         browserName === 'webkit' ? ". (In 'root.noSuchFunction()', 'root.noSuchFunction' is undefined)" : ''}`,
@@ -345,7 +344,7 @@ test('the release example shows the tag it submits: with the shipped data, and w
       // The verdict agrees with the form: Jenkins would refuse this value.
       await expect(panel).toHaveAttribute('data-valid', 'false');
       await expect(panel.locator('.preview-verdict')).toHaveText('The controller would refuse this value:');
-      await expect(panel.locator('.preview-errors li')).toHaveText(["/baseTag: 'v1.0.0' is not a tag of the repository, going by the gitRefs answers in gone.json"]);
+      await expect(panel.locator('.preview-errors li')).toHaveText(["/baseTag: 'v1.0.0' is not a tag of the repository, going by the gitRefs answers in gone.json. Jenkins asks the repository itself; if the ref exists there, add it to gone.json"]);
       await expect(form.locator('#branch-gone')).toHaveCount(0);
       await expect(form.locator('.review')).not.toContainText('Builds');
       await baseTag.selectOption('v2.0.0');
@@ -361,8 +360,7 @@ test('the release example shows the tag it submits: with the shipped data, and w
 });
 
 // A 22rem field inside a label that is as wide as its content held the whole form at 22rem, so a
-// phone cut off the right-hand cards. The preview's rem is 15 px and its column at 375 px is 343 px,
-// which the 330 px of the old forms still fit, so 320 px is the width that failed here.
+// phone cut off the right-hand cards. The preview's column is 343 px wide at 375 px.
 test('the example forms fit a phone: nothing reaches past the form at 375 px or 320 px', async ({ page }) => {
   const forms = {
     'deploy-console': ['[data-env="staging"] .when', 'ref'],
@@ -374,7 +372,7 @@ test('the example forms fit a phone: nothing reaches past the form at 375 px or 
     await show(page, example(name), async () => {
       await expect(page.locator(loaded)).toBeVisible();
       // On a wide screen the field keeps its 22rem.
-      await expect(page.locator(`input[name="${field}"]`)).toHaveCSS('width', '330px');
+      await expect(page.locator(`input[name="${field}"]`)).toHaveCSS('width', '352px');
       for (const width of [375, 320]) {
         await page.setViewportSize({ width, height: 800 });
         const past = await page.locator('.build-ui-root').evaluate((host) => {
@@ -424,6 +422,56 @@ test('the example forms show what is selected and where the focus is without col
   await show(page, example('parallel-envs'), async () => {
     await expect(page.locator('.switch input')).toHaveCSS('border-top-style', 'solid');
   });
+});
+
+// Without Jenkins's theme variables a form fell back to the light theme's values in jenkins-look.css, while the page
+// followed a dark system: a text field showed white text on white.
+test('a form sees the variables of Jenkins\'s light and dark theme, and the switch is remembered', async ({ page }) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'build-ui-preview-e2e-'));
+  const fields = '<input id="text" value="main"><div id="card" style="color: var(--text-color); background: var(--card-background)">x</div>';
+  writeFileSync(path.join(dir, 'Jenkinsfile'), [false, true].map((sandbox) =>
+    `uiParameter(name: 'F${sandbox}', sandbox: ${sandbox}, runtime: 'none', html: '${fields}<script type="module">export default () => {}</script>')\n`).join(''));
+  // Luminance of an element's text and background, read off a canvas, which every engine turns into sRGB.
+  const looks = (locator) => locator.evaluate((el) => {
+    const light = (color) => {
+      const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      c.fillStyle = color;
+      c.fillRect(0, 0, 1, 1);
+      const [r, g, b] = [...c.getImageData(0, 0, 1, 1).data].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const { color, backgroundColor } = getComputedStyle(el);
+    const [text, back] = [light(color), light(backgroundColor)];
+    return { theme: back < 0.05 ? 'dark' : back > 0.9 ? 'light' : `background ${backgroundColor}`,
+      readable: (Math.max(text, back) + 0.05) / (Math.min(text, back) + 0.05) >= 4.5 };
+  });
+  const expectTheme = async (theme) => {
+    const forms = [page.locator('.build-ui-root[data-sandbox="false"]'), page.frameLocator('.build-ui-root iframe')];
+    for (const [i, form] of forms.entries()) {
+      for (const field of ['#text', '#card']) {
+        await expect(form.locator(field)).toBeVisible();
+        await expect.poll(() => looks(form.locator(field)), `${field} ${i ? 'in the sandboxed form' : ''}`).toEqual({ theme, readable: true });
+      }
+    }
+    await expect.poll(() => looks(page.locator('body'))).toEqual({ theme, readable: true });
+  };
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const { preview, problems } = await open(page, { target: path.join(dir, 'Jenkinsfile') });
+  try {
+    const dark = page.getByLabel('Dark theme');
+    await expect(dark).toBeChecked();
+    await expectTheme('dark');
+    // A sandboxed form's frame copies the theme when it loads, so the switch reloads the page.
+    await dark.click();
+    await expectTheme('light');
+    await page.reload();
+    await expect(dark).not.toBeChecked();
+    await expectTheme('light');
+    expect(problems, problems.join('\n')).toEqual([]);
+  } finally {
+    await preview.close();
+    rmSync(dir, { recursive: true });
+  }
 });
 
 test('formFrom folder: form.html renders split under CSP, and an edit reloads the page', async ({ page }) => {
