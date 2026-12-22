@@ -524,7 +524,9 @@ job, or under the paused build for an `input` step; every client that does
 not ask for `text/html` (a script, `curl`) gets one line of plain text. The
 page shows the first 2000 characters of a longer reason. A `formFrom` value queued another way (a `build` step,
 a timer, a script) waits in the queue while the controller reads
-`schema.json`, as for `x-git-ref` below, and is cancelled if it fails.
+`schema.json`, as for `x-git-ref` below, and is cancelled if it fails. When
+the repository does not answer, the build stays in the queue with the
+reason and is checked again every 30 seconds, for up to 10 minutes.
 
 A build that is refused or cancelled in the queue leaves no build behind, so
 the job's page lists it under *Builds that did not start*: the last five,

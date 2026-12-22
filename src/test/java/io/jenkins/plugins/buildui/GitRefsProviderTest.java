@@ -65,6 +65,7 @@ import org.jenkinsci.plugins.workflow.job.WorkflowJob;
 import org.jenkinsci.plugins.workflow.job.WorkflowRun;
 import org.jenkinsci.plugins.workflow.support.steps.input.InputAction;
 import org.jenkinsci.plugins.workflow.support.steps.input.InputStepExecution;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -110,6 +111,13 @@ class GitRefsProviderTest {
         gitIn(tools, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "first");
         gitIn(tools, "branch", "hotfix/1");
         gitIn(tools, "tag", "tools-2.0");
+    }
+
+    private static final long GIVE_UP_MILLIS = RefGuard.giveUpMillis;
+
+    @AfterEach
+    void restoreTheWait() {
+        RefGuard.giveUpMillis = GIVE_UP_MILLIS;
     }
 
     private static void git(String... args) throws Exception {
@@ -563,6 +571,7 @@ class GitRefsProviderTest {
     void aSlowGitServerHoldsOnlyItsOwnBuildAndNotTheWholeQueue(JenkinsRule j) throws Exception {
         // Jenkins asks QueueDecisionHandlers while it holds the lock for the whole queue. Listing refs
         // there let one slow or unreachable Git server stop every job on the controller from scheduling.
+        RefGuard.giveUpMillis = 0;
         ScheduledExecutorService closer = Executors.newSingleThreadScheduledExecutor();
         List<Socket> held = new CopyOnWriteArrayList<>();
         try (ServerSocket tarpit = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
@@ -598,7 +607,7 @@ class GitRefsProviderTest {
 
             held.forEach(GitRefsProviderTest::close);
             tarpit.close();
-            // The refs cannot be listed, so the build is cancelled and never starts.
+            // The refs cannot be listed, so the build never starts. RefGuardTest covers the wait before it is cancelled.
             assertThrows(CancellationException.class, () -> queued.get(60, TimeUnit.SECONDS));
             assertNull(slow.getLastBuild());
         } finally {
@@ -616,6 +625,7 @@ class GitRefsProviderTest {
         waitFor(() -> GitRefsProvider.listingsRunning() == 0, () -> GitRefsProvider.listingsRunning() + " listings of earlier tests still run");
         int places = GitRefsProvider.MAX_LISTINGS;
         int half = places / 2;
+        RefGuard.giveUpMillis = 0;
         List<Socket> held = new CopyOnWriteArrayList<>();
         List<QueueTaskFuture<FreeStyleBuild>> onTheHungServer = new ArrayList<>();
         try (ServerSocket tarpit = new ServerSocket(0, 100, InetAddress.getLoopbackAddress())) {

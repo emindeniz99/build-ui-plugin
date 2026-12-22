@@ -96,9 +96,11 @@ that glob matches; the controller refuses `x-git-repository` without
 `x-git-ref`. The form and `buildWithParameters` answer 400 with the reason. A
 build queued another way (a downstream `build` step, a timer, a script) waits
 in the queue while Jenkins lists the refs, and is cancelled before it starts
-if a ref does not exist or the refs cannot be listed; the reason goes to the
-controller log and onto the job's page. A slow Git server holds only that
-build, not the queue. A job
+if a ref does not exist; the reason goes to the controller log and onto the
+job's page. When the Git server does not answer, the build stays in the queue
+with the reason, Jenkins asks again every 30 seconds, and it cancels the build
+after 10 minutes without an answer. A slow Git server holds only that build,
+not the queue. A job
 that has not checked out yet has no refs to compare with, so the check waits
 for its first checkout; `defaultJson` is checked when a build uses it.
 

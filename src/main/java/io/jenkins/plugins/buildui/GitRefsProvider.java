@@ -297,16 +297,23 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
             return refs;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalArgumentException("interrupted while listing " + withoutUserInfo(url), e);
+            throw new NoAnswerException("interrupted while listing " + withoutUserInfo(url), e);
         } catch (Exception e) {
             // The message goes to the browser: the URL without its user and password, and words built here. The
             // messages of JGit and the JDK can quote the URL with its token, so none of their text goes along.
             // Nor does the credential's ID: Item/Build and, on the job page's list of refused builds, Item/Read see
             // this text, and neither may read the job's configuration.
-            throw new IllegalArgumentException("could not list refs of " + withoutUserInfo(url) + reason(e)
-                    + (missing ? "; the job's credential for this remote is missing or not usable by this build" : ""), e);
+            String reason = reason(e);
+            String message = "could not list refs of " + withoutUserInfo(url) + reason
+                    + (missing ? "; the job's credential for this remote is missing or not usable by this build" : "");
+            // The server said no: asking again changes nothing. Anything else may pass, so a queued build waits for it.
+            throw reason.equals(AUTHENTICATION_FAILED) || reason.equals(NOT_A_REPOSITORY)
+                    ? new IllegalArgumentException(message, e) : new NoAnswerException(message, e);
         }
     }
+
+    private static final String AUTHENTICATION_FAILED = ": authentication failed";
+    private static final String NOT_A_REPOSITORY = ": not a Git repository";
 
     /**
      * Why a listing failed, in plain words that hold nothing of the
@@ -328,7 +335,7 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
                 return ": could not connect";
             }
             if (t instanceof NoRemoteRepositoryException) {
-                return ": not a Git repository";
+                return NOT_A_REPOSITORY;
             }
             if (t.getMessage() != null) {
                 said.append(' ').append(t.getMessage().toLowerCase(Locale.ROOT));
@@ -340,7 +347,7 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
         String text = said.toString();
         if (text.contains("not authorized") || text.contains("authentication") || text.contains("auth fail")
                 || text.contains("401 unauthorized") || text.contains("permission denied (publickey")) {
-            return ": authentication failed";
+            return AUTHENTICATION_FAILED;
         }
         if (text.contains("unknown host") || text.contains("unknownhost") || text.contains("could not resolve host")) {
             return ": unknown host";
@@ -350,7 +357,7 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
             return ": could not connect";
         }
         if (text.contains("not found") || text.contains("not a git repository") || text.contains("does not appear to be a git repository")) {
-            return ": not a Git repository";
+            return NOT_A_REPOSITORY;
         }
         return " (" + innermost.getClass().getSimpleName() + ")";
     }
@@ -390,6 +397,11 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
                 oldestFirst.remove();
             }
         }
+    }
+
+    /** Lets the next asker ask again, as {@link SharedCalls#FAILURE_MILLIS} passing does. For tests. */
+    static void forgetFailures() {
+        LISTINGS.forgetFailures();
     }
 
     /** Listings in flight that askers still share. For tests. */

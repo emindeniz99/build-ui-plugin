@@ -163,7 +163,8 @@ final class SharedCalls<T> {
         }
     }
 
-    private record Failure(long at, String message) {}
+    /** {@code noAnswer}: a {@link NoAnswerException}, which it stays for whoever asks while it is remembered. */
+    private record Failure(long at, String message, boolean noAnswer) {}
 
     /** Places taken by waiting requests: "" for all, "u:name" per user, "s:what" per server. */
     private static final Map<String, Integer> WAITING = new HashMap<>();
@@ -235,7 +236,7 @@ final class SharedCalls<T> {
             Failure failed = failures.get(key);
             if (failed != null) {
                 if (now - failed.at() < FAILURE_MILLIS) {
-                    throw new IllegalArgumentException(failed.message());
+                    throw failed.noAnswer() ? new NoAnswerException(failed.message()) : new IllegalArgumentException(failed.message());
                 }
                 failures.remove(key);
             }
@@ -273,11 +274,14 @@ final class SharedCalls<T> {
                 late(mine, what, bound);
             }
             // The call goes on; its answer or its failure is there for whoever asks next.
-            throw new IllegalArgumentException(what + " took longer than " + bound / 1000 + " s; try again shortly");
+            throw new NoAnswerException(what + " took longer than " + bound / 1000 + " s; try again shortly");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalArgumentException("interrupted while " + what, e);
+            throw new NoAnswerException("interrupted while " + what, e);
         } catch (ExecutionException e) {
+            if (e.getCause() instanceof NoAnswerException reason) {
+                throw new NoAnswerException(reason.getMessage(), reason);
+            }
             if (e.getCause() instanceof IllegalArgumentException reason) {
                 throw new IllegalArgumentException(reason.getMessage(), reason);
             }
@@ -380,7 +384,7 @@ final class SharedCalls<T> {
             if (!mine.givenUp && failure instanceof IllegalArgumentException reason) {
                 // Insertion order decides what goes first, so a key that fails again moves to the end.
                 failures.remove(key);
-                failures.put(key, new Failure(System.currentTimeMillis(), String.valueOf(reason.getMessage())));
+                failures.put(key, new Failure(System.currentTimeMillis(), String.valueOf(reason.getMessage()), reason instanceof NoAnswerException));
                 if (reason instanceof Declined) {
                     LOGGER.fine(() -> oneLine(what + " was told: " + reason.getMessage()));
                     answered(what);

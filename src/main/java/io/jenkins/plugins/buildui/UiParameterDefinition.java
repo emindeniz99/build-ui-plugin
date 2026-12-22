@@ -350,29 +350,41 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
      * the value against it before the build starts.
      */
     public List<String> errorsFor(String json, @CheckForNull Job<?, ?> job) {
+        List<String> errors = new ArrayList<>();
+        check(json, job, errors, errors);
+        return errors;
+    }
+
+    /** Adds what is wrong with {@code json} to {@code errors}, and what the repository did not answer to {@code unanswered}. */
+    private void check(String json, @CheckForNull Job<?, ?> job, List<String> errors, List<String> unanswered) {
         JsonNode node;
         try {
             node = Json.parse(json, "value of " + getName());
         } catch (IllegalArgumentException e) {
-            return List.of(e.getMessage());
+            errors.add(e.getMessage());
+            return;
         }
         if (formFrom != null && job == null && configError == null) {
-            return List.of();
+            return;
         }
         Schema s;
         try {
             s = code(job).schema();
+        } catch (NoAnswerException e) {
+            unanswered.add(e.getMessage());
+            return;
         } catch (IllegalArgumentException e) {
-            return List.of(e.getMessage());
+            errors.add(e.getMessage());
+            return;
         }
         if (s == null) {
-            return List.of();
+            return;
         }
-        List<String> errors = new ArrayList<>(s.validate(node));
-        if (errors.isEmpty() && job != null) {
-            checkRefs(s.node(), node, "", job, errors);
+        List<String> invalid = s.validate(node);
+        errors.addAll(invalid);
+        if (invalid.isEmpty() && job != null) {
+            checkRefs(s.node(), node, "", job, errors, unanswered);
         }
-        return errors;
     }
 
     /**
@@ -392,20 +404,23 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         }
     }
 
-    /** The errors only {@link RefGuard} can find; contacts the repository unless the answer is cached. */
-    List<String> queueErrorsFor(String json, Job<?, ?> job) {
+    /**
+     * Adds the errors only {@link RefGuard} can find to {@code errors}; contacts the repository unless the answer is
+     * cached. What could not be checked because the repository did not answer goes to {@code unanswered}: the value
+     * may be right.
+     */
+    void checkQueued(String json, Job<?, ?> job, List<String> errors, List<String> unanswered) {
         if (formFrom != null) {
-            return errorsFor(json, job);
+            check(json, job, errors, unanswered);
+            return;
         }
         Schema s = inlineCode().schema();
-        List<String> errors = new ArrayList<>();
         if (s != null) {
-            checkRefs(s.node(), Json.parse(json, "value of " + getName()), "", job, errors);
+            checkRefs(s.node(), Json.parse(json, "value of " + getName()), "", job, errors, unanswered);
         }
-        return errors;
     }
 
-    private static void checkRefs(JsonNode schema, JsonNode value, String at, Job<?, ?> job, List<String> errors) {
+    private static void checkRefs(JsonNode schema, JsonNode value, String at, Job<?, ?> job, List<String> errors, List<String> unanswered) {
         if (!schema.isObject()) {
             return;
         }
@@ -431,6 +446,8 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
                     if (!requestQueuesABuild(job)) {
                         errors.add((at.isEmpty() ? "/" : at) + ": " + e.getMessage());
                     }
+                } catch (NoAnswerException e) {
+                    unanswered.add((at.isEmpty() ? "/" : at) + ": " + e.getMessage());
                 } catch (IllegalArgumentException e) {
                     errors.add((at.isEmpty() ? "/" : at) + ": " + e.getMessage());
                 }
@@ -441,15 +458,15 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         if (value.isObject()) {
             value.properties().forEach(e -> {
                 if (props.has(e.getKey())) {
-                    checkRefs(props.get(e.getKey()), e.getValue(), at + "/" + e.getKey(), job, errors);
+                    checkRefs(props.get(e.getKey()), e.getValue(), at + "/" + e.getKey(), job, errors, unanswered);
                 } else if (extra != null) {
-                    checkRefs(extra, e.getValue(), at + "/" + e.getKey(), job, errors);
+                    checkRefs(extra, e.getValue(), at + "/" + e.getKey(), job, errors, unanswered);
                 }
             });
         }
         if (value.isArray() && schema.has("items")) {
             for (int i = 0; i < value.size(); i++) {
-                checkRefs(schema.get("items"), value.get(i), at + "/" + i, job, errors);
+                checkRefs(schema.get("items"), value.get(i), at + "/" + i, job, errors, unanswered);
             }
         }
     }

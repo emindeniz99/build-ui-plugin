@@ -108,8 +108,12 @@ public final class FormFrom {
         Files read(@NonNull Job<?, ?> job, @NonNull String path, @NonNull Object revision) throws IOException, InterruptedException;
     }
 
-    /** {@code revision} is set only when the files were read at it: what they gave, an error in them included, then holds while the head stays there. */
-    private record Cached(long at, @CheckForNull Object revision, @CheckForNull FormCode code, @CheckForNull String error) {}
+    /**
+     * {@code revision} is set only when the files were read at it: what they gave, an error in them included, then
+     * holds while the head stays there. {@code noAnswer}: the error is that the repository could not be read, so it
+     * says nothing about the files ({@link NoAnswerException}).
+     */
+    private record Cached(long at, @CheckForNull Object revision, @CheckForNull FormCode code, @CheckForNull String error, boolean noAnswer) {}
 
     private static final Map<String, Cached> CACHE = new LinkedHashMap<>(64, 0.75f, true) {
         @Override
@@ -174,11 +178,11 @@ public final class FormFrom {
             return result(reading.get(TIMEOUT_MILLIS, TimeUnit.MILLISECONDS));
         } catch (TimeoutException e) {
             // The read goes on and fills the cache; the next page load may find it there.
-            throw new IllegalArgumentException("formFrom: reading '" + path + "' from the repository of " + job.getFullName()
+            throw new NoAnswerException("formFrom: reading '" + path + "' from the repository of " + job.getFullName()
                     + " took longer than " + TIMEOUT_MILLIS / 1000 + " s; try again shortly");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalArgumentException("formFrom: interrupted while reading '" + path + "'", e);
+            throw new NoAnswerException("formFrom: interrupted while reading '" + path + "'", e);
         } catch (ExecutionException e) {
             throw new IllegalArgumentException("formFrom: could not read '" + path + "' (" + e.getCause().getClass().getSimpleName() + ")", e);
         }
@@ -200,7 +204,7 @@ public final class FormFrom {
 
     private static FormCode result(Cached entry) {
         if (entry.error() != null) {
-            throw new IllegalArgumentException(entry.error());
+            throw entry.noAnswer() ? new NoAnswerException(entry.error()) : new IllegalArgumentException(entry.error());
         }
         return entry.code();
     }
@@ -217,7 +221,7 @@ public final class FormFrom {
         try (ACLContext ignored = ACL.as2(ACL.SYSTEM2)) {
             ExtensionList<Reader> readers = ExtensionList.lookup(Reader.class);
             if (readers.isEmpty()) {
-                entry = error(job, path, "formFrom needs the Pipeline and SCM API plugins");
+                entry = error(job, path, "formFrom needs the Pipeline and SCM API plugins", false);
             } else {
                 Reader reader = readers.get(0);
                 Revisions revisions = reader instanceof Revisions r ? r : null;
@@ -226,13 +230,13 @@ public final class FormFrom {
                     // Files at a revision never change, so one lookup of the head stands in for reading them all again.
                     Object same = revision;
                     LOGGER.fine(() -> "formFrom '" + path + "' of " + job.getFullName() + " is still at " + same);
-                    entry = new Cached(System.currentTimeMillis(), revision, old.code(), old.error());
+                    entry = new Cached(System.currentTimeMillis(), revision, old.code(), old.error(), false);
                 } else {
                     files = revision == null ? reader.read(job, path) : revisions.read(job, path, revision);
                     Files read = files;
                     LOGGER.fine(() -> "Read formFrom '" + path + "' of " + job.getFullName() + " at " + read.revision());
                     entry = new Cached(System.currentTimeMillis(), revision, FormCode.of(files.module(), files.html(), files.css(),
-                            files.schema(), files.defaultJson(), true), null);
+                            files.schema(), files.defaultJson(), true), null, false);
                 }
             }
         } catch (IllegalArgumentException e) {
@@ -244,11 +248,11 @@ public final class FormFrom {
                 // The reader's reason, or what is wrong with the files' content. Only the second is kept for the
                 // revision: a reason from the reader may pass while the head stays where it is.
                 entry = new Cached(System.currentTimeMillis(), files == null ? null : revision, null,
-                        error(job, path, message.startsWith("formFrom") ? message : "formFrom '" + path + "': " + message).error());
+                        error(job, path, message.startsWith("formFrom") ? message : "formFrom '" + path + "': " + message, false).error(), false);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            entry = error(job, path, "formFrom: interrupted while reading '" + path + "'");
+            entry = error(job, path, "formFrom: interrupted while reading '" + path + "'", true);
         } catch (IOException | RuntimeException e) {
             entry = hidden(job, path, e);
         }
@@ -262,12 +266,12 @@ public final class FormFrom {
     private static Cached hidden(Job<?, ?> job, String path, Exception e) {
         LOGGER.log(Level.WARNING, "Could not read formFrom '" + path + "' of " + job.getFullName(), e);
         return error(job, path, "formFrom: could not read '" + path + "' from the repository of " + job.getFullName()
-                + " (" + e.getClass().getSimpleName() + "); the controller log has the details");
+                + " (" + e.getClass().getSimpleName() + "); the controller log has the details", true);
     }
 
-    private static Cached error(Job<?, ?> job, String path, String message) {
+    private static Cached error(Job<?, ?> job, String path, String message, boolean noAnswer) {
         LOGGER.fine(() -> job.getFullName() + " formFrom '" + path + "': " + message);
-        return new Cached(System.currentTimeMillis(), null, null, message);
+        return new Cached(System.currentTimeMillis(), null, null, message, noAnswer);
     }
 
     /** Why a job of this kind cannot read a formFrom folder. */
@@ -328,7 +332,7 @@ public final class FormFrom {
     /** Makes every entry as old as {@link #CACHE_MILLIS} passing does, and keeps it. For tests. */
     static void expireCache() {
         synchronized (CACHE) {
-            CACHE.replaceAll((key, cached) -> new Cached(0, cached.revision(), cached.code(), cached.error()));
+            CACHE.replaceAll((key, cached) -> new Cached(0, cached.revision(), cached.code(), cached.error(), cached.noAnswer()));
         }
     }
 
@@ -341,7 +345,7 @@ public final class FormFrom {
     /** Puts an entry without reading, to test the bound. For tests. */
     static void remember(String key) {
         synchronized (CACHE) {
-            CACHE.put(key, new Cached(System.currentTimeMillis(), null, null, "test"));
+            CACHE.put(key, new Cached(System.currentTimeMillis(), null, null, "test", false));
         }
     }
 }

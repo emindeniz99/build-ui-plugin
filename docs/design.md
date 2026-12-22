@@ -523,10 +523,49 @@ did not mount and the test failed; with the fixed file served to Chromium
   For every queued build, `RefGuard` (a `QueueTaskDispatcher`) keeps the
   item blocked while a pool thread lists the refs, then lets it run or
   cancels it. When queued builds already list as many repositories as
-  section 17 allows, the item stays blocked and is checked again later; it
-  is not cancelled. A cancelled build never starts and takes no build number; the
+  section 17 allows, or the repository did not answer (below), the item
+  stays blocked and is checked again later; it is not cancelled. A cancelled build never starts and takes no build number; the
   reason is in the controller log and on the job's page (below), and a
   waiting `build` step fails.
+- A repository that does not answer (decided 2026-12-22, role review C5b).
+  Until then such a queued build was cancelled at once, so a Git server
+  that restarted for 40 seconds cost every nightly build of that minute,
+  and nobody was there to start them again. Now `RefGuard` keeps the item
+  blocked, says why in the queue ("Waiting for a repository that did not
+  answer, to check its parameters: ..."), checks it again every 30 s, and
+  cancels it with the reason on the job's page when the repository has not
+  answered for 10 minutes. The build still never starts unchecked.
+  - "Did not answer" is a class, `NoAnswerException`: the time limit of a
+    listing or a folder read, an unreachable or unknown host, and every
+    failure whose cause is not a clear no, HTTP 503 among them. A failed
+    login and "not a Git repository" are answers, and so are a ref or a
+    folder that does not exist: they cancel at once, also next to another
+    value whose repository did not answer. A `formFrom` read that fails
+    inside SCM code counts as no answer whatever the cause, because the
+    reader sees only an `IOException`; a wrong credential there costs the
+    10 minutes.
+  - No thread waits in between. Jenkins asks every blocked item again at
+    its queue maintenance (every 5 s), and the item's check starts then if
+    its time has come. `RefGuard` holds one entry per item and drops it
+    when the item leaves the queue: started, cancelled by a user, or its
+    job deleted.
+  - The state is in memory. Jenkins keeps the queue over a restart, and
+    each item is then checked anew, with a new 10 minutes.
+  - The pause (`maxWaiting` = 0) stops only forms' calls, as before
+    (section 17): a build clicked during it is queued, and waits like any
+    other when its repository does not answer.
+  - A Pipeline's `build` step waits for the queue item as it does for a
+    busy executor: it goes on when the build starts and fails when the item
+    is cancelled, so an outage holds the upstream build up to 10 minutes
+    longer. The maintainer's vote was to wait for evidence for that reason
+    (round 2); `timeout` around the step ends it earlier.
+  - A form or `buildWithParameters` request still answers 400 at once:
+    somebody is there to try again. A `formFrom` default that cannot be
+    read still fails before the build is queued (section 14), so a timer's
+    build of such a job is not saved by this.
+  - Tested: `RefGuardTest`, against a server that answers 503, with the
+    interval lowered to 0.2 s. A listing that hangs takes the same path
+    after 60 s (Tested in `GitRefsProviderTest` with the wait set to 0).
 - A `formFrom` schema lives in the repository, so it follows the same rule
   (section 14): request paths read it on the request thread, `QueueGuard`
   checks only that the value is JSON, and `RefGuard` validates the value
@@ -1861,8 +1900,9 @@ configured source make:
   listings a minute, a quarter of them per signed-in user, which bounds
   the hung threads at 160. And queue checks start at most 16 listings a
   minute of their own, half of them for one repository, which bounds their
-  hung threads at another 160. A check that did list waits at most 60 s,
-  then cancels the build with the reason (before: 10 minutes).
+  hung threads at another 160. A check that did list waits at most 60 s
+  (before: 10 minutes); its item is then checked again 30 s later, for up
+  to 10 minutes (section 5).
 - Queue checks and their bound. Until 2026-12-11 a queue check was
   outside every limit and outside the pause, and a Build click over a
   limit or during a pause became one; a listing given up at 60 s was
