@@ -14,7 +14,6 @@ import hudson.model.queue.CauseOfBlockage;
 import hudson.model.queue.QueueListener;
 import hudson.model.queue.QueueTaskDispatcher;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -100,7 +99,7 @@ public class RefGuard extends QueueTaskDispatcher {
         if (!(item.task instanceof Job<?, ?> job)) {
             return null;
         }
-        Map<UiParameterDefinition, String> values = refValues(job, item);
+        List<Value> values = refValues(job, item);
         if (values.isEmpty()) {
             return null;
         }
@@ -115,7 +114,7 @@ public class RefGuard extends QueueTaskDispatcher {
             CompletableFuture<Outcome> f = CompletableFuture.supplyAsync(() -> check(id, job, values, before), Computer.threadPoolForRemoting);
             f.thenRunAsync(() -> {
                 // Jenkins may ask about an item that has just left the queue, for a page that still shows it.
-                if (Queue.getInstance().getItem(id) == null) {
+                if (queued(id) == null) {
                     CHECKS.remove(id);
                 }
                 // Only after the future is done, or the next pass would still see it running.
@@ -137,6 +136,13 @@ public class RefGuard extends QueueTaskDispatcher {
         return outcome.errors().isEmpty() ? null : CHECKING;
     }
 
+    /** The item while it is in the queue, else null: {@link Queue#getItem(long)} also finds one that left in the last 5 minutes. */
+    @CheckForNull
+    private static Queue.Item queued(long id) {
+        Queue.Item item = Queue.getInstance().getItem(id);
+        return item instanceof Queue.LeftItem ? null : item;
+    }
+
     /** Shown while the item waits for a repository that did not answer; the views escape it. */
     private static final class Unanswered extends CauseOfBlockage {
         private final NoAnswer noAnswer;
@@ -154,17 +160,20 @@ public class RefGuard extends QueueTaskDispatcher {
         }
     }
 
-    private static Map<UiParameterDefinition, String> refValues(Job<?, ?> job, Queue.Item item) {
+    /** A value to check. One parameter can have several: a request may send it twice, and code may add a second action. */
+    private record Value(UiParameterDefinition ui, String json) {}
+
+    private static List<Value> refValues(Job<?, ?> job, Queue.Item item) {
         ParametersDefinitionProperty property = job.getProperty(ParametersDefinitionProperty.class);
         if (property == null) {
-            return Map.of();
+            return List.of();
         }
-        Map<UiParameterDefinition, String> values = new LinkedHashMap<>();
+        List<Value> values = new ArrayList<>();
         for (ParametersAction parameters : item.getActions(ParametersAction.class)) {
             for (ParameterValue value : parameters.getAllParameters()) {
                 if (property.getParameterDefinition(value.getName()) instanceof UiParameterDefinition ui && ui.needsQueueCheck()
                         && value instanceof StringParameterValue s && s.getValue() != null) {
-                    values.put(ui, s.getValue());
+                    values.add(new Value(ui, s.getValue()));
                 }
             }
         }
@@ -172,18 +181,18 @@ public class RefGuard extends QueueTaskDispatcher {
     }
 
     /** Runs on a pool thread, never under the queue lock. */
-    private static Outcome check(long id, Job<?, ?> job, Map<UiParameterDefinition, String> values, @CheckForNull NoAnswer before) {
+    private static Outcome check(long id, Job<?, ?> job, List<Value> values, @CheckForNull NoAnswer before) {
         List<String> errors = new ArrayList<>();
         List<String> unanswered = new ArrayList<>();
         String unexpected = null;
         try {
-            values.forEach((ui, json) -> {
+            for (Value value : values) {
                 List<String> wrong = new ArrayList<>();
                 List<String> open = new ArrayList<>();
-                ui.checkQueued(json, job, wrong, open);
-                wrong.forEach(e -> errors.add(ui.getName() + ": " + e));
-                open.forEach(e -> unanswered.add(ui.getName() + ": " + e));
-            });
+                value.ui().checkQueued(value.json(), job, wrong, open);
+                wrong.forEach(e -> errors.add(value.ui().getName() + ": " + e));
+                open.forEach(e -> unanswered.add(value.ui().getName() + ": " + e));
+            }
         } catch (SharedCalls.TryLater e) {
             // Nothing was asked, so the value is not known to be wrong: the item waits and is checked again.
             return new Outcome(List.of(), System.currentTimeMillis() + RETRY_MILLIS, before);
@@ -210,7 +219,7 @@ public class RefGuard extends QueueTaskDispatcher {
             Queue queue = Queue.getInstance();
             AtomicBoolean cancelled = new AtomicBoolean();
             queue.withLock(() -> {
-                Queue.Item current = queue.getItem(id);
+                Queue.Item current = queued(id);
                 // Null when someone cancelled it, or deleted its job, while the check ran.
                 if (current != null) {
                     // First: whoever waits for the item is told by the cancel, and may look at the job's page next.

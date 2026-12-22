@@ -37,6 +37,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
 import javaposse.jobdsl.plugin.ExecuteDslScripts;
 import javax.xml.transform.stream.StreamSource;
 import jenkins.model.Jenkins;
@@ -55,6 +56,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.LogRecorder;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.MockQueueItemAuthenticator;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
@@ -174,6 +176,19 @@ class DeclaredRepositoryTest {
                 wrong.getWebResponse().getContentAsString());
         j.waitUntilNoActivity();
         assertEquals(1, j.jenkins.getItemByFullName("deploy", FreeStyleProject.class).getLastBuild().getNumber());
+    }
+
+    @Test
+    void aPasswordInTheUrlStaysOnTheControllerWhateverCharactersItHas() throws Exception {
+        // The answer showed https://deploy:s3cr3t#1@... whole: the part before the '#' was not taken for a password.
+        try (GitHttpServer hash = new GitHttpServer(repositories, 0, "deploy", "s3cr3t#1")) {
+            with(j.createFreeStyleProject("deploy"), parameter("CFG", "service",
+                    repository("service", hash.url("service.git").replace("http://", "http://deploy:s3cr3t#1@"), null)));
+            String answer = body(200, "{\"job\":\"deploy\",\"repository\":\"service\"}");
+            assertTrue(answer.contains("v2.0") && hash.authorizations.contains("deploy:s3cr3t#1"), answer);
+            assertTrue(answer.contains("\"repository\":\"" + hash.url("service.git") + "\""), answer);
+            assertFalse(answer.contains("s3cr3t"), answer);
+        }
     }
 
     @Test
@@ -429,8 +444,20 @@ class DeclaredRepositoryTest {
                 new ByteArrayInputStream(xml.replace("<name>app</name>", "<name>../app</name>").getBytes(StandardCharsets.UTF_8))));
         assertNotNull(definition(job).getFormError());
         assertTrue(definition(job).getFormError().contains("must be 1 to 50 letters"), definition(job).getFormError());
+        // Rebuild draws a copy of the definition with the old value in it. Without the mistake the copy used the list nobody accepted.
+        UiParameterDefinition copy = (UiParameterDefinition) definition(job).copyWithDefaultValue(new StringParameterValue("CFG", "{}"));
+        assertEquals(definition(job).getFormError(), copy.getFormError());
+        assertEquals(List.of(), copy.usableRepositories());
         assertEquals(400, submit("job/xml/", "{\"tag\":\"v1.0\"}").getWebResponse().getStatusCode());
         assertEquals(List.of(), server.authorizations);
+
+        // The name is anyone's text who may configure the job; it must not start a log line of its own.
+        try (LogRecorder log = new LogRecorder().record(UiParameterDefinition.class, Level.WARNING).capture(10)) {
+            job.updateByXml(new StreamSource(new ByteArrayInputStream(
+                    xml.replace("<name>app</name>", "<name>x&#10;WARNING forged</name>").getBytes(StandardCharsets.UTF_8))));
+            assertTrue(log.getMessages().stream().anyMatch(m -> m.contains("WARNING forged")), log.getMessages().toString());
+            assertTrue(log.getMessages().stream().noneMatch(m -> m.contains("\n")), log.getMessages().toString());
+        }
         assertNull(job.getLastBuild());
     }
 
