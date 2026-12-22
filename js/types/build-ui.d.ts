@@ -16,6 +16,8 @@ export interface JsonSchema {
   type?: JsonSchemaType | JsonSchemaType[];
   enum?: Json[];
   const?: Json;
+  /** The choices of a field, each with its label; no other use of oneOf is supported. */
+  oneOf?: Choice[];
   required?: string[];
   properties?: { [name: string]: JsonSchema | boolean };
   additionalProperties?: JsonSchema | boolean;
@@ -44,10 +46,17 @@ export interface JsonSchema {
   $id?: string;
   $comment?: string;
   'x-git-ref'?: true | 'branch' | 'tag' | 'any';
-  'x-show-if'?: { [sibling: string]: Json };
+  'x-git-repository'?: string;
+  /** On a property: shown, and required if `required` names it, only while this holds. */
+  'x-show-if'?: ShowIf;
   'x-widget'?: 'textarea';
   [extension: `x-${string}`]: unknown;
 }
+/** Properties of the same object and the value, or one of the values, each must have. */
+export interface ShowIf { [sibling: string]: Scalar | Scalar[] }
+type Scalar = null | boolean | number | string;
+/** One choice of `oneOf`. With x-show-if the controller allows it only while that holds. */
+export interface Choice { const: Json; title?: string; $comment?: string; 'x-show-if'?: ShowIf; [extension: `x-${string}`]: unknown }
 export type JsonSchemaType = 'string' | 'number' | 'integer' | 'boolean' | 'object' | 'array' | 'null';
 
 // ---- data providers ------------------------------------------------------

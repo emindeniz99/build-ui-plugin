@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -46,8 +47,11 @@ public final class Schema {
             + "; annotations: title and description (a field's label and help in schema-form), "
             + String.join(", ", Contract.SCHEMA_ANNOTATIONS.stream().filter(k -> !k.equals("title") && !k.equals("description")).toList());
     /** Keywords an author reaches for to say "required when"; the list alone does not say what to do instead. */
-    private static final Set<String> CONDITIONAL = Set.of("if", "then", "else", "oneOf", "anyOf", "allOf", "not", "dependentRequired");
+    private static final Set<String> CONDITIONAL = Set.of("if", "then", "else", "anyOf", "allOf", "not", "dependentRequired");
     private static final Set<String> TYPES = Contract.SCHEMA_TYPES;
+    private static final String SHOW_IF_SHAPE = "x-show-if must be an object such as"
+            + " {\"environment\": \"production\"} or {\"environment\": [\"staging\", \"production\"]}";
+    private static final String SHOW_IF_PLACE = "x-show-if belongs on a property, or on a choice in its oneOf";
     private static final Set<String> GIT_REF_KINDS = Set.of("branch", "tag", "any");
 
     private final JsonNode root;
@@ -67,7 +71,7 @@ public final class Schema {
         Map<JsonNode, Pattern> patterns = new IdentityHashMap<>();
         List<String[]> unknown = new ArrayList<>();
         try {
-            check(schema, "", patterns, unknown);
+            check(schema, "", null, patterns, unknown);
         } catch (IllegalArgumentException e) {
             if (unknown.isEmpty()) {
                 throw e;
@@ -104,8 +108,9 @@ public final class Schema {
             parts.add("and " + (unknown.size() - MAX_UNKNOWN) + " more unknown keywords");
         }
         return String.join("; ", parts) + (list ? "; " + SUPPORTED : "") + (conditional
-                ? ". The subset has no conditional keyword: leave the dependent property out of the value until"
-                        + " it is valid, so that required refuses the value, or check it in the Pipeline"
+                ? ". For a condition put x-show-if on a property: it is shown, and required if required names it, only while"
+                        + " the properties next to it have the values you give. On a choice in oneOf, x-show-if allows the choice"
+                        + " only then"
                 : "");
     }
 
@@ -114,6 +119,7 @@ public final class Schema {
      * to be, or null: the nearest by edit distance, ignoring case and counting
      * two swapped letters as one edit, within 1 edit for a keyword of up to
      * five characters and 2 for a longer one. Validation keywords win a tie.
+     * An {@code x-} keyword is compared with this plugin's own only.
      * The checker's {@code suggestKeyword} is the same rule.
      */
     static String suggest(String keyword) {
@@ -121,8 +127,10 @@ public final class Schema {
         int bound = key.length() <= 5 ? 1 : 2;
         String best = null;
         int bestDistance = bound + 1;
-        List<String> known = new ArrayList<>(Contract.SCHEMA_VALIDATIONS);
-        known.addAll(Contract.SCHEMA_ANNOTATIONS);
+        List<String> known = new ArrayList<>(key.startsWith("x-") ? Contract.SCHEMA_EXTENSIONS : Contract.SCHEMA_VALIDATIONS);
+        if (!key.startsWith("x-")) {
+            known.addAll(Contract.SCHEMA_ANNOTATIONS);
+        }
         for (String candidate : known) {
             // The distance is at least the difference in length, so a candidate that far off cannot be within
             // the bound. Skipping it first keeps a very long key from allocating a table per candidate.
@@ -166,7 +174,7 @@ public final class Schema {
     /** Returns one message per violation, each prefixed with a JSON Pointer to the value, or to a missing required property. */
     public List<String> validate(JsonNode value) {
         List<String> errors = new ArrayList<>();
-        validate(root, value, "", errors, new Budget(patterns, System.nanoTime() + PATTERN_BUDGET_NANOS));
+        validate(root, value, null, "", errors, new Budget(patterns, System.nanoTime() + PATTERN_BUDGET_NANOS));
         return errors;
     }
 
@@ -182,7 +190,14 @@ public final class Schema {
         }
     }
 
-    private static void check(JsonNode s, String at, Map<JsonNode, Pattern> patterns, List<String[]> unknown) {
+    /**
+     * Where a schema stands: the property {@code name} of {@code properties},
+     * or that property's items. What x-show-if may name.
+     */
+    private record Beside(JsonNode properties, String name, boolean items) {}
+
+    /** @param beside null where there are no properties next to the schema */
+    private static void check(JsonNode s, String at, Beside beside, Map<JsonNode, Pattern> patterns, List<String[]> unknown) {
         if (s.isBoolean()) {
             return;
         }
@@ -205,6 +220,12 @@ public final class Schema {
                     throw bad(at, "x-git-repository needs x-git-ref next to it");
                 }
             }
+            if (k.equals("x-show-if")) {
+                checkShowIf(v, at, beside != null && beside.items() ? null : beside);
+            }
+            if (isExtensionTypo(k)) {
+                unknown.add(new String[] {at, k});
+            }
             if (ANNOTATIONS.contains(k) || k.startsWith("x-")) {
                 continue;
             }
@@ -226,6 +247,13 @@ public final class Schema {
                 case "enum" -> {
                     if (!v.isArray() || v.isEmpty()) throw bad(at, "enum must be a non-empty array");
                 }
+                case "oneOf" -> {
+                    if (!v.isArray() || v.isEmpty()) {
+                        throw bad(at, "oneOf must be a non-empty array of choices, each {\"const\": value, \"title\": \"label\"}");
+                    }
+                    if (s.has("enum")) throw bad(at, "enum and oneOf both list the choices; keep one");
+                    checkChoices(s, at, beside, unknown);
+                }
                 case "required" -> {
                     if (!v.isArray()) throw bad(at, "required must be an array of names");
                     v.forEach(n -> {
@@ -234,9 +262,12 @@ public final class Schema {
                 }
                 case "properties" -> {
                     if (!v.isObject()) throw bad(at, "properties must be an object");
-                    v.properties().forEach(p -> check(p.getValue(), at + "/properties/" + p.getKey(), patterns, unknown));
+                    v.properties().forEach(p -> check(p.getValue(), at + "/properties/" + p.getKey(),
+                            new Beside(v, p.getKey(), false), patterns, unknown));
                 }
-                case "additionalProperties", "items" -> check(v, at + "/" + k, patterns, unknown);
+                case "additionalProperties" -> check(v, at + "/" + k, null, patterns, unknown);
+                case "items" -> check(v, at + "/" + k, beside == null ? null : new Beside(beside.properties(), beside.name(), true),
+                        patterns, unknown);
                 case "pattern" -> {
                     if (!v.isTextual()) throw bad(at, "pattern must be a string");
                     if (v.asText().length() > MAX_PATTERN_LENGTH) throw bad(at, "pattern is longer than " + MAX_PATTERN_LENGTH);
@@ -264,11 +295,105 @@ public final class Schema {
         }
     }
 
+    private static boolean isExtensionTypo(String keyword) {
+        return keyword.startsWith("x-") && !Contract.SCHEMA_EXTENSIONS.contains(keyword) && suggest(keyword) != null;
+    }
+
+    /** The entries of a oneOf: each a value with an optional label and condition, and nothing else. */
+    private static void checkChoices(JsonNode s, String at, Beside beside, List<String[]> unknown) {
+        Set<JsonNode> seen = new HashSet<>();
+        JsonNode oneOf = s.get("oneOf");
+        for (int i = 0; i < oneOf.size(); i++) {
+            JsonNode choice = oneOf.get(i);
+            String here = at + "/oneOf/" + i;
+            if (!choice.isObject() || !choice.has("const")) {
+                throw bad(here, "a choice in oneOf must be an object with \"const\"; the subset has no other use of oneOf");
+            }
+            for (Map.Entry<String, JsonNode> e : choice.properties()) {
+                String k = e.getKey();
+                if (!k.equals("const") && !k.equals("title") && !k.equals("$comment") && !k.startsWith("x-")) {
+                    throw bad(here, "a choice in oneOf takes const, title and x-show-if, not '" + k + "'");
+                }
+                if (isExtensionTypo(k)) {
+                    unknown.add(new String[] {here, k});
+                }
+            }
+            if (choice.has("title") && !choice.get("title").isTextual()) {
+                throw bad(here, "title must be a string");
+            }
+            if (!typeAllows(s, choice.get("const"))) {
+                throw bad(here, "the choice " + choice.get("const") + " does not have the type of its field");
+            }
+            if (!seen.add(canonical(choice.get("const")))) {
+                throw bad(here, "oneOf lists " + choice.get("const") + " twice; give one choice a list of values in x-show-if instead");
+            }
+            if (choice.has("x-show-if")) {
+                checkShowIf(choice.get("x-show-if"), here, beside);
+            }
+        }
+    }
+
+    private static void checkShowIf(JsonNode rule, String at, Beside beside) {
+        if (beside == null) {
+            throw bad(at, SHOW_IF_PLACE);
+        }
+        if (!rule.isObject() || rule.isEmpty()) {
+            throw bad(at, SHOW_IF_SHAPE);
+        }
+        for (JsonNode want : rule) {
+            if (want.isObject() || want.isArray() && want.isEmpty()) {
+                throw bad(at, SHOW_IF_SHAPE);
+            }
+            for (JsonNode one : want) {
+                if (one.isContainerNode()) throw bad(at, SHOW_IF_SHAPE);
+            }
+        }
+        rule.properties().forEach(e -> {
+            if (e.getKey().equals(beside.name()) || !beside.properties().has(e.getKey())) {
+                throw bad(at, "x-show-if names '" + e.getKey() + "', which is not another property next to it");
+            }
+            for (JsonNode want : wanted(e.getValue())) {
+                if (!canHave(beside.properties().get(e.getKey()), want)) {
+                    throw bad(at, "x-show-if waits for " + want + ", a value that '" + e.getKey() + "' cannot have");
+                }
+            }
+        });
+    }
+
+    /** The values one property of an x-show-if may have: a list, or a single value. */
+    private static Iterable<JsonNode> wanted(JsonNode want) {
+        return want.isArray() ? want : List.of(want);
+    }
+
+    /** Whether a property with this schema can have the value, going by its type and its list of choices only. */
+    private static boolean canHave(JsonNode s, JsonNode value) {
+        if (!s.isObject()) return true;
+        if (!typeAllows(s, value)) return false;
+        if (s.path("enum").isArray() && !contains(s.get("enum"), value)) return false;
+        if (s.has("const") && !canonical(s.get("const")).equals(canonical(value))) return false;
+        if (!s.path("oneOf").isArray()) return true;
+        for (JsonNode choice : s.get("oneOf")) {
+            if (choice.has("const") && canonical(choice.get("const")).equals(canonical(value))) return true;
+        }
+        return false;
+    }
+
+    /** False when the schema's type refuses the value; an unknown type name is reported where it stands. */
+    private static boolean typeAllows(JsonNode s, JsonNode value) {
+        JsonNode type = s.get("type");
+        if (type == null) return true;
+        for (JsonNode t : type.isArray() ? type : List.of(type)) {
+            if (!t.isTextual() || !TYPES.contains(t.asText())) return true;
+        }
+        return matchesType(type, value);
+    }
+
     private static IllegalArgumentException bad(String at, String message) {
         return new IllegalArgumentException("schema" + (at.isEmpty() ? "" : " at " + at) + ": " + message);
     }
 
-    private static void validate(JsonNode s, JsonNode v, String at, List<String> errors, Budget budget) {
+    /** @param siblings the object that has the property {@code v} belongs to (an array's items look at the array's), or null */
+    private static void validate(JsonNode s, JsonNode v, JsonNode siblings, String at, List<String> errors, Budget budget) {
         if (s.isBoolean()) {
             if (!s.asBoolean()) errors.add(where(at) + "no value is allowed here");
             return;
@@ -286,10 +411,40 @@ public final class Schema {
         if (cn != null && !canonical(cn).equals(canonical(v))) {
             errors.add(where(at) + "must be " + cn);
         }
+        if (s.has("oneOf")) validateChoice(s.get("oneOf"), v, siblings, at, errors);
         if (v.isTextual()) validateString(s, v.asText(), at, errors, budget);
         if (v.isNumber()) validateNumber(s, v.decimalValue(), at, errors);
-        if (v.isArray()) validateArray(s, v, at, errors, budget);
+        if (v.isArray()) validateArray(s, v, siblings, at, errors, budget);
         if (v.isObject()) validateObject(s, v, at, errors, budget);
+    }
+
+    private static void validateChoice(JsonNode oneOf, JsonNode v, JsonNode siblings, String at, List<String> errors) {
+        ArrayNode allowed = JsonNodeFactory.instance.arrayNode();
+        Set<String> names = new LinkedHashSet<>();
+        for (JsonNode choice : oneOf) {
+            choice.path("x-show-if").fieldNames().forEachRemaining(names::add);
+            if (holds(choice.get("x-show-if"), siblings)) allowed.add(choice.get("const"));
+        }
+        if (contains(allowed, v)) {
+            return;
+        }
+        List<String> now = new ArrayList<>();
+        for (String name : names) {
+            JsonNode value = siblings == null ? null : siblings.get(name);
+            now.add(name + " is " + (value == null ? "not set" : value.isContainerNode() ? "an " + typeOf(value) : value.toString()));
+        }
+        errors.add(where(at) + (allowed.isEmpty() ? "no choice is allowed" : "must be one of " + allowed)
+                + (now.isEmpty() ? "" : " while " + String.join(" and ", now)));
+    }
+
+    /** Whether an x-show-if holds: each property it names has the value, or one of the values, it gives. */
+    private static boolean holds(JsonNode rule, JsonNode siblings) {
+        if (rule == null) return true;
+        for (Map.Entry<String, JsonNode> e : rule.properties()) {
+            JsonNode value = siblings == null ? null : siblings.get(e.getKey());
+            if (value == null || !contains(wanted(e.getValue()), value)) return false;
+        }
+        return true;
     }
 
     private static void validateString(JsonNode s, String text, String at, List<String> errors, Budget budget) {
@@ -351,7 +506,7 @@ public final class Schema {
         }
     }
 
-    private static void validateArray(JsonNode s, JsonNode v, String at, List<String> errors, Budget budget) {
+    private static void validateArray(JsonNode s, JsonNode v, JsonNode siblings, String at, List<String> errors, Budget budget) {
         if (s.has("minItems") && v.size() < s.get("minItems").asInt()) {
             errors.add(where(at) + "must have at least " + count(s.get("minItems").asInt(), "item", "items"));
         }
@@ -369,7 +524,7 @@ public final class Schema {
         }
         if (s.has("items")) {
             for (int i = 0; i < v.size(); i++) {
-                validate(s.get("items"), v.get(i), at + "/" + i, errors, budget);
+                validate(s.get("items"), v.get(i), siblings, at + "/" + i, errors, budget);
             }
         }
     }
@@ -384,7 +539,8 @@ public final class Schema {
         JsonNode props = s.path("properties");
         if (s.has("required")) {
             for (JsonNode name : s.get("required")) {
-                if (!v.has(name.asText())) {
+                // A property whose x-show-if fails is hidden, so nobody could have given it.
+                if (!v.has(name.asText()) && holds(props.path(name.asText()).get("x-show-if"), v)) {
                     // At the missing property's own pointer, named by its title where it has one: schema-form
                     // labels the field with the title, so that is the word the person filling it in knows.
                     JsonNode title = props.path(name.asText()).path("title");
@@ -398,9 +554,9 @@ public final class Schema {
             Map.Entry<String, JsonNode> e = it.next();
             String child = childPointer(at, e.getKey());
             if (props.has(e.getKey())) {
-                validate(props.get(e.getKey()), e.getValue(), child, errors, budget);
+                validate(props.get(e.getKey()), e.getValue(), v, child, errors, budget);
             } else if (extra != null) {
-                validate(extra, e.getValue(), child, errors, budget);
+                validate(extra, e.getValue(), null, child, errors, budget);
             }
         }
     }
@@ -424,7 +580,7 @@ public final class Schema {
         };
     }
 
-    private static boolean contains(JsonNode array, JsonNode v) {
+    private static boolean contains(Iterable<JsonNode> array, JsonNode v) {
         JsonNode value = canonical(v);
         for (JsonNode candidate : array) {
             if (canonical(candidate).equals(value)) return true;

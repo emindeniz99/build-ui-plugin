@@ -320,6 +320,7 @@ test('the fields the preview expects of a shipped provider are the ones the type
 });
 
 test('the value verdict uses the controller\'s schema subset and messages', () => {
+  // schema-vectors.test.mjs compares every keyword with the controller; these are the cases only JavaScript has.
   const schema = {
     type: 'object', required: ['branch', 'services'], additionalProperties: false,
     properties: {
@@ -345,36 +346,9 @@ test('the value verdict uses the controller\'s schema subset and messages', () =
   ]);
   assert.deepEqual(validate(schema, { services: ['api'] }), ['/branch: is required']);
 
-  // The same lines as SchemaTest.namesAMissingPropertyByItsPointerAndByTheTitleItsFieldIsLabelledWith.
-  const titled = {
-    type: 'object', required: ['env', 'reason', 'a/b~c', 'blank', 'count', 'nested'],
-    properties: {
-      env: { type: 'string' },
-      reason: { type: 'string', title: 'Reason for the deploy' },
-      blank: { title: '' },
-      count: { title: 3 },
-      nested: { type: 'object', required: ['ticket'], properties: { ticket: { title: 'Ticket' } } },
-    },
-  };
-  assert.deepEqual(validate(titled, {}), ['/env: is required', '/reason: Reason for the deploy is required', '/a~1b~0c: is required',
-    '/blank: is required', '/count: is required', '/nested: is required']);
-  assert.deepEqual(validate(titled, { env: 'x', reason: 'y', 'a/b~c': 1, blank: 1, count: 1, nested: {} }), ['/nested/ticket: Ticket is required']);
   // A key that only the prototype has is not a property of the schema: no title from Object.prototype.
   assert.deepEqual(validate({ required: ['constructor'] }, {}), ['/constructor: is required']);
 
-  // The same lines as SchemaTest.aCountOfOneIsWrittenAsEnglishWritesIt: one wording in Jenkins, the preview and the checker.
-  const counts = { properties: {
-    one: { minLength: 1, minItems: 1, minProperties: 1 },
-    most: { maxLength: 1, maxItems: 1, maxProperties: 1 },
-    two: { minLength: 2, minItems: 2, minProperties: 2 } } };
-  assert.deepEqual(validate(counts, { one: '', most: 'ab', two: 'a' }),
-    ['/one: must have at least 1 character', '/most: must have at most 1 character', '/two: must have at least 2 characters']);
-  assert.deepEqual(validate(counts, { one: [], most: [1, 2], two: [1] }),
-    ['/one: must have at least 1 item', '/most: must have at most 1 item', '/two: must have at least 2 items']);
-  assert.deepEqual(validate(counts, { one: {}, most: { a: 1, b: 2 }, two: { a: 1 } }),
-    ['/one: must have at least 1 property', '/most: must have at most 1 property', '/two: must have at least 2 properties']);
-  assert.deepEqual(validate(schema, []), ['/: expected object, got array'], 'a type mismatch stops further checks, as in Schema.java');
-  assert.deepEqual(validate({ type: ['string', 'null'] }, 1), ['/: expected one of ["string","null"], got number']);
   assert.deepEqual(validate({ uniqueItems: true }, [{ a: 1, b: 2 }, { b: 2, a: 1 }]), ['/: has duplicate item {"b":2,"a":1}'], 'key order does not matter');
 
   // Before the schema, the controller's JSON rules (Json.parse): empty, invalid, duplicate keys.
