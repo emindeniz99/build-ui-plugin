@@ -401,7 +401,7 @@ configured data sources [`BuildUiAction`, `SharedCalls`, `GitRefsProvider`,
 | A call that does not answer | Given up after 60 s. The next request starts a new call, and the old one's late failure is not remembered |
 | Git listings that forms started and that have not finished | 16, and 4 per signed-in user. A listing that hangs gives its place back after 60 s |
 | Git listings that checks of queued builds started and that have not finished | 16 of their own, and 8 for one repository. Forms never take these places and queue checks never take the forms', so a Git server that hangs for one side does not stop the other. A listing that hangs gives its place back after 60 s. A build over that waits in the queue as "Waiting to check its parameters" and is checked again about 5 s later; it is not cancelled for it |
-| The check of a queued build against the repository | Never turned away by the forms' limits above. A check whose listing started waits at most 60 s |
+| The check of a queued build against the repository | Never turned away by the forms' limits above. A check whose listing started waits at most 60 s. Builds that wait for one listing or `formFrom` read share it and hold no thread; 4 threads run the checks [`RefGuard`] |
 | A queued build whose repository did not answer | Stays in the queue as "Waiting for a repository that did not answer", is checked again every 30 s, and is cancelled after 10 minutes without an answer. After a restart of Jenkins the 10 minutes start again [`RefGuard`, `RefGuardTest`] |
 | Queries `/build-ui/query` answers at one time, all providers together | 100. The next one gets the same 503 |
 
