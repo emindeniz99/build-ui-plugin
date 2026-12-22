@@ -37,6 +37,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
 import javaposse.jobdsl.plugin.ExecuteDslScripts;
 import javax.xml.transform.stream.StreamSource;
 import jenkins.model.Jenkins;
@@ -55,6 +56,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.jvnet.hudson.test.JenkinsRule;
+import org.jvnet.hudson.test.LogRecorder;
 import org.jvnet.hudson.test.MockAuthorizationStrategy;
 import org.jvnet.hudson.test.MockQueueItemAuthenticator;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
@@ -448,6 +450,14 @@ class DeclaredRepositoryTest {
         assertEquals(List.of(), copy.usableRepositories());
         assertEquals(400, submit("job/xml/", "{\"tag\":\"v1.0\"}").getWebResponse().getStatusCode());
         assertEquals(List.of(), server.authorizations);
+
+        // The name is anyone's text who may configure the job; it must not start a log line of its own.
+        try (LogRecorder log = new LogRecorder().record(UiParameterDefinition.class, Level.WARNING).capture(10)) {
+            job.updateByXml(new StreamSource(new ByteArrayInputStream(
+                    xml.replace("<name>app</name>", "<name>x&#10;WARNING forged</name>").getBytes(StandardCharsets.UTF_8))));
+            assertTrue(log.getMessages().stream().anyMatch(m -> m.contains("WARNING forged")), log.getMessages().toString());
+            assertTrue(log.getMessages().stream().noneMatch(m -> m.contains("\n")), log.getMessages().toString());
+        }
         assertNull(job.getLastBuild());
     }
 
