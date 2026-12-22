@@ -331,6 +331,29 @@ class RefGuardTest {
         });
     }
 
+    @Test
+    void everyValueOfAParameterIsCheckedWhenARequestSendsTwo() throws Throwable {
+        // A build reads the first of two values with one name, and the check read the last. The form's own check
+        // is skipped while calls are paused or at their limit, so then nothing refused the first.
+        sessions.then(j -> {
+            FreeStyleProject app = job(j, "twice-app", TAG_SCHEMA, server.url("app"));
+            int before = SharedCalls.maxWaiting;
+            SharedCalls.maxWaiting = 0;
+            try {
+                JenkinsRule.WebClient wc = j.createWebClient().withRedirectEnabled(false).withThrowExceptionOnFailingStatusCode(false);
+                WebRequest submit = new WebRequest(URI.create(j.getURL() + "job/twice-app/build?json=" + URLEncoder.encode("{\"parameter\":["
+                        + "{\"name\":\"CFG\",\"value\":\"{\\\"tag\\\":\\\"v9\\\"}\"},{\"name\":\"CFG\",\"value\":\"{\\\"tag\\\":\\\"v1.0\\\"}\"}]}",
+                        StandardCharsets.UTF_8)).toURL(), HttpMethod.POST);
+                assertTrue(wc.getPage(wc.addCrumb(submit)).getWebResponse().getStatusCode() < 400);
+            } finally {
+                SharedCalls.maxWaiting = before;
+            }
+            waitFor(() -> !Refusals.of(app).isEmpty() || app.getLastBuild() != null, "neither refused nor started");
+            assertNull(app.getLastBuild(), () -> "started with " + app.getLastBuild().getAction(ParametersAction.class).getParameter("CFG"));
+            assertEquals("CFG: /tag: 'v9' is not a tag of twice-app's repository", Refusals.of(app).get(0).getReason());
+        });
+    }
+
     private static FreeStyleProject folderJob(JenkinsRule j, String name) throws Exception {
         FreeStyleProject job = j.createFreeStyleProject(name);
         UiParameterDefinition d = new UiParameterDefinition("CFG");
