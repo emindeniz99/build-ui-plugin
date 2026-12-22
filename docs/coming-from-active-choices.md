@@ -24,14 +24,14 @@ a job with one parameter, for example `DEPLOY`, whose value is
 
 | With Active Choices | With Build UI |
 |---|---|
-| **Active Choices Parameter**: a Groovy script returns the options | Fixed options: write them in the schema's `enum` or in the form code. Options from a server: the form asks a data provider with `ui.query`. No Groovy runs for a form |
-| **Active Choices Reactive Parameter**: "Referenced parameters" make one parameter refresh when another changes (a cascade) | The fields are in one form, and the form code updates the second field when the first changes. [Cookbook: Dependent options](./cookbook.md#dependent-options-cascade) |
-| **Choice type**: single select, multi select, check boxes, radio buttons | Any HTML control. Or the `schema-form` runtime with no code: an `enum` is a select, an array of `enum` is a group of check boxes. [Cookbook: Choose several values](./cookbook.md#choose-several-values) |
+| **Active Choices Parameter**: a Groovy script returns the options | Fixed options: write them in the schema's `enum` or in the form code. Options from a server: `x-enum-from` in the schema, or `ui.query` in form code. No Groovy runs for a form. [Cookbook: Choices from a server](./cookbook.md#choices-from-a-server-x-enum-from) |
+| **Active Choices Reactive Parameter**: "Referenced parameters" make one parameter refresh when another changes (a cascade) | The fields are in one form. For fixed lists, `x-show-if` on a choice says when it is there, with no form code, and the controller refuses a pair that does not fit. For a list from a server, an argument of `x-enum-from` names the other field. [Cookbook: Dependent options](./cookbook.md#dependent-options-cascade) |
+| **Choice type**: single select, multi select, check boxes, radio buttons | Any HTML control. Or the `schema-form` runtime with no code: an `enum` is a select, an array of `enum` is a group of check boxes, and `oneOf` in place of `enum` gives each value a label. [Cookbook: Choose several values](./cookbook.md#choose-several-values) |
 | **Reactive Reference Parameter, Formatted HTML**: show information next to the fields | The form is your own HTML, so the information is part of it. For live information, `ui.watch` asks a data provider every few seconds. [Cookbook: Show live status](./cookbook.md#show-live-status-uiwatch) |
 | **Formatted Hidden HTML**: compute a value that goes to the build without showing it | Put the computed property into the value in form code, or compute it in the Pipeline from the value |
 | Show a field only for some choices | `x-show-if` with `schema-form`, or a condition in form code. [Cookbook: Show or hide a field](./cookbook.md#show-or-hide-a-field) |
-| **Filter** box on a long list | Your own input in the form. For branches and tags, the `search` argument of `gitRefs` filters on the controller. [Cookbook: Pick a branch or tag](./cookbook.md#pick-a-branch-or-tag-gitrefs) |
-| **Fallback script** when the main script fails | The form code handles a failed `ui.query` itself, as the branch recipe does. If the form code fails to load, the page shows the error and a JSON text field, so a build can still start |
+| **Filter** box on a long list | `schema-form` adds one to a list from a server that has more than 20 choices. In form code, your own input. For branches and tags, the `search` argument of `gitRefs` filters on the controller. [Cookbook: Pick a branch or tag](./cookbook.md#pick-a-branch-or-tag-gitrefs) |
+| **Fallback script** when the main script fails | `schema-form` shows the reason and a text field to type the value. Form code handles a failed `ui.query` itself, as the branch recipe does. If the form code fails to load, the page shows the error and a JSON text field, so a build can still start |
 | Scripts kept in **Scriptler** | `formFrom` keeps the form's files in a folder of the job's repository ([Form reference: Forms in the repository](./reference.md#forms-in-the-repository-formfrom)) |
 | Read the choices in the Pipeline as `params.ENVIRONMENT`, `params.CLUSTER` | Parse `params.DEPLOY` once. [Cookbook: Read the value in the Pipeline](./cookbook.md#read-the-value-in-the-pipeline) |
 
@@ -65,9 +65,11 @@ do not work when the job is triggered by plug-ins, API or scripts".
 
 **The rules live in a schema, not in a script.** The schema is a fixed
 subset of JSON Schema: types, `enum`, `required`, lengths, ranges and
-`pattern`. It has no `if`, no `oneOf` and no `$ref`. A rule between two
-fields that the schema cannot say goes into the Pipeline. The cookbook
-recipe "Required when another field has a value" shows how.
+`pattern`. `oneOf` is a list of labelled choices and nothing else, and there is
+no `if` and no `$ref`. `x-show-if` covers the two rules people need most
+between fields: which choices another field allows, and a field that is
+required only for some values of another. Any other rule between fields goes
+into the Pipeline.
 
 **The code runs in the browser, not on the controller.** An Active Choices
 script is Groovy under Script Security. The README says a script that emits
@@ -96,10 +98,11 @@ contract](./reference.md#the-module-contract)).
 - **No reading of other parameters on the page.** A form has no access to
   the job's other parameters through `ui`. Fields that depend on each other
   belong in one form.
-- **No conditional rules in the schema**, as said above.
-- **No ref picker and no cascade in `schema-form`.** That runtime draws
-  selects, check boxes, numbers, text and nested objects, with `x-show-if`
-  and `x-widget`. A branch picker or dependent options need form code.
+- **No other conditions in the schema** than equality with `x-show-if`, as said
+  above.
+- **No check of a value against a list from a server.** `x-enum-from` offers
+  the choices, and the controller checks the property's other rules only.
+  `x-git-ref` is the exception: the controller looks for the ref.
 - **No converter.** Nothing turns an Active Choices job into a Build UI
   job. You write the form and change the Pipeline.
 - **A first release.** 0.1.0 is the first release of the plugin. It was
@@ -138,10 +141,10 @@ version": SECURITY-1350, SECURITY-1351, SECURITY-2232 and SECURITY-2617.
 
 | With Extended Choice | With Build UI |
 |---|---|
-| Single Select, Multi Select, Check Boxes | `schema-form` with an `enum`, or an array of `enum`. No code needed |
-| Multi-Level Single Select and Multi-Level Multi Select | A cascade in form code. [Cookbook: Dependent options](./cookbook.md#dependent-options-cascade) |
+| Single Select, Multi Select, Check Boxes | `schema-form` with an `enum`, or an array of `enum`; `oneOf` for choices with a label. No code needed |
+| Multi-Level Single Select and Multi-Level Multi Select | `x-show-if` on the choices, no code needed. [Cookbook: Dependent options](./cookbook.md#dependent-options-cascade) |
 | A form that json-editor generates from a JSON Schema | `schema-form` draws a form from the schema. It supports the subset listed in the form reference under [Runtimes](./reference.md#runtimes) and [Validation and limits](./reference.md#validation-and-limits), not all of JSON Schema |
-| Options from a property file or a Groovy script | Fixed options in the schema or the form code, or a data provider |
+| Options from a property file or a Groovy script | Fixed options in the schema, or a data provider with `x-enum-from` |
 
 The same lasting differences apply: one JSON value, a schema the controller
 checks, and form code that runs in the browser.

@@ -91,7 +91,8 @@ const more = 100 < page.total.tags
 
 To make the controller reject a ref that does not exist, mark the property in
 the schema: `{ "type": "string", "x-git-ref": "tag" }` (or `"branch"`, `"any"`,
-`true`). Add `"x-git-repository": "*/tools.git"` to look only in the remotes
+`true`). `schema-form` draws such a property as a list of the job's refs, with no
+other keyword. Add `"x-git-repository": "*/tools.git"` to look only in the remotes
 that glob matches; the controller refuses `x-git-repository` without
 `x-git-ref`. The form and `buildWithParameters` answer 400 with the reason. A
 build queued another way (a downstream `build` step, a timer, a script) waits

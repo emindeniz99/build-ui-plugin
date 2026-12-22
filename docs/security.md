@@ -37,7 +37,11 @@ Who counts as an author:
   `FormFromTest.aChangeRequestFromAnUntrustedAuthorGetsTheFormOfTheTrustedRevisionLikeItsJenkinsfile`].
 - A form drawn by `schema-form` from a schema alone runs only the plugin's
   code. Its author decides which fields exist, not what JavaScript runs
-  [`FormApprovalTest.aFormWithoutCodeNeedsNoApproval`].
+  [`FormApprovalTest.aFormWithoutCodeNeedsNoApproval`]. The schema can name
+  providers and data sources to read choices from (`x-enum-from`,
+  `x-git-ref`). The form asks them when it opens, with the viewer's
+  permissions, and shows the answer to the viewer only; a chosen value reaches
+  the build when the viewer submits it.
 
 Serving the code from its own URL does not separate it from Jenkins. It runs
 on the Jenkins origin (`docs/design.md`, section 3).
@@ -61,8 +65,9 @@ simpler form instead, which the plugin draws from the schema with its own
 `schema-form` code, and a button that leads to the JSON field
 [`FormApprovalTest.whileCodeWaitsAFormWithASchemaIsDrawnFromItAndNoneOfTheCodeIsSent`].
 
-- Nobody approves a schema, and that simpler form shows its text before an
-  administrator has read anything. The text of a title, a description, an
+- Nobody approves a schema, and that simpler form shows its text, and asks
+  the providers it names for choices, before an administrator has read
+  anything. The text of a title, a description, an
   enum value or a property name goes into the page as text, never as markup
   [`js/e2e-secured/approval.spec.mjs`].
 

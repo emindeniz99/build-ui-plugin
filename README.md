@@ -82,13 +82,13 @@ with requests made without CORS, such as images.
 | [`examples/deploy-console.Jenkinsfile`](https://github.com/emindeniz99/build-ui-plugin/blob/main/examples/deploy-console.Jenkinsfile) | The showcase: a three-step deploy console in Jenkins's design language, light and dark. What runs where comes from the job's own deploys (`jenkinsRuns`); production checks that the ref passed staging, and a review spells out the plan. With an ArgoCD server named `default`, each service card shows the live health and sync of `<service>-<environment>` through `ui.watch` |
 | [`examples/release.Jenkinsfile`](https://github.com/emindeniz99/build-ui-plugin/blob/main/examples/release.Jenkinsfile) | Cut a release: branch and base tag from `gitRefs` (newest version first), patch, minor and major cards that each show the version they make, a special-version override, and `x-git-ref` so the controller rejects refs that do not exist |
 | [`examples/form-from/`](https://github.com/emindeniz99/build-ui-plugin/tree/main/examples/form-from) | A form kept in the repository with `formFrom`: one `form.html` with style, markup and module, plus `schema.json` and `default.json` |
-| [`examples/cascade.Jenkinsfile`](https://github.com/emindeniz99/build-ui-plugin/blob/main/examples/cascade.Jenkinsfile) | Dependent options: the cluster select lists only the clusters of the chosen environment, and the schema's `enum` is the one list of allowed pairs. [`docs/cookbook.md`](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/cookbook.md) explains it |
+| [`examples/cascade.Jenkinsfile`](https://github.com/emindeniz99/build-ui-plugin/blob/main/examples/cascade.Jenkinsfile) | Dependent options with no form code: the cluster select lists only the clusters of the chosen environment, by label, and production asks for a ticket. The controller enforces both from the same schema. [`docs/cookbook.md`](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/cookbook.md) explains it |
 | [`examples/preview-data.json`](https://github.com/emindeniz99/build-ui-plugin/blob/main/examples/preview-data.json) | Answers to the examples' `ui.query` calls for the [local preview](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/tools.md#preview-a-form-locally) |
 | [`examples/jenkins-as-code/`](https://github.com/emindeniz99/build-ui-plugin/tree/main/examples/jenkins-as-code) | [Jenkins as code](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/reference.md#jenkins-as-code): a Job DSL seed script with a Pipeline job and a freestyle job, and one `jenkins.yaml` with credentials, build-ui's settings and a job whose form lives in its repository |
 
-The browser suite runs the first five forms against a real Jenkins. The
-preview's browser suite mounts `cascade.Jenkinsfile` as the cookbook's
-first recipe, and no browser test runs it on Jenkins. `JobDslTest`
+The browser suite runs the first six forms against a real Jenkins. The
+preview's browser suite also mounts `cascade.Jenkinsfile`, as the cookbook's
+first recipe. `JobDslTest`
 creates the jobs of `jenkins-as-code/` and renders the seed's form pages
 without JavaScript; no browser test runs those forms.
 

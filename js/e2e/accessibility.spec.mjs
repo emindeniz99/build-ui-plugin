@@ -74,6 +74,43 @@ test.describe('accessibility', () => {
     expect(await axe(page)).toEqual([]);
   });
 
+  test('dependent choices work from the keyboard, say what they cleared, and stay accessible', async ({ page, request }) => {
+    await pipelineJob(request, 'a11y-cascade', example('cascade.Jenkinsfile'));
+    await build(request, 'a11y-cascade');
+    await page.goto('job/a11y-cascade/build?delay=0sec');
+    const cluster = page.getByRole('combobox', { name: 'Cluster', exact: true });
+    // The live region is there before it has anything to say, or a screen reader would not speak it.
+    const note = page.locator(`#${await cluster.getAttribute('aria-describedby')}`);
+    await expect(note).toHaveRole('status');
+    await expect(note).toHaveText('');
+    await page.getByRole('combobox', { name: 'Environment', exact: true }).focus();
+    await page.keyboard.type('Prod');
+    await expect(note).toHaveText('\u201cShared development cluster\u201d is not one of these choices, so it was cleared.');
+    expect(await axe(page)).toEqual([]);
+    // The focus stays on the field the person changed; the next Tab reaches the select that needs an answer.
+    await page.keyboard.press('Tab');
+    await expect(cluster).toBeFocused();
+    await page.keyboard.type('Europe (F');
+    await expect(cluster).toHaveValue('prod-eu-2');
+    await expect(note).toHaveText('');
+  });
+
+  test('a list that cannot be read leaves a labelled text field and says why', async ({ page, request }) => {
+    // A job with no checkout has no refs to list.
+    await pipelineJob(request, 'a11y-refs', `
+      pipeline { agent none
+        parameters { uiParameter(name: 'CFG', schema: '{"type":"object","properties":{"ref":{"type":"string","title":"Ref","x-git-ref":"branch"}}}') }
+        stages { stage('s') { steps { echo 'ok' } } } }`);
+    await build(request, 'a11y-refs');
+    await page.goto('job/a11y-refs/build?delay=0sec');
+    const input = page.getByRole('textbox', { name: 'Ref', exact: true });
+    await expect(input).toHaveAccessibleDescription(/^The choices could not be loaded, so type a value\. /);
+    expect(await axe(page)).toEqual([]);
+    await input.focus();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Try again to load Ref' })).toBeFocused();
+  });
+
   test('the schema-form runtime produces an accessible form', async ({ page, request }) => {
     await pipelineJob(request, 'a11y-schema', `
       pipeline { agent none
