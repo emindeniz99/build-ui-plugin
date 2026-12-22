@@ -29,17 +29,35 @@ const panel = (page, name) => page.locator(`.preview-value[data-for="${name}"]`)
 // What the person does in each recipe, and what the page says happens.
 const interactions = {
   'Dependent options (cascade)': async (page) => {
-    await expect(page.locator('select[name="cluster"] option')).toHaveText(['dev-1']);
-    // A new environment must bring a cluster that belongs to it, or the controller refuses the pair.
-    await page.locator('select[name="environment"]').selectOption('production');
-    await expect(page.locator('select[name="cluster"] option')).toHaveText(['prod-eu-1', 'prod-eu-2', 'prod-us-1']);
-    await expect.poll(() => value(page, 'TARGET')).toEqual({ target: 'production/prod-eu-1' });
-    await page.locator('select[name="cluster"]').selectOption('prod-us-1');
-    await expect.poll(() => value(page, 'TARGET')).toEqual({ target: 'production/prod-us-1' });
-    await page.locator('select[name="environment"]').selectOption('staging');
-    await expect(page.locator('select[name="cluster"]')).toHaveValue('staging-eu');
-    await expect.poll(() => value(page, 'TARGET')).toEqual({ target: 'staging/staging-eu' });
+    const cluster = page.getByLabel('Cluster');
+    await expect(cluster.locator('option')).toHaveText(['Shared development cluster']);
+    await page.getByLabel('Environment').selectOption({ label: 'Production' });
+    await expect(cluster.locator('option')).toHaveText(['Choose…', 'Europe (Dublin)', 'Europe (Frankfurt)', 'United States (Virginia)']);
+    await expect(page.getByText('“Shared development cluster” is not one of these choices, so it was cleared.')).toBeVisible();
+    await expect.poll(() => value(page, 'TARGET')).toEqual({ environment: 'production' });
+    await expect(panel(page, 'TARGET').locator('.preview-errors li')).toHaveText(['/cluster: Cluster is required', '/ticket: Change ticket is required']);
+    await cluster.selectOption('prod-us-1');
+    await page.getByLabel('Change ticket').fill('OPS-12');
+    await expect.poll(() => value(page, 'TARGET')).toEqual({ environment: 'production', cluster: 'prod-us-1', ticket: 'OPS-12' });
     await expect(panel(page, 'TARGET')).toHaveAttribute('data-valid', 'true');
+    await page.getByLabel('Environment').selectOption('staging');
+    await expect(page.getByLabel('Change ticket')).toHaveCount(0);
+    await cluster.selectOption('staging-us');
+    await expect.poll(() => value(page, 'TARGET')).toEqual({ environment: 'staging', cluster: 'staging-us' });
+    await expect(panel(page, 'TARGET')).toHaveAttribute('data-valid', 'true');
+  },
+  'Choices from a server (`x-enum-from`)': async (page) => {
+    const version = page.getByRole('combobox', { name: 'Version', exact: true });
+    await expect(version.locator('option')).toHaveText(['1.4.2 (latest)', '1.4.1']);
+    await page.getByLabel('Service').selectOption('web');
+    await expect.poll(() => value(page, 'ROLLOUT')).toEqual({ service: 'web' });
+    await expect(version.locator('option')).toHaveText(['Choose…', '3.0.0 (latest)', '2.9.5']);
+    await version.selectOption('2.9.5');
+    await expect.poll(() => value(page, 'ROLLOUT')).toEqual({ service: 'web', version: '2.9.5' });
+    // A version the list does not have can be typed: nobody but the pattern refuses it.
+    await page.getByRole('button', { name: 'Type a value for Version' }).click();
+    await page.getByRole('textbox', { name: 'Version', exact: true }).fill('9.9.9');
+    await expect(panel(page, 'ROLLOUT')).toHaveAttribute('data-valid', 'true');
   },
   'Show or hide a field': async (page) => {
     const notes = page.getByLabel('Notes for the announcement');
@@ -53,24 +71,15 @@ const interactions = {
     await expect.poll(() => value(page, 'RELEASE')).toEqual({ version: '1.0.0', announce: false });
   },
   'Required when another field has a value': async (page) => {
-    await expect(page.locator('input[name="ticket"]')).toHaveCount(0);
-    await page.locator('select[name="environment"]').selectOption('production');
-    // No ticket yet: the person reads why, and the controller would refuse the build.
-    await expect(page.locator('.problem')).toHaveText('A production deploy needs a ticket such as OPS-1234.');
-    await expect(panel(page, 'DEPLOY')).toHaveAttribute('data-valid', 'false');
-    await expect(panel(page, 'DEPLOY').locator('.preview-errors li')).toHaveText(['/ticket: is required']);
-    // A wrong ticket stays in the value, so Back after the refusal shows what was typed; the schema refuses it.
-    await page.locator('input[name="ticket"]').fill('OPS-x');
-    await expect(page.locator('.problem')).toHaveCount(1);
-    await expect.poll(() => value(page, 'DEPLOY')).toEqual({ environment: 'production', ticket: 'OPS-x' });
-    await expect(panel(page, 'DEPLOY')).toHaveAttribute('data-valid', 'false');
-    await expect(panel(page, 'DEPLOY').locator('.preview-errors li')).toHaveText(['/ticket: must match ^(OPS-[0-9]{1,6})?$']);
-    await page.locator('input[name="ticket"]').fill('OPS-12');
-    await expect(page.locator('.problem')).toHaveCount(0);
-    await expect.poll(() => value(page, 'DEPLOY')).toEqual({ environment: 'production', ticket: 'OPS-12' });
+    await expect(page.getByLabel('Change ticket')).toHaveCount(0);
+    await page.getByLabel('Environment').selectOption('production');
+    await expect(panel(page, 'DEPLOY').locator('.preview-errors li')).toHaveText(['/ticket: Change ticket is required', '/confirm: must be true']);
+    await page.getByLabel('Change ticket').fill('OPS-12');
+    await page.getByLabel('I told the team on call').check();
+    await expect.poll(() => value(page, 'DEPLOY')).toEqual({ environment: 'production', ticket: 'OPS-12', confirm: true });
     await expect(panel(page, 'DEPLOY')).toHaveAttribute('data-valid', 'true');
-    await page.locator('select[name="environment"]').selectOption('staging');
-    await expect.poll(() => value(page, 'DEPLOY')).toEqual({ environment: 'staging', ticket: '' });
+    await page.getByLabel('Environment').selectOption('staging');
+    await expect.poll(() => value(page, 'DEPLOY')).toEqual({ environment: 'staging' });
     await expect(panel(page, 'DEPLOY')).toHaveAttribute('data-valid', 'true');
   },
   'Choose several values': async (page) => {

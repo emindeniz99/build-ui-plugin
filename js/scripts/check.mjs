@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { build } from 'esbuild';
-import { validate } from '../preview/schema.mjs';
+import { equal, matchesType, validate } from '../preview/schema.mjs';
 
 export const contract = JSON.parse(readFileSync(
   new URL('../../src/main/resources/io/jenkins/plugins/buildui/contract.json', import.meta.url), 'utf8'));
@@ -197,7 +197,7 @@ export const labelOf = (call) => {
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 // Keywords an author reaches for to say "required when"; the list of supported keywords alone does not say what to do instead.
-const CONDITIONAL = ['if', 'then', 'else', 'oneOf', 'anyOf', 'allOf', 'not', 'dependentRequired'];
+const CONDITIONAL = ['if', 'then', 'else', 'anyOf', 'allOf', 'not', 'dependentRequired'];
 
 // What the list of supported keywords says. title and description come first among the annotations: schema-form
 // draws them as a field's label and help, and an author who does not know them gets raw property names.
@@ -220,12 +220,14 @@ function keywordDistance(a, b) {
 // The supported keyword or annotation an unknown one was most likely meant to be, or undefined: the nearest ignoring
 // case, within 1 edit for up to five characters and 2 for longer; validation keywords win a tie. Schema.suggest is
 // the same rule, so both tools guess alike.
+// An x- keyword is compared with this plugin's own only: any other x- name is the author's.
 export function suggestKeyword(keyword) {
   const key = keyword.toLowerCase();
+  const known = key.startsWith('x-') ? contract.schemaExtensions : [...contract.schemaValidations, ...contract.schemaAnnotations];
   let best;
   const bound = key.length <= 5 ? 1 : 2;
   let bestDistance = bound + 1;
-  for (const candidate of [...contract.schemaValidations, ...contract.schemaAnnotations]) {
+  for (const candidate of known) {
     // The distance is at least the difference in length; skipping such a candidate keeps a very long key
     // from building a table per candidate.
     if (Math.abs(key.length - candidate.length) > bound) continue;
@@ -235,9 +237,93 @@ export function suggestKeyword(keyword) {
   return best;
 }
 
+const SHOW_IF_SHAPE = 'x-show-if must be an object such as {"environment": "production"} or {"environment": ["staging", "production"]}';
+const ENUM_FROM_SHAPE = 'x-enum-from must be an object with "query", such as {"query": "versions", "args": {"service": "{service}"}, "value": "/name"}';
+const isScalar = (v) => v === null || ['string', 'number', 'boolean'].includes(typeof v);
+
+/** Whether a property with this schema can have the value, going by its type and its list of choices only. */
+function canHave(schema, value) {
+  if (!isObject(schema)) return true;
+  const types = [].concat(schema.type ?? []);
+  if (types.length && types.every((t) => contract.schemaTypes.includes(t)) && !matchesType(types, value)) return false;
+  if (Array.isArray(schema.enum) && !schema.enum.some((e) => equal(e, value))) return false;
+  if ('const' in schema && !equal(schema.const, value)) return false;
+  return !Array.isArray(schema.oneOf) || schema.oneOf.some((choice) => isObject(choice) && equal(choice.const, value));
+}
+
+/** What is wrong with an x-show-if on the property `name` of `properties`, or on one of its choices; null when nothing is. */
+function showIfError(rule, properties, name) {
+  if (!isObject(rule) || Object.keys(rule).length === 0
+      || Object.values(rule).some((want) => (Array.isArray(want) ? want.length === 0 || !want.every(isScalar) : !isScalar(want)))) return SHOW_IF_SHAPE;
+  for (const [key, want] of Object.entries(rule)) {
+    if (key === name || !Object.hasOwn(properties, key)) return `x-show-if names '${key}', which is not another property next to it`;
+    const never = [].concat(want).find((w) => !canHave(properties[key], w));
+    if (never !== undefined) return `x-show-if waits for ${JSON.stringify(never)}, a value that '${key}' cannot have`;
+  }
+  return null;
+}
+
+/** What is wrong with the x-enum-from of the property `name`, or null. */
+function enumFromError(schema, properties, name) {
+  const from = schema['x-enum-from'];
+  if (!isObject(from) || typeof from.query !== 'string' || from.query === '') return ENUM_FROM_SHAPE;
+  const other = Object.keys(from).find((key) => !['query', 'args', 'items', 'value', 'label'].includes(key));
+  if (other) return `x-enum-from has no '${other}'; it takes query, args, items, value and label`;
+  for (const key of ['items', 'value', 'label']) {
+    if (key in from && !(typeof from[key] === 'string' && (from[key] === '' || from[key].startsWith('/')))) {
+      return `${key} of x-enum-from must be a JSON Pointer such as "/name"`;
+    }
+  }
+  const args = from.args ?? {};
+  if (!isObject(args) || Object.values(args).some((v) => v === null || !isScalar(v))) return 'args of x-enum-from must be an object of strings, numbers and booleans';
+  for (const arg of Object.values(args).filter((v) => typeof v === 'string')) {
+    for (const [, key] of arg.matchAll(/\{([^{}]*)\}/g)) {
+      if (key === name || !Object.hasOwn(properties, key)) return `args of x-enum-from name '{${key}}', which is not another property next to it`;
+      if (['array', 'object'].includes(properties[key]?.type)) return `args of x-enum-from name '{${key}}', which is an array or an object`;
+    }
+    if (/[{}]/.test(arg.replace(/\{[^{}]*\}/g, ''))) return 'args of x-enum-from have a brace that is not part of a {property}';
+  }
+  if (!['string', 'integer', 'number'].includes(schema.type)) return 'x-enum-from needs "type": "string", "integer" or "number" next to it';
+  const both = ['enum', 'const', 'oneOf'].find((key) => key in schema);
+  return both ? `x-enum-from and ${both} both give the choices; keep one` : null;
+}
+
+const SHOW_IF_PLACE = 'x-show-if belongs on a property, or on a choice in its oneOf';
+
+/** Checks the entries of a oneOf. `beside` is undefined where a condition has no properties next to it to look at. */
+function checkChoices({ oneOf, type }, at, reportAt, path, beside) {
+  oneOf.forEach((choice, i) => {
+    // Only the value at fault has a key to point at; a choice itself is an entry of an array.
+    const report = (message, key) => reportAt('error', `schema at ${at}/oneOf/${i}: ${message}`, key ? [...path, null, key] : path);
+    if (!isObject(choice) || !('const' in choice)) {
+      report('a choice in oneOf must be an object with "const"; the subset has no other use of oneOf');
+      return;
+    }
+    const other = Object.keys(choice).find((key) => !['const', 'title', '$comment'].includes(key) && !key.startsWith('x-'));
+    if (other) report(`a choice in oneOf takes const, title and x-show-if, not '${other}'`, other);
+    if ('title' in choice && typeof choice.title !== 'string') report('title must be a string', 'title');
+    if (!canHave({ type }, choice.const)) report(`the choice ${JSON.stringify(choice.const)} does not have the type of its field`, 'const');
+    if (oneOf.slice(0, i).some((earlier) => isObject(earlier) && equal(earlier.const, choice.const))) {
+      report(`oneOf lists ${JSON.stringify(choice.const)} twice; give one choice a list of values in x-show-if instead`, 'const');
+    }
+    for (const key of Object.keys(choice)) {
+      if (extensionTypo(key)) report(`keyword '${key}' is not supported (did you mean '${extensionTypo(key)}'?)`, key);
+    }
+    if ('x-show-if' in choice) {
+      const problem = beside ? showIfError(choice['x-show-if'], beside.properties, beside.name) : SHOW_IF_PLACE;
+      if (problem) report(problem, 'x-show-if');
+    }
+  });
+}
+
+/** The keyword of this plugin that an unknown x- name most likely misspells, or undefined. */
+const extensionTypo = (key) => (key.startsWith('x-') && !contract.schemaExtensions.includes(key) ? suggestKeyword(key) : undefined);
+
 // Mirrors Schema.check in the controller, which rejects these when the job is configured.
 // reportAt(level, message, path) also gets the keys from the root to the keyword at fault, for keyOffsets().
-export function checkSchema(schema, at, reportAt, path = []) {
+// `beside` is { properties, name, items } for the property `name` of `properties`, or for its items: what x-show-if and
+// x-enum-from may name.
+export function checkSchema(schema, at, reportAt, path = [], beside = undefined) {
   if (typeof schema === 'boolean') return;
   const where = `schema${at ? ' at ' + at : ''}`;
   if (!isObject(schema)) {
@@ -257,6 +343,15 @@ export function checkSchema(schema, at, reportAt, path = []) {
         report('error', `${where}: x-git-repository needs x-git-ref next to it`);
       }
     }
+    if (key === 'x-show-if') {
+      const problem = beside && !beside.items ? showIfError(value, beside.properties, beside.name) : SHOW_IF_PLACE;
+      if (problem) report('error', `${where}: ${problem}`);
+    }
+    if (key === 'x-enum-from') {
+      const problem = beside && !beside.items ? enumFromError(schema, beside.properties, beside.name) : 'x-enum-from belongs on a property';
+      if (problem) report('error', `${where}: ${problem}`);
+    }
+    if (extensionTypo(key)) report('error', `${where}: keyword '${key}' is not supported (did you mean '${extensionTypo(key)}'?)`);
     if (contract.schemaAnnotations.includes(key) || key.startsWith('x-')) continue;
     if (!contract.schemaValidations.includes(key)) {
       // A likely typo gets its fix instead of the list of keywords, which hid it (Schema.compile words it alike).
@@ -266,8 +361,8 @@ export function checkSchema(schema, at, reportAt, path = []) {
         continue;
       }
       report('error', `${where}: keyword '${key}' is not supported; ${SUPPORTED}`
-        + (CONDITIONAL.includes(key) ? '. The subset has no conditional keyword: leave the dependent property out of the value until it is valid,'
-          + ' so that required refuses the value, or check it in the Pipeline' : ''));
+        + (CONDITIONAL.includes(key) ? '. For a condition put x-show-if on a property: it is shown, and required if required names it,'
+          + ' only while the properties next to it have the values you give. On a choice in oneOf, x-show-if allows the choice only then' : ''));
       continue;
     }
     if (key === 'type') {
@@ -276,13 +371,19 @@ export function checkSchema(schema, at, reportAt, path = []) {
       }
     } else if (key === 'enum') {
       if (!Array.isArray(value) || value.length === 0) report('error', `${where}: enum must be a non-empty array`);
+    } else if (key === 'oneOf') {
+      if (!Array.isArray(value) || value.length === 0) report('error', `${where}: oneOf must be a non-empty array of choices, each {"const": value, "title": "label"}`);
+      else if ('enum' in schema) report('error', `${where}: enum and oneOf both list the choices; keep one`);
+      else checkChoices(schema, at, reportAt, here, beside);
     } else if (key === 'required') {
       if (!Array.isArray(value) || value.some((n) => typeof n !== 'string')) report('error', `${where}: required must be an array of names`);
     } else if (key === 'properties') {
       if (!isObject(value)) report('error', `${where}: properties must be an object`);
-      else for (const [name, sub] of Object.entries(value)) checkSchema(sub, `${at}/properties/${name}`, reportAt, [...here, name]);
+      else for (const [name, sub] of Object.entries(value)) {
+        checkSchema(sub, `${at}/properties/${name}`, reportAt, [...here, name], { properties: value, name });
+      }
     } else if (key === 'items' || key === 'additionalProperties') {
-      checkSchema(value, `${at}/${key}`, reportAt, here);
+      checkSchema(value, `${at}/${key}`, reportAt, here, key === 'items' && beside ? { ...beside, items: true } : undefined);
     } else if (key === 'pattern') {
       if (typeof value !== 'string') report('error', `${where}: pattern must be a string`);
       else if (value.length > contract.maxPatternLength) report('error', `${where}: pattern is longer than ${contract.maxPatternLength}`);
