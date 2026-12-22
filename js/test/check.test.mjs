@@ -506,6 +506,16 @@ export default function mount({ root, ui }) { root.firstChild.textContent = ui.v
     ["uiPanel 'C': module"]);
 });
 
+test('splitHtml splits and refuses the shared cases as SingleFileHtml.java does', () => {
+  // SingleFileHtmlTest.java reads the same file. The controller stops at the first error, so that one is compared.
+  const cases = JSON.parse(readFileSync(new URL('../../src/test/resources/io/jenkins/plugins/buildui/SingleFileHtmlTest/cases.json', import.meta.url), 'utf8'));
+  assert.ok(cases.length > 40);
+  for (const { name, input, ...expected } of cases) {
+    const { module, html, css, errors } = splitHtml(input, 'html');
+    assert.deepEqual(errors.length ? { error: errors[0] } : { module, html, css }, expected, name);
+  }
+});
+
 test('splitHtml matches the controller: styles join in order, comments keep their scripts', () => {
   const parts = splitHtml('<!-- <script>old()</script> --><STYLE>a{}</STYLE><p>x</p><style>b{}</style><SCRIPT type="Module">m()</SCRIPT>', 'html');
   assert.deepEqual({ ...parts, moduleStart: undefined }, {

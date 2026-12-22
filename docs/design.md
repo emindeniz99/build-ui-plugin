@@ -1395,7 +1395,19 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
 - It reads Jenkinsfiles and `formFrom` folders through the checker's exported
   functions (`tokenize`, `findCalls`, `splitHtml`, `readFormFolder`,
   `parseJson`, `checkSchema`), and joins the parts as `FormCode.of` does. The
-  checker and the preview keep one copy of each rule.
+  checker, the preview and `typecheck` keep one copy of each rule.
+- `splitHtml` is a second copy of `SingleFileHtml.java`, so one file of cases
+  (`src/test/resources/.../SingleFileHtmlTest/cases.json`: input, and the
+  three parts or the exact error) is read by `SingleFileHtmlTest` and by
+  `check.test.mjs`. The two disagreed before: on which of two mistakes comes
+  first, on characters that Java's `trim` and `\s` and JavaScript's count
+  differently (a no-break space, a control character), on a `$` that Java
+  matches before a line's end, and on `</ſcript` (U+017F) and `</scrıpt`,
+  which Java took for the end of a script and a browser does not. The last
+  two were the controller's mistakes. A throwaway fuzz run on 2026-12-22 fed
+  both sides 400,000 random inputs of tags, quotes, comments and such
+  characters, twice: 23,505 of the first 400,000 differed from the old Java,
+  none from the new.
 - `js/preview/schema.mjs` ports `Schema.validate` with the same keyword
   order, JSON Pointers and messages. The JSON limits come from the checker's
   `parseJson`. Differences: JavaScript regular expressions with no time
