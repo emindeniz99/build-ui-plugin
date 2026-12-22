@@ -174,12 +174,22 @@ const SLASHY_AFTER = new Set(['return', 'case', 'in', 'assert']);
 const SIMPLE_ESCAPES = { b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', '\\': '\\', "'": "'", '"': '"', $: '$' };
 const OPERATORS = new Set(['+', '.', '?', '*', '-', '[', '|', '&']);
 const CONTINUES = new Set([',', ':', '=', '+', '-', '*', '/', '%', '.', '?', '|', '&', '<', '>', '!', '~', '^']);
-const lineOf = (src, offset) => src.slice(0, offset).split('\n').length;
-const columnOf = (src, offset) => offset - src.lastIndexOf('\n', offset - 1);
+export const lineOf = (src, offset) => src.slice(0, offset).split('\n').length;
+export const columnOf = (src, offset) => offset - src.lastIndexOf('\n', offset - 1);
 /** The offset in the source of character `at` of a string token's value; each escape makes the value shorter than its source. */
-const sourceOffset = (token, at) => {
+export const sourceOffset = (token, at) => {
   const [index, offset] = token.shifts.findLast(([i]) => i <= at) ?? [0, token.contentStart];
   return offset + at - index;
+};
+/** The offset of a line and column of a module's text, both from 1. JavaScript also ends a line at a lone \r, U+2028 and U+2029. */
+export const offsetAt = (text, line, column) => {
+  const starts = [0, ...Array.from(text.matchAll(/\r\n|[\n\r\u2028\u2029]/g), (m) => m.index + m[0].length)];
+  return starts[line - 1] + column - 1;
+};
+/** How messages name a call: uiParameter 'DEPLOY', uiPanel 'Smoke test'. */
+export const labelOf = (call) => {
+  const name = call.args.name?.value || call.args.title?.value;
+  return name ? `${call.name} '${name}'` : call.name;
 };
 
 // ---- checks -------------------------------------------------------------
@@ -408,6 +418,7 @@ function checkDefault(schema, value, name, report) {
 const NEVER_SETS = 'the module never mentions setValue, so the form always submits the default;'
   + ' call ui.setValue(next) when the user changes a field. If a helper calls it, ignore this warning';
 
+/** Reports what esbuild finds in a module; reportAt gets the message and the offset of a syntax error in the module's text. */
 async function checkModule(text, report, reportAt) {
   const imports = [];
   let result;
@@ -427,7 +438,9 @@ async function checkModule(text, report, reportAt) {
     });
   } catch (e) {
     for (const err of e.errors || [e]) {
-      if (err.location) reportAt('error', err.location.line, err.location.column + 1, `module: ${err.text}`);
+      const at = err.location;
+      // esbuild counts a column in bytes of UTF-8.
+      if (at) reportAt(`module: ${err.text}`, offsetAt(text, at.line, Buffer.from(at.lineText).subarray(0, at.column).toString().length + 1));
       else report('error', `module: ${err.text || err.message}`);
     }
     return;
@@ -731,14 +744,15 @@ async function checkFolder(root, rel, runtime, report) {
     if (parts.module !== null && mjs !== null) {
       report('error', `${rel}/form.html has a <script type="module"> and the form has form.mjs too; keep one of them`);
     }
-    if (parts.module !== null) htmlModule = { text: parts.module, line: lineOf(html, parts.moduleStart) };
+    if (parts.module !== null) htmlModule = { text: parts.module, start: parts.moduleStart };
   }
-  const moduleFile = mjs !== null ? { file: 'form.mjs', text: mjs, line: 1 } : htmlModule && { file: 'form.html', ...htmlModule };
+  const moduleFile = mjs !== null ? { file: 'form.mjs', text: mjs, start: 0 } : htmlModule && { file: 'form.html', ...htmlModule };
   const implied = !moduleFile && markup === null && schemaText !== null && runtime !== 'schema-form';
   if (implied) runtime = 'schema-form';
   if (moduleFile) {
-    await checkModule(moduleFile.text, at(moduleFile.file), (level, line, column, message) =>
-      report(level, `${rel}/${moduleFile.file}:${moduleFile.line + line - 1}:${column}: ${message}`));
+    const source = folder.files[moduleFile.file];
+    await checkModule(moduleFile.text, at(moduleFile.file), (message, offset) => report('error',
+      `${rel}/${moduleFile.file}:${lineOf(source, moduleFile.start + offset)}:${columnOf(source, moduleFile.start + offset)}: ${message}`));
   } else if (runtime !== 'schema-form') {
     report('error', `${rel} has no form.mjs and no <script type="module"> in form.html; ${NO_MODULE}`);
   }
@@ -791,7 +805,7 @@ export async function checkSource(src, { root } = {}) {
   const calls = findCalls(tokens, ['uiParameter', 'uiPanel']);
   for (const call of calls) {
     const callLine = lineOf(src, call.start);
-    const label = `${call.name}${call.args.name?.value ? ` '${call.args.name.value}'` : call.args.title?.value ? ` '${call.args.title.value}'` : ''}`;
+    const label = labelOf(call);
     const report = (level, message, offset = call.start) =>
       problems.push({ level, line: lineOf(src, offset), column: columnOf(src, offset), message: `${label}: ${message}` });
     const field = (key) => {
@@ -871,7 +885,7 @@ export async function checkSource(src, { root } = {}) {
       markup = parts.html !== null;
       for (const message of parts.errors) report('error', message, htmlToken.start);
       if (parts.module !== null) {
-        htmlModule = { text: parts.module, base: lineOf(src, htmlToken.contentStart) + lineOf(htmlToken.value, parts.moduleStart) - 1 };
+        htmlModule = { text: parts.module, start: parts.moduleStart };
         if ('module' in call.args) report('error', 'html has a <script type="module"> and the form has module too; keep one of them', htmlToken.start);
       }
     }
@@ -902,12 +916,11 @@ export async function checkSource(src, { root } = {}) {
       runtime = 'schema-form';
     }
     if (moduleToken) {
-      const base = lineOf(src, moduleToken.contentStart);
       await checkModule(moduleToken.value, (level, message) => report(level, message, moduleToken.start),
-        (level, line, column, message) => problems.push({ level, line: base + line - 1, column, message: `${label}: ${message}` }));
+        (message, offset) => report('error', message, sourceOffset(moduleToken, offset)));
     } else if (htmlModule) {
       await checkModule(htmlModule.text, (level, message) => report(level, message, htmlToken.start),
-        (level, line, column, message) => problems.push({ level, line: htmlModule.base + line - 1, column, message: `${label}: ${message}` }));
+        (message, offset) => report('error', message, sourceOffset(htmlToken, htmlModule.start + offset)));
     } else if (!('module' in call.args) && !formFrom && runtime !== 'schema-form' && call.name === 'uiParameter') {
       report('error', `module is required: ${NO_MODULE}`);
     }

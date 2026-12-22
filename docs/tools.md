@@ -92,10 +92,7 @@ line, and it is a line of the module. The preview names the line of your
 file: `The form threw this error at Jenkinsfile:21.` next to the form, and
 `Jenkinsfile:21: NAME: this form could not load: <message>` in the terminal.
 For a `formFrom` form it names the file in the folder, such as
-`forms/deploy/form.html:23`. It names the line of the module and no line of
-the Jenkinsfile when the string that holds the module has a backslash at the
-end of a line or an escape that makes a line break (`\n`), because the
-string's lines are then not the module's.
+`forms/deploy/form.html:23`.
 
 The page matches Jenkins where a form can break:
 

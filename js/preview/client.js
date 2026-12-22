@@ -26,7 +26,7 @@ JSON.stringify = function (value, replacer, space) {
 };
 
 // host.js catches what a form throws while it loads, shows the message in the form and hands the Error to
-// console.error only. Its stack has the line of the module; the server turns that into the line of the file.
+// console.error only. Its stack has the module's line and column; the server turns them into the line of the file.
 const consoleError = console.error;
 const formErrors = new Map(); // parameter name -> what to do with its error
 console.error = function (...args) {
@@ -69,12 +69,13 @@ function follow(form) {
   });
   formErrors.set(name, async (error) => {
     const key = form.querySelector('.build-ui-root')?.dataset.module;
-    const line = key ? Number(new RegExp(`/build-ui/${key}:(\\d+)`).exec(error?.stack)?.[1] ?? 0) : 0;
+    const [, line, column] = (key && new RegExp(`/build-ui/${key}:(\\d+):(\\d+)`).exec(error?.stack)) || [];
     const res = await fetch('/_preview/form-error', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: stringify({ name, message: error?.message ?? String(error), line }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: stringify({ name, message: error?.message ?? String(error), line: Number(line), column: Number(column) }),
     });
     const { at } = await res.json();
-    if (line) panel.querySelector('.preview-thrown').textContent = `The form threw this error at ${at ?? `line ${line} of its module`}.`;
+    if (at) panel.querySelector('.preview-thrown').textContent = `The form threw this error at ${at}.`;
   });
   let shown = null;
   let asked = 0;

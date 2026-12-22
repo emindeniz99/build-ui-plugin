@@ -198,8 +198,7 @@ test('an error thrown while a form loads is named with the line of the Jenkinsfi
     '}',
     "</script>''')",
     "    uiParameter(name: 'FOLDER', runtime: 'none', formFrom: 'forms/bad')",
-    // A backslash at the line's end joins two lines in Groovy, so the literal's lines are not the module's:
-    // the preview names the module's line and no Jenkinsfile line, which could be wrong.
+    // A backslash at the line's end joins two lines in Groovy, so the literal's lines are not the module's.
     "    uiParameter(name: 'JOINED', runtime: 'none', module: '''\\",
     'const a = 1 + \\',
     '  1',
@@ -220,9 +219,9 @@ test('an error thrown while a form loads is named with the line of the Jenkinsfi
     await expect(thrown('INLINE')).toHaveText(`The form threw this error at Jenkinsfile:${lineOf('boom inline')}.`);
     await expect(thrown('ONE_FILE')).toHaveText(`The form threw this error at Jenkinsfile:${lineOf('noSuchFunction')}.`);
     await expect(thrown('FOLDER')).toHaveText('The form threw this error at forms/bad/form.mjs:3.');
-    await expect(thrown('JOINED')).toHaveText('The form threw this error at line 3 of its module.');
+    await expect(thrown('JOINED')).toHaveText(`The form threw this error at Jenkinsfile:${lineOf('boom joined')}.`);
     await expect.poll(() => [...logged].sort()).toEqual([
-      'JOINED: this form could not load: boom joined (line 3 of its module)',
+      `Jenkinsfile:${lineOf('boom joined')}: JOINED: this form could not load: boom joined`,
       // The engine words the TypeError; WebKit 27 adds where it happened (CI run 48667827262).
       `Jenkinsfile:${lineOf('noSuchFunction')}: ONE_FILE: this form could not load: root.noSuchFunction is not a function${
         browserName === 'webkit' ? ". (In 'root.noSuchFunction()', 'root.noSuchFunction' is undefined)" : ''}`,

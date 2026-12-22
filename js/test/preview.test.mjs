@@ -587,7 +587,7 @@ test('a page on another site cannot POST to the preview, and no request writes c
   });
 });
 
-test('a module line becomes a Jenkinsfile line only when the lines of the literal are the lines of the module', async () => {
+test('a line and column of a module become the line of the Jenkinsfile, whatever the lines of the literal are', async () => {
   // A wrong line sends the author to the wrong statement, which is worse than no line.
   const dir = tempDir({
     Jenkinsfile: [
@@ -597,6 +597,10 @@ test('a module line becomes a Jenkinsfile line only when the lines of the litera
       "}''')",
       // \n inside the quotes is one Jenkinsfile line and two module lines.
       "uiParameter(name: 'ESCAPED', module: 'const a = 1\\nexport default function mount() { throw new Error(a) }')",
+      // A backslash at the end of a line makes one module line of two Jenkinsfile lines.
+      "uiParameter(name: 'JOINED', html: '''<p>x</p>\\",
+      '<script type="module">const a = 1; \\',
+      "export default function mount() { throw new Error(a) }</script>''')",
       '',
     ].join('\n'),
   });
@@ -609,19 +613,25 @@ test('a module line becomes a Jenkinsfile line only when the lines of the litera
         return res.status === 200 ? (await res.json()).at : res.status;
       };
       // Line 1 of the module is what follows the opening quotes; the throw is on its line 3.
-      assert.equal(await report({ name: 'EXACT', message: 'x', line: 3 }), 'Jenkinsfile:3');
-      assert.equal(await report({ name: 'EXACT', message: 'x', line: 99 }), null, 'a line the module does not have');
-      assert.equal(await report({ name: 'EXACT', message: 'not from the module', line: 0 }), null);
-      assert.equal(await report({ name: 'ESCAPED', message: '1', line: 2 }), null);
+      assert.equal(await report({ name: 'EXACT', message: 'x', line: 3, column: 9 }), 'Jenkinsfile:3');
+      assert.equal(await report({ name: 'EXACT', message: 'x', line: 99, column: 1 }), null, 'a line the module does not have');
+      assert.equal(await report({ name: 'EXACT', message: 'x', line: 'a', column: {} }), null);
+      assert.equal(await report({ name: 'EXACT', message: 'not from the module' }), null);
+      assert.equal(await report({ name: 'ESCAPED', message: '1', line: 2, column: 35 }), 'Jenkinsfile:5');
+      assert.equal(await report({ name: 'JOINED', message: '1', line: 1, column: 5 }), 'Jenkinsfile:7');
+      assert.equal(await report({ name: 'JOINED', message: '1', line: 1, column: 48 }), 'Jenkinsfile:8');
       assert.equal(await report({ name: 'NOPE', message: 'x', line: 1 }), 404);
       assert.deepEqual(logged.splice(0), [
         'Jenkinsfile:3: EXACT: this form could not load: x',
         'EXACT: this form could not load: x',
+        'EXACT: this form could not load: x',
         'EXACT: this form could not load: not from the module',
-        'ESCAPED: this form could not load: 1 (line 2 of its module)',
+        'Jenkinsfile:5: ESCAPED: this form could not load: 1',
+        'Jenkinsfile:7: JOINED: this form could not load: 1',
+        'Jenkinsfile:8: JOINED: this form could not load: 1',
       ]);
       // The message is the form's own text, and the endpoint is a POST like the others.
-      await report({ name: 'EXACT', message: 'a\nFAKE LINE\u001b[2K', line: 3 });
+      await report({ name: 'EXACT', message: 'a\nFAKE LINE\u001b[2K', line: 3, column: 1 });
       assert.deepEqual(logged.splice(0), ['Jenkinsfile:3: EXACT: this form could not load: a?FAKE LINE?[2K']);
       assert.equal(await report({ name: 'EXACT', message: 'x', line: 3 }, 'https://evil.example'), 403);
       assert.deepEqual(logged, []);
