@@ -244,3 +244,12 @@ test('x-enum-from: an entry that is no number is never offered as one', async ({
   await field(page, 'Count').selectOption('1.5');
   await sent(page).toEqual({ count: 1.5 });
 });
+
+test('a boolean that may only be true starts unset, without a note about a value nobody gave', async ({ page }) => {
+  await open(page, { schema: { type: 'object', required: ['agree'], properties: { agree: { type: 'boolean', title: 'I agree', enum: [true] } } } });
+  await expect(options(page, 'I agree')).toHaveText(['Choose…', 'true']);
+  await expect(page.getByText('was cleared')).toHaveCount(0);
+  await refused(page, ['/agree: I agree is required']);
+  await field(page, 'I agree').selectOption('true');
+  await accepted(page);
+});

@@ -65,7 +65,7 @@ const dependsOn = (source) => Object.values(source?.args ?? {})
 function settle(schema, value, notes = {}) {
   const out = { ...value };
   const entries = Object.entries(schema.properties || {});
-  for (const [k, s] of entries) if (s.type === 'boolean' && !s.oneOf && out[k] === undefined) out[k] = false;
+  for (const [k, s] of entries) if (s.type === 'boolean' && !s.oneOf && (!s.enum || s.enum.includes(false)) && out[k] === undefined) out[k] = false;
   // Dropping a value can hide a field or a choice further up, so until nothing changes.
   for (let again = true; again;) {
     again = false;
