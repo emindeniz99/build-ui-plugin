@@ -346,11 +346,12 @@ So, before you save a source:
 The settings page and JCasC accept a source that cannot work, for example
 one whose credential ID does not exist. Nothing is logged when you save it.
 At each start, once Jenkins has loaded its jobs, the log has one WARNING for
-each source and each ArgoCD server with an invalid URL template or body, a
-credential that is missing or a *Visible to* that names no folder or job
-([Logs](#logs)) [`SettingsAtStartTest`]. That check does not cover the
-patterns, the fields or the kind of the credential, and a reload of the
-YAML is not a start. Press *Test* before you save: it asks the server once
+each source and each ArgoCD server whose settings make every query fail: no
+ID or a data provider's, an invalid URL template, body, pattern, list or
+field pointer, a credential that is missing or that this source cannot send,
+or a *Visible to* that names no folder or job ([Logs](#logs))
+[`SettingsAtStartTest`]. That check asks no server, and a reload of the YAML
+is not a start. Press *Test* before you save: it asks the server once
 with the values on the page and shows what a form would get, or what is wrong
 ([Test a source before you save it](./data-providers.md#test-a-source-before-you-save-it))
 [`TestButtonTest`]. For a source that comes from Configuration as Code, open
@@ -500,7 +501,7 @@ log recorder for that name at level `FINE` under *Manage Jenkins* »
 | `...SharedCalls` | FINE | `<work> was told: <reason>` | The server answered about one request: HTTP 404 or 403 from ArgoCD, or 4xx from a data source other than 401, 403, 407 and 429. Not counted as a failure |
 | `...FormApproval` | INFO | `The code of form '<name>' of job '<job>' waits for approval under Manage Jenkins » In-process Script Approval` | A form's or panel's code went to the pending list. Once per version of the code, and again after a restart while it still waits. The code is never logged |
 | `...BuildUiConfiguration` | WARNING | `More than one data source has the ID '<id>'. Only the first of them answers, so give each its own.` The same for `ArgoCD server has the name` | Configuration as Code set such a list, or Jenkins loaded one from disk |
-| `...BuildUiConfiguration` | WARNING | `Data source '<id>' cannot work as it is saved: <problems>. Change it under Manage Jenkins » System » Build UI.` The same for `ArgoCD server '<name>'`. The problems are `its URL template is invalid (<why>)`, `its body is invalid (<why>)`, `its credential '<credential ID>' is missing` and `it is visible to '<name>', and no folder or job has that name`. The URL and the body are never logged | Once per source or server at each start, after Jenkins has loaded its jobs |
+| `...BuildUiConfiguration` | WARNING | `Data source '<id>' cannot work as it is saved: <problems>. Change it under Manage Jenkins » System » Build UI.` The same for `ArgoCD server '<name>'`. The problems are, for example, `its URL template is invalid (<why>)`, `its credential '<credential ID>' is missing`, `its ID is a data provider's, and the provider answers instead`, `this source has an invalid pattern for '<name>'` and `it is visible to '<name>', and no folder or job has that name`. The URL and the body are never logged | Once per source or server at each start, after Jenkins has loaded its jobs |
 | `...FormFrom` | WARNING, with stack trace | `Could not read formFrom '<path>' of <job>` | Reading a form folder failed for a reason the browser is not told |
 | `...FormFrom` | FINE | `Read formFrom '<path>' of <job> at <revision>` and the reason of an ordinary failure | Each uncached read |
 | `...FormFrom` | FINE | `formFrom '<path>' of <job> is still at <revision>` | A cache entry ran out and the branch head had not moved, so the files were not read |

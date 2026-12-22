@@ -219,7 +219,11 @@ public class HttpDataSource implements Describable<HttpDataSource> {
      */
     List<String> problems() {
         List<String> out = new ArrayList<>();
-        String problem = templateProblem(url);
+        String problem = id.isEmpty() ? "it has no ID" : isProvider(id) ? "its ID is a data provider's, and the provider answers instead" : null;
+        if (problem != null) {
+            out.add(problem);
+        }
+        problem = templateProblem(url);
         if (problem != null) {
             out.add("its URL template is invalid (" + problem + ")");
         }
@@ -229,12 +233,28 @@ public class HttpDataSource implements Describable<HttpDataSource> {
         }
         if (credentialsId != null && credential(credentialsId) == null) {
             out.add("its credential '" + credentialsId + "' is missing");
+        } else {
+            orProblem(out, () -> auth("this source"));
         }
+        orProblem(out, () -> patternLines(patterns, slots(url, body), "this source"));
+        orProblem(out, () -> projection("this source"));
         problem = VisibleTo.problem(visibleTo);
         if (problem != null) {
             out.add(problem);
         }
         return out;
+    }
+
+    private static void orProblem(List<String> problems, Runnable check) {
+        try {
+            check.run();
+        } catch (IllegalArgumentException e) {
+            problems.add(e.getMessage());
+        }
+    }
+
+    private static boolean isProvider(String id) {
+        return ExtensionList.lookup(DataProvider.class).stream().anyMatch(p -> p.getId().equals(id));
     }
 
     DataProvider provider() {
@@ -742,10 +762,8 @@ public class HttpDataSource implements Describable<HttpDataSource> {
             if (!ID.matcher(id).matches()) {
                 return FormValidation.error("Start with a letter; then letters, digits, - and _");
             }
-            for (DataProvider provider : ExtensionList.lookup(DataProvider.class)) {
-                if (provider.getId().equals(id)) {
-                    return FormValidation.error("'" + id + "' is a data provider's ID. The provider answers, never this source");
-                }
+            if (isProvider(id)) {
+                return FormValidation.error("'" + id + "' is a data provider's ID. The provider answers, never this source");
             }
             // The saved settings: Configuration as Code can hold two sources with one ID. The page refuses to save them.
             String twice = BuildUiConfiguration.twiceSource(id);

@@ -238,9 +238,10 @@ one request, such as HTTP 404 for a name the server does not have, is at
 `FINE` only.
 
 At each start, once Jenkins has loaded its jobs, the log has one WARNING for
-each data source and each ArgoCD server whose saved settings cannot work: an
-invalid URL template or body, a credential that is missing, or a *Visible
-to* that names no folder or job.
+each data source and each ArgoCD server whose saved settings make every query
+fail, such as an invalid URL template, body, pattern or pointer, a missing
+credential, an ID that is a data provider's, or a *Visible to* that names no
+folder or job.
 
 ### Test a source before you save it
 
