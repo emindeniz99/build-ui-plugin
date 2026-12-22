@@ -113,6 +113,13 @@ async function start(init, port) {
     root.className = 'build-ui-container';
     if (init.html) root.innerHTML = init.html;
     shadow.replaceChildren(root);
+    // The page's sticky Build bar covers the frame too, and only the page can scroll the field clear of it.
+    shadow.addEventListener('focusin', (e) => {
+      const t = e.composedPath()[0];
+      if (!t.matches(':focus-visible')) return;
+      const { top, bottom } = t.getBoundingClientRect();
+      port.postMessage({ type: 'focus', top, bottom });
+    });
     new ResizeObserver(() => port.postMessage({ type: 'height', height: host.getBoundingClientRect().height })).observe(host);
 
     const mount = job ? job.default : runtime.mount;

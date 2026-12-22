@@ -233,6 +233,16 @@ function showError(el, textarea, error) {
   console.error('[build-ui]', el.dataset.name, error);
 }
 
+// Scrolls what is between two page positions clear of Jenkins's sticky header and Build bar, and no further.
+function scrollClear(top, bottom) {
+  const bar = document.getElementById('bottom-sticker');
+  const under = bar ? bottom + 16 - bar.getBoundingClientRect().top : 0;
+  const header = document.querySelector('.jenkins-header')?.getBoundingClientRect().bottom ?? 0;
+  const room = top - 16 - Math.max(header, 0);
+  const by = under > 0 ? Math.min(under, Math.max(room, 0)) : Math.min(room, 0);
+  if (by) scrollBy({ top: by, behavior: 'instant' });
+}
+
 async function mountOne(el) {
   const textarea = el.parentElement.querySelector('textarea.build-ui-value');
   const controller = new AbortController();
@@ -286,10 +296,9 @@ async function mountOne(el) {
   // A field that takes keyboard focus scrolls clear of the sticky Build bar (design.md 2, rule 9).
   shadow.addEventListener('focusin', (e) => {
     const t = e.composedPath()[0];
-    const bar = document.getElementById('bottom-sticker');
-    if (!bar || t.tagName === 'IFRAME' || !t.matches(':focus-visible')) return;
-    const over = t.getBoundingClientRect().bottom + 16 - bar.getBoundingClientRect().top;
-    if (over > 0) scrollBy({ top: over, behavior: 'instant' });
+    if (t.tagName === 'IFRAME' || !t.matches(':focus-visible')) return;
+    const { top, bottom } = t.getBoundingClientRect();
+    scrollClear(top, bottom);
   });
   let cleanup = null;
   const unmount = () => {
@@ -417,6 +426,7 @@ async function mountSandboxed(el, textarea, signal) {
       else if (data.type === 'started') started = true;
       // The frame's text goes only into the closed details: its code must not speak for Jenkins outside the frame.
       else if (data.type === 'error') done(reject, queries.get(data.message) || new Error(String(data.message)));
+      else if (data.type === 'focus') revealInFrame(el, frame, data);
       else if (data.type === 'setValue' && typeof data.json === 'string') {
         try { textarea.value = JSON.stringify(JSON.parse(data.json), null, 2); } catch { /* not JSON: keep the last value */ }
       } else if (data.type === 'height' && Number.isFinite(data.height)) {
@@ -462,6 +472,16 @@ async function mountSandboxed(el, textarea, signal) {
     // After the loading line, which stays until the form in the frame has mounted.
     el.shadowRoot.append(frame);
   });
+}
+
+// A field in the frame took keyboard focus, `top` to `bottom` in the frame: scroll it clear of the sticky Build bar, as a
+// field on the page. The frame's code is not trusted, so this moves the page only to a place inside the frame and only while
+// the frame holds focus, and it never moves focus. Browsers let a frame do more by itself (design.md 13, mechanism 9).
+function revealInFrame(el, frame, { top, bottom }) {
+  if (el.shadowRoot.activeElement !== frame) return;
+  const box = frame.getBoundingClientRect();
+  if (![top, bottom].every(Number.isFinite) || top < 0 || top > bottom || bottom > box.height) return;
+  scrollClear(box.top + top, box.top + bottom);
 }
 
 // Jenkins's theme as computed here: its custom properties and the text style, so the frame matches the page.

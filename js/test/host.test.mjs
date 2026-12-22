@@ -39,7 +39,7 @@ async function load(t, parts) {
     setAttribute() {},
     append() {},
     remove() {},
-    attachShadow: () => ({ append() {}, replaceChildren() {} }),
+    attachShadow: () => ({ append() {}, replaceChildren() {}, addEventListener() {} }),
     getBoundingClientRect: () => ({ height: 0 }),
   });
   globalThis.document = { hidden: false, addEventListener() {}, createElement: element, documentElement: element(), body: element() };

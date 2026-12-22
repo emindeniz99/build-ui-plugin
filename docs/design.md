@@ -279,8 +279,8 @@ Lifecycle rules:
    bar, `scroll-margin-block` or not, so the host scrolls it clear on
    `focusin`, before the browser's own scroll, which then finds it in view.
    It listens on the shadow root, because focus that moves inside it fires
-   no `focusin` on the host, which stays focused. It skips a sandboxed
-   frame (one tall element) and a focus that does not match
+   no `focusin` on the host, which stays focused. A sandboxed frame reports
+   its focused field itself (section 13, mechanism 9). It skips a focus that does not match
    `:focus-visible` (a scroll under the pointer can lose a mouse click)
    (Tested, `e2e/accessibility.spec.mjs`, in three engines).
 
@@ -1016,7 +1016,7 @@ covers the browser side: Chromium, Firefox and WebKit on Jenkins 2.541.1 and
 7. The frame sends `setValue` (a JSON string; the host writes the textarea),
    `query` (the host runs the same `ui.query` fetch with the viewer's session
    and answers on the port), `height` (from a `ResizeObserver`; the host sets
-   the iframe height, at most 10 000 px), `started`, `mounted` and
+   the iframe height, at most 10 000 px), `started`, `focus`, `mounted` and
    `error`. An error, or no `mounted` within 30 s, shows the usual message
    and JSON textarea. The frame's text goes only into the message's closed
    details, because the frame's code must not speak for Jenkins on the page.
@@ -1032,6 +1032,21 @@ covers the browser side: Chromium, Firefox and WebKit on Jenkins 2.541.1 and
    `prefers-color-scheme` does, for a theme that follows the system. The
    frame removes what the new theme does not define (Tested,
    `e2e/sandbox.spec.mjs`).
+9. When a field in the frame takes keyboard focus, the boot script sends its
+   top and bottom, and the host scrolls it clear of the sticky Build bar and
+   header (section 2, rule 9). Before, tabbing through 40 fields at 1280x720
+   in Chromium left 12 covered. The frame is not trusted with this: the host
+   scrolls only to a place inside the frame, only while the frame has the
+   page's focus, and only as far as the bar or the header covers that
+   place. It never moves focus (Tested, `e2e/sandbox.spec.mjs`, honest and
+   hostile). What is left, code that shifts the page over its own frame
+   while the user works in it, the browser gives a frame anyway: in
+   Chromium `scrollIntoView()` in a sandboxed `srcdoc` frame scrolled the
+   page around it, with focus outside the frame and no user input (Measured,
+   Playwright's Chromium 1243, 2026-12-22). Not used:
+   `navigator.userActivation` as a further condition. It would end the help
+   for whoever reads for some seconds before the next Tab in a browser that
+   does not count Tab as activation.
 
 ### Measured (Chromium, Playwright 1.56.1, Jenkins 2.541.1, 2026-10-23)
 
@@ -1139,14 +1154,6 @@ in `script-src` instead of `'self'`, and the same markup as `srcdoc`.
   test passes in all three engines, so their computed styles list custom
   properties.
 - Every frame costs a request to the protected endpoint and one per script.
-- A field that takes focus inside the frame can end under Jenkins's sticky
-  Build bar. `scroll-margin-block` in `jenkins-look.css` keeps a focused
-  field clear of the bar for a form in the page and has no effect across the
-  frame: tabbing through 40 fields at 1280x720 in Chromium (Playwright
-  1.65.2, 2026-12-10) left 12 of them covered in the frame, with the rule
-  and without it, and none in the page with it. A fix needs the frame to
-  tell the page where focus is, which is a change to `boot.js` and
-  `host.js`.
 
 ## 14. Forms from the repository and single-file forms (Tested)
 
