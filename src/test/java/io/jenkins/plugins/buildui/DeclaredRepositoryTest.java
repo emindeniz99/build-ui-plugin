@@ -442,6 +442,10 @@ class DeclaredRepositoryTest {
                 new ByteArrayInputStream(xml.replace("<name>app</name>", "<name>../app</name>").getBytes(StandardCharsets.UTF_8))));
         assertNotNull(definition(job).getFormError());
         assertTrue(definition(job).getFormError().contains("must be 1 to 50 letters"), definition(job).getFormError());
+        // Rebuild draws a copy of the definition with the old value in it. Without the mistake the copy used the list nobody accepted.
+        UiParameterDefinition copy = (UiParameterDefinition) definition(job).copyWithDefaultValue(new StringParameterValue("CFG", "{}"));
+        assertEquals(definition(job).getFormError(), copy.getFormError());
+        assertEquals(List.of(), copy.usableRepositories());
         assertEquals(400, submit("job/xml/", "{\"tag\":\"v1.0\"}").getWebResponse().getStatusCode());
         assertEquals(List.of(), server.authorizations);
         assertNull(job.getLastBuild());

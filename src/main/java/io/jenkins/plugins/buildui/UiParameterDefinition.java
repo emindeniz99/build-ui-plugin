@@ -809,6 +809,7 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         copy.css = css;
         copy.sandbox = sandbox;
         copy.repositories = repositories;
+        copy.configError = configError;
         if (formFrom == null) {
             copy.setSchema(schema);
             copy.setDefaultJson(json);
