@@ -18,9 +18,6 @@
   box-shadow: var(--form-input-glow, 0 0 0 .5rem transparent);
   transition: border-color var(--standard-transition, .25s ease), box-shadow var(--standard-transition, .25s ease);
 }
-/* Jenkins's header and Build bar cover the page's edges. A field that takes focus must stop short of them:
-   WebKit scrolls it no further than the edge, which on a phone is behind the bar. */
-:where(input, select, textarea, button) { scroll-margin-block: 5rem; }
 :where(textarea) { resize: vertical; }
 :where(input, select, textarea):where(:not(:disabled):hover) { border-color: var(--input-border-hover, #9ea6b8); }
 :where(input, select, textarea):where(:not(:disabled):focus) {
