@@ -77,6 +77,21 @@ class UiParameterTest {
     }
 
     @Test
+    void aBuildThatDefinesABadFieldNamesTheParameter() throws Exception {
+        // The log names no line, so with two forms in one Jenkinsfile "schema: keyword ..." left the author to search both.
+        String second = "properties([parameters([uiParameter(name: 'GOOD', schema: '{\"type\":\"object\"}'), uiParameter(name: 'SECOND', %s)])])";
+        for (String[] c : new String[][] {
+                {"schema: '{\"type\":\"object\",\"requried\":[]}'", "schema: keyword 'requried' is not supported (did you mean 'required'?)"},
+                {"schema: '{\"type\":'", "schema is not valid JSON: "},
+                {"defaultJson: '{a}'", "defaultJson is not valid JSON: "},
+                {"formFrom: '../x'", "formFrom"},
+                {"repositories: [[name: 'app', url: '']]", "repositories: 'app' needs a url"}}) {
+            job.setDefinition(new CpsFlowDefinition(second.formatted(c[0]), true));
+            j.assertLogContains("uiParameter 'SECOND': " + c[1], j.buildAndAssertStatus(Result.FAILURE, job));
+        }
+    }
+
+    @Test
     void restBuildWithParametersAcceptsAValidValueAndNormalizesIt() throws Exception {
         Page page = post("job/p/buildWithParameters?BUILD_CONFIG=" + enc("{ \"branch\" : \"feature/x\" }"), List.of());
         assertEquals(201, page.getWebResponse().getStatusCode());
