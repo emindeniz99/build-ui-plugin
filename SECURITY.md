@@ -21,7 +21,8 @@ Please include:
 
 ## Supported versions
 
-No release exists yet. Reports are handled against the `main` branch.
+No release exists yet. Reports are handled against the `main` branch, on
+any Jenkins from 2.541.1 on.
 
 ## What is a vulnerability here
 
