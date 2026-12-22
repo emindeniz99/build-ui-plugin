@@ -350,7 +350,9 @@ At each start, once Jenkins has loaded its jobs, the log has one WARNING for
 each source and each ArgoCD server whose settings make every query fail: no
 ID or a data provider's, an invalid URL template, body, pattern, list or
 field pointer, a credential that is missing or that this source cannot send,
-or a *Visible to* that names no folder or job ([Logs](#logs))
+or a *Visible to* that names no folder or job ([Logs](#logs)). An entry whose
+check breaks, such as one without an ID in a file edited by hand, gets a
+WARNING too, and the others are still checked
 [`SettingsAtStartTest`]. That check asks no server, and a reload of the YAML
 is not a start. Press *Test* before you save: it asks the server once
 with the values on the page and shows what a form would get, or what is wrong

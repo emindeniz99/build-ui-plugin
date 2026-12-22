@@ -14,6 +14,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.model.GlobalConfiguration;
 import net.sf.json.JSONArray;
@@ -192,14 +194,23 @@ public class BuildUiConfiguration extends GlobalConfiguration {
     public static void warnAboutSettingsThatCannotWork() {
         BuildUiConfiguration config = get();
         for (HttpDataSource source : config.getDataSources()) {
-            cannotWork("Data source '" + source.getId() + "'", source.problems());
+            cannotWork("Data source '" + source.getId() + "'", source::problems);
         }
         for (ArgoCdServer server : config.getArgoCdServers()) {
-            cannotWork("ArgoCD server '" + server.getName() + "'", server.problems());
+            cannotWork("ArgoCD server '" + server.getName() + "'", server::problems);
         }
     }
 
-    private static void cannotWork(String what, List<String> problems) {
+    private static void cannotWork(String what, Supplier<List<String>> check) {
+        List<String> problems;
+        try {
+            problems = check.get();
+        } catch (RuntimeException | Error e) {
+            // A file on disk can hold anything, such as a source without an ID; the others are still worth checking.
+            LOGGER.log(Level.WARNING, SharedCalls.oneLine(what + " could not be checked as it is saved."
+                    + " Look at it under Manage Jenkins » System » Build UI."), e);
+            return;
+        }
         if (!problems.isEmpty()) {
             warn(what + " cannot work as it is saved: " + String.join("; ", problems) + ". Change it under Manage Jenkins » System » Build UI.");
         }
