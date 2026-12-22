@@ -199,7 +199,10 @@ class IntegrationTest {
     }
 
     private WorkflowJob scmJob(String name, Path dir) throws Exception {
-        WorkflowJob job = j.createProject(WorkflowJob.class, name);
+        return scmJob(j.createProject(WorkflowJob.class, name), dir);
+    }
+
+    private WorkflowJob scmJob(WorkflowJob job, Path dir) throws Exception {
         job.setDefinition(new CpsScmFlowDefinition(new GitSCM(GitSCM.createRepoList(dir.toUri().toString(), null),
                 List.of(new BranchSpec("*/main")), null, null, List.of()), "Jenkinsfile"));
         j.buildAndAssertSuccess(job);
@@ -293,6 +296,45 @@ class IntegrationTest {
         // Nothing is left that answers under the old name.
         JenkinsRule.WebClient wc = j.createWebClient().login("admin").withThrowExceptionOnFailingStatusCode(false);
         assertEquals(400, wc.goTo("build-ui/query/gitRefs?args=" + enc("{\"job\":\"app\"}"), null).getWebResponse().getStatusCode());
+    }
+
+    @Test
+    void aRenamedFolderTakesItsJobsFormsAlongAndANewFolderUnderTheOldNameStartsEmpty() throws Exception {
+        // Jenkins tells listeners once per item inside. A cache keyed by full name must drop team/app then, or the
+        // team/app of another folder that takes the name shows the first one's form.
+        security();
+        repository(first, "first", "only-first");
+        repository(second, "second", "only-second");
+        Folder team = j.jenkins.createProject(Folder.class, "team");
+        WorkflowJob job = scmJob(team.createProject(WorkflowJob.class, "app"), first);
+        Folder other = j.jenkins.createProject(Folder.class, "other");
+        scmJob(other.createProject(WorkflowJob.class, "app"), second);
+        // Warm, as above: the names are reused inside the cache windows.
+        assertTrue(branches("team/app").contains("only-first"));
+        assertTrue(formPage("job/other/job/app/").contains("data-module=\"" + moduleKey("second") + "\""));
+        Refusals.record(job, "a reason of team/app", List.of());
+        long filled = System.nanoTime();
+        assertEquals(module("first"), FormFrom.read(job, "forms/cfg").module());
+
+        team.renameTo("crew");
+        other.renameTo("team");
+        String reused = formPage("job/team/job/app/");
+        long millis = (System.nanoTime() - filled) / 1_000_000;
+        assertTrue(millis < FormFrom.CACHE_MILLIS, "took " + millis + " ms, past the formFrom cache window, so this proves nothing");
+        assertTrue(reused.contains("data-module=\"" + moduleKey("second") + "\""), "the job now called team/app must show its own form");
+        assertFalse(reused.contains(moduleKey("first")));
+        assertEquals(List.of("main", "only-second"), branches("team/app"));
+        assertEquals(List.of(), Refusals.of(j.jenkins.getItemByFullName("team/app", WorkflowJob.class)));
+
+        assertEquals("crew/app", job.getFullName());
+        String renamed = formPage("job/crew/job/app/");
+        assertTrue(renamed.contains("data-module=\"" + moduleKey("first") + "\""));
+        assertTrue(renamed.contains("data-job=\"crew/app\""));
+        assertTrue(branches("crew/app").contains("only-first"));
+        assertEquals(400, buildWithParametersAs("job/crew/job/app/", "REF=" + enc("{\"branch\":\"only-second\"}")));
+        assertEquals(201, buildWithParametersAs("job/crew/job/app/", "REF=" + enc("{\"branch\":\"only-first\"}")));
+        j.waitUntilNoActivity();
+        j.assertLogContains("REF={\"branch\":\"only-first\"}", job.getLastBuild());
     }
 
     private int buildWithParametersAs(String jobPath, String query) throws Exception {
