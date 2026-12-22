@@ -151,27 +151,29 @@ test('markup in a schema stays text in the simpler form: none of it runs or beco
 test('a form that asks a provider for choices asks nothing until an administrator approved the query, code or no code', async ({ admin, as }) => {
   // The query runs with the viewer's permissions as soon as the page opens. Here the list shows build numbers, and what
   // Build would send is the result: an author can point the label and the value at different parts of an answer.
-  const schema = JSON.stringify({ type: 'object', properties: { run: { type: 'string', title: `Run ${run}`,
-    'x-enum-from': { query: 'jenkinsRuns', args: { limit: 5 }, value: '/result', label: '/displayName' } } } });
-  await pipelineJob(admin, 'secured-query', `
+  // The job's name puts `run` into the query: an earlier run's approval would cover the same query.
+  const job = `secured-query-${run}`;
+  const schema = JSON.stringify({ type: 'object', properties: { run: { type: 'string', title: 'Run',
+    'x-enum-from': { query: 'jenkinsRuns', args: { job, limit: 5 }, value: '/result', label: '/displayName' } } } });
+  await pipelineJob(admin, job, `
     pipeline { agent none
       parameters { uiParameter(name: 'CFG', schema: '${schema}') }
       stages { stage('s') { steps { echo "CFG=\${params.CFG}" } } } }`);
-  await build(admin, 'secured-query');
+  await build(admin, job);
   await formJob(admin, 'secured-query-code', shows(`query-${run}`), `schema: '${schema}',`);
   const dev = await as('dev');
   const got = received(dev);
   const queries = () => got.urls.filter((url) => url.includes('/build-ui/query/'));
-  for (const job of ['secured-query-code', 'secured-query']) {
-    await dev.goto(`job/${job}/build?delay=0sec`);
+  for (const name of ['secured-query-code', job]) {
+    await dev.goto(`job/${name}/build?delay=0sec`);
     await expect(dev.locator('.build-ui-pending')).toContainText('until then. To get the full form');
-    await dev.getByRole('textbox', { name: `Run ${run}`, exact: true }).fill('typed');
+    await dev.getByRole('textbox', { name: 'Run', exact: true }).fill('typed');
     await expect(dev.locator('textarea.build-ui-value')).toHaveValue(/"run": "typed"/);
     await dev.waitForLoadState('networkidle');
-    expect(queries(), job).toEqual([]);
+    expect(queries(), name).toEqual([]);
   }
-  await approve(await as('admin'), '/result');
-  await dev.goto('job/secured-query/build?delay=0sec');
-  await expect(dev.getByRole('combobox', { name: `Run ${run}`, exact: true }).locator('option', { hasText: '#1' })).toHaveAttribute('value', /.+/);
+  await approve(await as('admin'), job);
+  await dev.goto(`job/${job}/build?delay=0sec`);
+  await expect(dev.getByRole('combobox', { name: 'Run', exact: true }).locator('option', { hasText: '#1' })).toHaveAttribute('value', /.+/);
   expect(queries().length).toBeGreaterThan(0);
 });
