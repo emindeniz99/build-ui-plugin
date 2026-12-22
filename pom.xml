@@ -47,6 +47,13 @@
     <jenkins.baseline>2.541</jenkins.baseline>
     <jenkins.version>${jenkins.baseline}.1</jenkins.version>
     <bom.version>7002.v028a_3607ddc8</bom.version>
+    <!-- Checks the plugin parent leaves off and the jenkinsci hosting checker asks for. The first fails the
+         build when a library would end up in the .hpi, where its licence and updates become this project's. -->
+    <hpi.strictBundledArtifacts>true</hpi.strictBundledArtifacts>
+    <ban-commons-lang-2.skip>false</ban-commons-lang-2.skip>
+    <ban-deprecated-stapler.skip>false</ban-deprecated-stapler.skip>
+    <ban-junit4-imports.skip>false</ban-junit4-imports.skip>
+    <banObsoleteDependencyOverrides.skip>false</banObsoleteDependencyOverrides.skip>
   </properties>
 
   <dependencyManagement>
