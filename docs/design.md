@@ -1951,8 +1951,9 @@ configured source make:
   message can quote the URL, so each URL in that text loses its user part
   (`GitRefsProvider.withoutUserInfo`) and its query; all text is one line
   (Tested: `SharedCallsTest`, `DataSourcesTest`).
-- An answer about one request is no outage: ArgoCD's 404 for an
-  application and a source's 4xx (other than 401, 403, 407 and 429) go to
+- An answer about one request is no outage: ArgoCD's 404 or 403 for an
+  application (asked without a project, it answers 403 for one that does not
+  exist too; Fact: `getAppEnforceRBAC` in Argo CD 2.14.0 and 3.2.0) and a source's 4xx (other than 401, 403, 407 and 429) go to
   the browser and to FINE, and count as an answer of the server (Tested:
   `ArgoCdAppProviderTest`, `DataSourcesTest`). Limit: a source that
   answers 5xx for one argument and 200 for others can log a WARNING and an

@@ -117,7 +117,9 @@ and *Calls per minute* (`callsPerMinute`), both as for a
 [data source](#data-sources-an-admin-configures). The browser only names an
 application, so Jenkins contacts only configured servers, and the token never
 leaves the controller. Answers are cached for 10 seconds, and a server that
-takes longer than 15 seconds to answer fails the query. With the
+takes longer than 15 seconds to answer fails the query. ArgoCD answers 403
+both for an application that does not exist and for one the token may not
+read, and the query's error says so. With the
 Configuration as Code plugin the same settings live under `unclassified.buildUi`.
 
 ```yaml

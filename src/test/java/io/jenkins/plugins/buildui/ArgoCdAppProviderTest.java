@@ -69,7 +69,7 @@ class ArgoCdAppProviderTest {
             paths.add(exchange.getRequestURI().getRawPath());
             String app = exchange.getRequestURI().getPath().substring("/api/v1/applications/".length());
             byte[] body = (app.equals("web") ? WEB : "{\"error\":\"not found\"}").getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(app.equals("web") ? 200 : 404, body.length);
+            exchange.sendResponseHeaders(app.equals("web") ? 200 : app.equals("web-hidden") ? 403 : 404, body.length);
             exchange.getResponseBody().write(body);
             exchange.close();
         });
@@ -152,6 +152,23 @@ class ArgoCdAppProviderTest {
         try (LogRecorder log = new LogRecorder().record(SharedCalls.class, Level.FINE).capture(100)) {
             assertEquals(400, query("{\"app\":\"web-old\"}").getWebResponse().getStatusCode());
             assertEquals(List.of("FINE asking ArgoCD server 'default' was told: ArgoCD has no application 'web-old'"),
+                    log.getRecords().stream().map(r -> r.getLevel() + " " + r.getMessage()).toList());
+        }
+    }
+
+    /**
+     * Asked for an application without its project, ArgoCD answers 403 both when it does not exist and when the token
+     * may not read it (getAppEnforceRBAC in Argo CD 2.14.0 and 3.2.0), so that nobody can probe for names. A mistyped
+     * name told the form "refused the token" and logged an outage, and an administrator went to renew a good token.
+     */
+    @Test
+    void aRefusedApplicationIsNotBlamedOnTheTokenNorLoggedAsAnOutage() throws Exception {
+        try (LogRecorder log = new LogRecorder().record(SharedCalls.class, Level.FINE).capture(100)) {
+            Page page = query("{\"app\":\"web-hidden\"}");
+            assertEquals(400, page.getWebResponse().getStatusCode());
+            String reason = "ArgoCD refused application 'web-hidden' (HTTP 403): it does not exist, or the server's token may not read it";
+            assertEquals("{\"error\":\"" + reason + "\"}", page.getWebResponse().getContentAsString());
+            assertEquals(List.of("FINE asking ArgoCD server 'default' was told: " + reason),
                     log.getRecords().stream().map(r -> r.getLevel() + " " + r.getMessage()).toList());
         }
     }

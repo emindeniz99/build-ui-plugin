@@ -95,7 +95,10 @@ public class ArgoCdAppProvider extends DataProvider {
         HttpJson.Answer answer = HttpJson.get(uri, token == null ? Map.of() : Map.of("Authorization", "Bearer " + token), who);
         switch (answer.status()) {
             case 200 -> { }
-            case 401, 403 -> throw new IllegalArgumentException(who + " refused the token");
+            case 401 -> throw new IllegalArgumentException(who + " refused the token");
+            // Without a project in the request ArgoCD never says which of the two it is, so that nobody can probe for names.
+            case 403 -> throw new SharedCalls.Declined("ArgoCD refused application '" + app
+                    + "' (HTTP 403): it does not exist, or the server's token may not read it");
             case 404 -> throw new SharedCalls.Declined("ArgoCD has no application '" + app + "'");
             default -> throw new IllegalArgumentException("ArgoCD answered " + HttpJson.status(answer));
         }
