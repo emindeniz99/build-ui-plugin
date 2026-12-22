@@ -52,7 +52,8 @@ test('oneOf: the select shows the titles and sends the consts, numbers too', asy
   await expect(options(page, 'Environment')).toHaveText(['Choose…', 'Development', 'Production']);
   await refused(page, ['/environment: Environment is required']);
   await page.getByLabel('Environment').selectOption({ label: 'Production' });
-  await expect(options(page, 'Environment')).toHaveText(['Development', 'Production']);
+  // The options do not change under a person who is still typing to find theirs.
+  await expect(options(page, 'Environment')).toHaveText(['Choose…', 'Development', 'Production']);
   await page.getByLabel('Size').selectOption({ label: '4' });
   await page.getByLabel('Zone B').check();
   await page.getByLabel('Zone A').check();

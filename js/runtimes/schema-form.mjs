@@ -104,17 +104,18 @@ function NumberInput({ id, schema, value, onChange, need, control }) {
 
 // A select over { value, label } choices. unset is what it says while there is no value; a value that is not
 // among the choices stays, marked with `missing`, so the select never shows one value and sends another.
-function Select({ id, control, choices, value, onChange, required, unset, missing = '', need, describe, busy }) {
+function Select({ id, control, choices, value, onChange, unset, missing = '', need, describe, busy }) {
   const own = useRef();
   const select = control ?? own;
   const wasUnset = useRef(false);
   wasUnset.current ||= value === undefined;
-  // An optional field that was ever without a value can go back to none.
-  const first = value === undefined || (wasUnset.current && !required) ? 1 : 0;
+  // Once there, the empty option stays: an optional field can go back to none, and taking an option out while a
+  // person types to find a choice can make the browser forget what they typed.
+  const first = wasUnset.current ? 1 : 0;
   const all = value === undefined || choices.some((c) => equal(c.value, value)) ? choices : [{ value, label: text(value) + missing }, ...choices];
   const index = value === undefined ? 0 : first + all.findIndex((c) => equal(c.value, value));
-  // After every render: new options leave the browser's own idea of what is selected.
-  useLayoutEffect(() => { select.current.selectedIndex = index; });
+  // New options leave the browser's own idea of what is selected. Only when it differs, for the same reason.
+  useLayoutEffect(() => { if (select.current.selectedIndex !== index) select.current.selectedIndex = index; });
   return html`<select id=${id} ref=${select} ...${need} aria-describedby=${describe} aria-busy=${busy ? 'true' : undefined}
     onChange=${(e) => onChange(all[e.currentTarget.selectedIndex - first]?.value)}>
     ${first === 1 && html`<option value="">${unset}</option>`}
@@ -220,7 +221,7 @@ function QueryField({ ui, id, schema, source, value, onChange, required, need, d
           onInput=${(e) => onChange(e.currentTarget.value || undefined)} />`
       : html`<${NumberInput} id=${id} control=${control} schema=${schema} value=${value} onChange=${onChange}
           need=${{ ...need, 'aria-describedby': describedBy }} />`
-    : html`<${Select} id=${id} control=${control} choices=${shown} value=${value} onChange=${onChange} required=${required} need=${need}
+    : html`<${Select} id=${id} control=${control} choices=${shown} value=${value} onChange=${onChange} need=${need}
         describe=${describedBy} busy=${loading} missing=${loading || waitFor ? '' : ' (not in the list)'}
         unset=${waitFor ? `Choose ${titleOf(properties, waitFor)} first` : loading ? 'Loading\u2026' : emptyText(required)} />`;
   return html`${!manual && filtered && html`<input type="search" aria-label=${`Filter ${label}`} placeholder="Filter"
@@ -254,7 +255,7 @@ function Field({ ui, name, schema, value, onChange, required, siblings, properti
   }
   if (choices) {
     return html`<label for=${id}>${label}</label>
-      <${Select} id=${id} choices=${choices} value=${value} onChange=${onChange} required=${required} need=${need} describe=${`${id}-note`}
+      <${Select} id=${id} choices=${choices} value=${value} onChange=${onChange} need=${need} describe=${`${id}-note`}
         unset=${choices.length ? emptyText(required) : nothingYet(schema.oneOf, siblings, properties)} />${help}`;
   }
   if (schema.type === 'boolean') {
