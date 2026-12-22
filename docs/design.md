@@ -2353,7 +2353,9 @@ configured source make:
   remembered failure are free. Each source has its own count, so one at its
   limit does not touch another. One signed-in user gets at most half, as
   with the places for waiting requests, or a loop on one person's page would
-  turn everyone else away. Over the limit a query gets 503 with a sentence
+  turn everyone else away. The half is at least 1, so with a limit of 1 one
+  user can take it all, and callers without a user (anonymous, or security
+  off) have only the limit for all. Over the limit a query gets 503 with a sentence
   that names the source and the limit; nothing was asked, so it is not
   remembered or logged as a failure, and `ui.watch` asks again later. The
   count is a sliding minute in `SharedCalls`. Rejected: a limit that is on

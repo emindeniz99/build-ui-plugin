@@ -323,7 +323,10 @@ one page in a loop made 550 calls a second to a server that answers at once
 Jenkins from that, not the other server. Set *Calls per minute*
 (`callsPerMinute`) on a source, or an ArgoCD server, that must be protected.
 Count the arguments one form asks for and how often it refreshes, then
-double it: one person gets at most half [`SharedCalls`, `SharedCallsTest`].
+double it: one person gets at most half, so a limit of 1 lets one person use
+all of it. People without a login, and everyone when security is off, have
+no share of their own: one of them can use the whole limit [`SharedCalls`,
+`SharedCallsTest`].
 
 **What comes back (the projection).** *List* (`items`) is a JSON Pointer to
 the list in the answer. Leave it empty when the answer itself is a list.
@@ -437,7 +440,7 @@ Configured data sources and ArgoCD [`HttpJson`, `HttpDataSource`,
 | Redirects | not followed |
 | An argument value | 200 characters, must match its pattern within 50 ms |
 | Cache of a source | `cacheSeconds`: 10 by default, 0 to 3600 |
-| New calls to one source or ArgoCD server in a minute | `callsPerMinute` (*Calls per minute*): no limit by default. One signed-in user takes at most half. Over it a query gets HTTP 503 at once, with `Jenkins has reached its limit for asking data source '<id>': <n> calls a minute, at most <n/2> of them for one person. Try again in a minute.` Answers from the cache do not count, and other sources are not affected |
+| New calls to one source or ArgoCD server in a minute | `callsPerMinute` (*Calls per minute*): no limit by default. One signed-in user takes at most half, but at least 1; callers without a user have no limit of their own. Over it a query gets HTTP 503 at once, with `Jenkins has reached its limit for asking data source '<id>': <n> calls a minute, at most <n/2> of them for one person. Try again in a minute.` Answers from the cache do not count, and other sources are not affected |
 | Cache of an ArgoCD answer | 10 s |
 | Each of the two answer caches | 1000 answers and 4 194 304 characters |
 
