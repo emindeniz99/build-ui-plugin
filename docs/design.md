@@ -2677,3 +2677,34 @@ Limits:
 - With security on, whether Jenkins asks for Overall/Read on
   `/plugin/<shortName>/` was not checked: `hpi:run` runs without security.
   The page's request carries the viewer's session either way.
+
+## 20. What the page for builders promises, and the test behind it (Tested)
+
+[`using-a-form.md`](./using-a-form.md) is for people who start builds, so it
+names no test. Change a sentence there together with its test here. Spec
+files are in `js/e2e/` unless the path says otherwise.
+
+| On the page | Test |
+|---|---|
+| The JSON field appears with a name of its own when a form fails | `accessibility.spec.mjs`, "the error fallback is announced and labelled" |
+| "Loading the form…", and Build does nothing meanwhile | `host.spec.mjs`, "a form that is still loading says so in place of the JSON field" |
+| "Still loading." after 5 seconds, with the JSON button | `host.spec.mjs`, "a form still loading after 5 s offers the JSON field, and Build sends what was entered there"; "a form that loads after the 5 s JSON button appeared takes the button away" |
+| What a failed form says, and *Technical details* | `messages.spec.mjs`, "a form that throws tells the person what they can do and keeps the code's words behind Technical details"; "a query that fails is told in the person's words, by what went wrong"; "a module that does not arrive names its whole URL in the details, and says why it can be" |
+| "A part of the form did not arrive." | `messages.spec.mjs`, "a sandbox frame whose script a proxy refuses says so within seconds and names the URL" |
+| "This form could not be read." | `accessibility.spec.mjs`, "a form that cannot be read shows its notice and a named JSON field" |
+| "This Jenkins does not let a form of this kind run." | `runtimes.spec.mjs`, "an eval runtime is blocked while the admin setting is off"; "an allowed eval runtime under enforced CSP shows a clear error" |
+| "Jenkins is busy loading data for other forms." and "An administrator paused requests to other servers." | `QueryLimitTest.formsHoldOnlyAShareOfTheRequestThreadsAndTheRestGetAnAnswerAtOnce`; `SharedCallsTest.anAdminCanPauseCallsToOtherServersAndFormsAreToldWhy` |
+| A ref nobody could check waits in the queue | `GitRefsProviderTest.aBuildStartedWhileCallsArePausedIsCheckedInTheQueueAndNotRefused` |
+| The notice and the simpler form while code waits for approval | `js/e2e-secured/approval.spec.mjs`, "while code waits, a form with a schema is drawn from it by the plugin, with the JSON field one click away"; "form code that waits for approval reaches no browser" |
+| The check before the submit, the second press, no answer in 3 seconds | `check.spec.mjs`, "Build says what is wrong with a value and stays on the page"; "an input step's Proceed is checked as well, and its Abort asks nothing"; "pressing Build again on the same value sends it, and the submit's own check decides"; "a check that fails in any way does not hold the submit" |
+| The error page, and what comes back after it | `host.spec.mjs`, "after a refused submit Jenkins shows the reason on a page of its own, and the form comes back with what was entered"; "the page keeps a submitted value per job and parameter, and none over 256 KiB"; "a value entered in the JSON field after 5 s comes back after a refused submit, as it was typed"; `UiParameterTest`, the tests on a refusal's page and on Back |
+| The error page of an `input` step | `UiParameterTest.anInputStepRefusalInABrowserIsAPageUnderThePausedBuild`; `GitRefsProviderTest.anInputStepAnsweredFromAPageThatNamesNoJobRefusesARefNothingCanCheck` |
+| *Builds that did not start* | `RefusalsTest.aReaderOfAJobSeesItsRefusalsAndNeverAnotherJobsOrWithoutItemRead`; `RefusalsTest.onlyTheLastFiveStayPerJobAndTheMemoryOverAllJobsIsBounded` |
+| A panel that fails shows its data | `host.spec.mjs`, "a panel that fails shows its data as indented text" |
+
+No test covers four statements: "Loading the panel…"; that a sandboxed frame
+which has not started after 30 seconds, for another reason than a refused
+file, fails as a form with an error does; that Build may start nothing in
+Firefox and Safari while the form's code has not arrived (seen in CI, cause
+not confirmed; Chrome builds); and that Enter in a text field starts no build
+(seen on 2.541.1 on 2026-12-22).
