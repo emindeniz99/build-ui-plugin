@@ -29,6 +29,7 @@ import hudson.model.RootAction;
 import hudson.model.StringParameterValue;
 import hudson.model.User;
 import hudson.model.queue.QueueTaskFuture;
+import hudson.plugins.git.BranchSpec;
 import hudson.plugins.git.GitSCM;
 import hudson.plugins.git.UserRemoteConfig;
 import java.io.IOException;
@@ -985,13 +986,29 @@ class GitRefsProviderTest {
     }
 
     @Test
+    void aJobWhoseRepositoryUrlIsBlankSaysSo(JenkinsRule j) throws Exception {
+        // The git plugin keeps a Repository URL left blank as null, and the query ended in a NullPointerException.
+        FreeStyleProject job = j.createFreeStyleProject("blank");
+        job.setScm(new GitSCM(List.of(new UserRemoteConfig("", null, null, null)), List.of(new BranchSpec("*/main")), null, null, List.of()));
+        assertEquals("job 'blank' has a Git repository without a URL", errorOf(j, "blank"));
+    }
+
+    @Test
     void userInfoIsTakenOutOfUrlsWithASchemeOnly() {
         assertEquals("https://git.example.invalid/app.git", GitRefsProvider.withoutUserInfo(TOKEN_URL));
         assertEquals("https://git.example.invalid/app.git", GitRefsProvider.withoutUserInfo("https://ghp_token@git.example.invalid/app.git"));
         // An unencoded '@' in the password: the host starts after the last one.
         assertEquals("https://git.example.invalid:8443/a@b.git", GitRefsProvider.withoutUserInfo("https://u:p@ss@git.example.invalid:8443/a@b.git"));
         assertEquals("ssh://git.example.invalid/app.git", GitRefsProvider.withoutUserInfo("ssh://git@git.example.invalid/app.git"));
-        // scp-like syntax has a user name and no password, and file paths have neither: both stay as they are.
+        // JGit logs in with an unencoded '#' or '?' in the password too, so such a URL works and gets shown.
+        assertEquals("https://git.example.invalid/app.git", GitRefsProvider.withoutUserInfo("https://u:p#ss@git.example.invalid/app.git"));
+        assertEquals("https://git.example.invalid/app.git", GitRefsProvider.withoutUserInfo("https://u:p?ss@git.example.invalid/app.git"));
+        // With a '/' it cannot work, and the error names the URL.
+        assertEquals("https://git.example.invalid/app.git", GitRefsProvider.withoutUserInfo("https://u:p/ss@git.example.invalid/app.git"));
+        assertEquals("https://[::1]:8443/a@b.git", GitRefsProvider.withoutUserInfo("https://[::1]:8443/a@b.git"));
+        assertEquals("https://git.example.invalid/a@b.git", GitRefsProvider.withoutUserInfo("https://git.example.invalid/a@b.git"));
+        assertEquals("git@git.example.invalid:org/app.git", GitRefsProvider.withoutUserInfo("git:s3cr3t@git.example.invalid:org/app.git"));
+        // scp-like syntax without a password and file paths stay as they are.
         assertEquals("git@git.example.invalid:org/app.git", GitRefsProvider.withoutUserInfo("git@git.example.invalid:org/app.git"));
         assertEquals("file:///srv/git/app.git", GitRefsProvider.withoutUserInfo("file:///srv/git/app.git"));
         assertEquals("https://git.example.invalid/app.git?a=b@c", GitRefsProvider.withoutUserInfo("https://git.example.invalid/app.git?a=b@c"));

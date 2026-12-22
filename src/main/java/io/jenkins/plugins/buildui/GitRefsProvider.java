@@ -227,7 +227,7 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
     private static List<Ref> refs(Job<?, ?> job, List<UserRemoteConfig> remotes) {
         List<Ref> out = new ArrayList<>();
         for (UserRemoteConfig remote : remotes) {
-            String shown = withoutUserInfo(remote.getUrl());
+            String shown = withoutUserInfo(url(job, remote));
             for (Map.Entry<String, String> e : remoteRefs(job, remote).entrySet()) {
                 String refName = e.getKey();
                 if (refName.startsWith("refs/heads/")) {
@@ -240,8 +240,17 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
         return out;
     }
 
-    private static Map<String, String> remoteRefs(Job<?, ?> job, UserRemoteConfig remote) {
+    /** The git plugin keeps a Repository URL left blank as null. */
+    private static String url(Job<?, ?> job, UserRemoteConfig remote) {
         String url = remote.getUrl();
+        if (url == null) {
+            throw new IllegalArgumentException("job '" + job.getFullName() + "' has a Git repository without a URL");
+        }
+        return url;
+    }
+
+    private static Map<String, String> remoteRefs(Job<?, ?> job, UserRemoteConfig remote) {
+        String url = url(job, remote);
         checkTransport(url);
         String key = job.getFullName() + "\n" + url + "\n" + remote.getCredentialsId();
         Map<String, String> cached = cached(key);
@@ -298,7 +307,7 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
 
     /** Runs on a pool thread, as SYSTEM. */
     private static Map<String, String> list(String key, Job<?, ?> job, UserRemoteConfig remote) {
-        String url = remote.getUrl();
+        String url = url(job, remote);
         String id = remote.getCredentialsId();
         boolean missing = false;
         try {
@@ -390,16 +399,22 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
         return " (" + innermost.getClass().getSimpleName() + ")";
     }
 
-    private static final Pattern USER_INFO = Pattern.compile("^([A-Za-z][A-Za-z0-9+.-]*://)[^/?#]*@");
+    /** After {@code ://}: up to the last {@code @} before a slash, or, where no port follows the colon, up to the last one of all. */
+    private static final Pattern USER_INFO = Pattern.compile("^([A-Za-z][A-Za-z0-9+.-]*://)(?:[^/]*@|[^/@:\\[]*:(?!\\d*(?:/|$)).*@)");
+    private static final Pattern SCP_PASSWORD = Pattern.compile("^([^/:@]+):[^/]*@(?=[^/@]*:)");
 
     /**
      * A remote URL as the browser may see it: {@code https://user:token@host/repo}
      * becomes {@code https://host/repo}. A user name in such a URL can be the
-     * token itself, so the whole user part goes, up to the last {@code @} before
-     * the path. scp-like {@code git@host:repo} has no password and stays as it is.
+     * token itself, so the whole user part goes. It is what JGit takes for one:
+     * a password may hold {@code #} and {@code ?}. One with a {@code /} is a
+     * URL nobody can use, and an error would show it. scp-like
+     * {@code git@host:repo} stays as it is, without the password JGit would
+     * read in {@code git:password@host:repo}.
      */
     static String withoutUserInfo(String url) {
-        return USER_INFO.matcher(url).replaceFirst("$1");
+        String shown = USER_INFO.matcher(url).replaceFirst("$1");
+        return url.contains("://") ? shown : SCP_PASSWORD.matcher(shown).replaceFirst("$1@");
     }
 
     static void remember(String key, Map<String, String> refs) {

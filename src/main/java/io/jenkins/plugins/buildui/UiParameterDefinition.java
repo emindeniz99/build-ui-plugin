@@ -94,7 +94,7 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
             DeclaredRepository.check(getRepositories());
         } catch (IllegalArgumentException e) {
             configError = e.getMessage();
-            LOGGER.warning(() -> "Parameter " + getName() + ": " + configError);
+            LOGGER.warning(() -> SharedCalls.oneLine("Parameter " + getName() + ": " + configError));
         }
         return this;
     }
@@ -829,6 +829,7 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         copy.css = css;
         copy.sandbox = sandbox;
         copy.repositories = repositories;
+        copy.configError = configError;
         if (formFrom == null) {
             copy.setSchema(schema);
             copy.setDefaultJson(json);
