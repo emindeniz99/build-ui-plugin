@@ -115,9 +115,13 @@ Jenkins's own parameter fields (seen on 2.541.1, no test). Jenkins checks every 
   then try again." and the reasons appear under the form, which keeps what
   you entered [`js/e2e/check.spec.mjs`, "Build says what is wrong with a
   value and stays on the page"; "an input step's Proceed is checked as well,
-  and its Abort asks nothing"]. Pressing the button again on the same value
-  sends it, in case the check is wrong [the same file, "pressing Build again
-  on the same value sends it, and the submit's own check decides"]. If
+  and its Abort asks nothing"]. Once you change the value, the reasons stay
+  under "The value has changed since Jenkins checked it, and it is checked
+  again when you send it." Jenkins is not asked while you type [the same file,
+  "once the value changes, the reasons Build gave are marked as old"].
+  Pressing the button again on the unchanged value sends it, in case the
+  check is wrong [the same file, "pressing Build again on the same value sends
+  it, and the submit's own check decides"]. If
   Jenkins does not answer the question within 3 seconds, or not at all, the
   value is sent as well ["a check that fails in any way does not hold the
   submit"]. This first check does not look up Git refs.

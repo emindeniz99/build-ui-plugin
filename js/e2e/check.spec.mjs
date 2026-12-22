@@ -62,6 +62,47 @@ for (const sandbox of [false, true]) {
   });
 }
 
+for (const sandbox of [false, true]) {
+  test(`once the value changes, the reasons Build gave are marked as old, politely and without asking Jenkins, ${sandbox ? 'in the sandbox frame' : 'in the page'}`, async ({ page, request }) => {
+    // "Jenkins would refuse this value" stood under a value that was already right. The reasons stay: there can be several to correct.
+    const name = `check-changed-${sandbox}`;
+    await pipelineJob(request, name, job(param(sandbox)));
+    await build(request, name);
+    let checks = 0;
+    page.on('request', (r) => { if (r.url().endsWith('/build-ui/check')) checks++; });
+    await page.goto(`job/${name}/build?delay=0sec`);
+    const input = (sandbox ? page.frameLocator('.build-ui-root iframe') : page.locator('.build-ui-root')).getByLabel('Name');
+    await input.fill('far too long');
+    await press(page);
+    await expect(page.getByRole('alert')).toContainText('Jenkins would refuse this value');
+    // A form may set the value it has again, for example when it draws itself.
+    await input.dispatchEvent('input');
+    await expect(page.getByRole('alert')).toContainText('Jenkins would refuse this value');
+
+    // A live region is read when its text changes, so it has to be there before.
+    await expect(box(page).locator('[role="status"]')).toBeEmpty();
+    await input.pressSequentially('!');
+    await expect(box(page).getByRole('status')).toHaveText('The value has changed since Jenkins checked it, and it is checked again when you send it. The reasons given before:');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(box(page).getByRole('listitem')).toHaveText([REASON]);
+    await expect(input).toBeFocused();
+    const { violations } = await new AxeBuilder({ page }).include('.build-ui').disableRules(WHOLE_PAGE).analyze();
+    expect(violations.map((v) => v.id)).toEqual([]);
+
+    // Back at the refused value it asks again, as the message says.
+    await input.press('Backspace');
+    expect(checks).toBe(1);
+    await press(page);
+    await expect(page.getByRole('alert')).toContainText('Jenkins would refuse this value');
+    await expect(box(page)).toHaveCount(1);
+    expect(checks).toBe(2);
+    await input.fill('ok');
+    expect(await submitted(page, new RegExp(`/job/${name}/build`))).toBeLessThan(400);
+    await waitForBuild(request, name, 2);
+    expect(await consoleText(request, name, 2)).toContain('CFG={"name":"ok"}');
+  });
+}
+
 test('pressing Build again on the same value sends it, and the submit\'s own check decides', async ({ page, request }) => {
   // The controller is the judge: a check that is wrong must not lock anyone out.
   await pipelineJob(request, 'check-again', job(param()));

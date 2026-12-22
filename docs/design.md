@@ -545,6 +545,14 @@ did not mount and the test failed; with the fixed file served to Chromium
     and, on 2.580, its in-page Build dialog work as without it (Tested,
     `e2e/check.spec.mjs`). Abort, leaving the page or closing the dialog
     while the question runs drops the submit it was for.
+  - The first change of the value marks the errors as old (review of
+    2026-12-22): "Jenkins would refuse this value" had stayed under a value
+    that was already right. The reasons stay, because there can be several to
+    correct, and the page asks nothing while someone types. The new sentence
+    is a `role="status"`, so a screen reader says it once and politely, and
+    the next press asks again, also when the refused value is back (Tested,
+    `e2e/check.spec.mjs`). Rejected: a check after each change, which costs
+    the controller a request per pause in typing.
   - A form with another address (Rebuild's page) is not asked about.
     Neither is a value over 256 KiB, nor a form drawn without a job, as in
     the dialog of 2.541's *New job page* experiment: the submit goes on
