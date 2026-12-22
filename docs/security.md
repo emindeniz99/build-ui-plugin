@@ -41,7 +41,10 @@ Who counts as an author:
   providers and data sources to read choices from (`x-enum-from`,
   `x-git-ref`). The form asks them when it opens, with the viewer's
   permissions, and shows the answer to the viewer only; a chosen value reaches
-  the build when the viewer submits it.
+  the build when the viewer submits it. `x-enum-from` takes the label and the
+  value from different places in the answer, so an author can show a harmless
+  list whose values are something only the viewer may read. Approval covers
+  these queries.
 
 Serving the code from its own URL does not separate it from Jenkins. It runs
 on the Jenkins origin (`docs/design.md`, section 3).
@@ -65,19 +68,25 @@ simpler form instead, which the plugin draws from the schema with its own
 `schema-form` code, and a button that leads to the JSON field
 [`FormApprovalTest.whileCodeWaitsAFormWithASchemaIsDrawnFromItAndNoneOfTheCodeIsSent`].
 
-- Nobody approves a schema, and that simpler form shows its text, and asks
-  the providers it names for choices, before an administrator has read
+- That simpler form shows the schema's text before an administrator has read
   anything. The text of a title, a description, an
   enum value or a property name goes into the page as text, never as markup
   [`js/e2e-secured/approval.spec.mjs`].
-
-- The approved text is the runtime, the module, the HTML and the CSS. Any
+- That simpler form asks no provider for choices. Jenkins leaves
+  `x-enum-from` out of the schema it sends, so those fields take a typed value
+  [`FormApprovalTest.aSchemaThatAsksProvidersWaitsForApprovalAndTheFormUntilThenAsksNothing`,
+  `js/e2e-secured/approval.spec.mjs`]. `x-git-ref` stays: it lists the refs of
+  the job's own repositories, and the controller checks the chosen one.
+- The approved text is the runtime, the module, the HTML and the CSS, and for
+  a form that `schema-form` draws also every `x-enum-from` of its schema. Any
   change needs a new approval
   [`FormApprovalTest.aChangedModuleNeedsAFreshApprovalAndReplacesItsOldPendingEntry`].
 - Code pushed to a `formFrom` folder waits like inline code
   [`FormFromTest.withApprovalOnPushedCodeWaitsForAnAdminLikeInlineCode`].
-- The schema and the default are not approved. They decide what the build
-  gets, which the author controls anyway (`docs/design.md`, section 3).
+- The rest of the schema and the default are not approved. They decide what
+  the build gets, which the author controls anyway (`docs/design.md`,
+  section 3). A default can fill a `{field}` in an approved query, so read
+  such an argument as any value.
 - An approval given to sandboxed code does not cover the same code without
   the sandbox. An approval for the page also covers the sandbox
   [`FormApprovalTest.anApprovalForTheSandboxDoesNotCarryOverWhenTheJenkinsfileDropsTheSandbox`,

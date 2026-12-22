@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import ts from 'typescript';
 import {
-  columnOf, contract, findCalls, formFromPathError, labelOf, lineOf, readFormFolder, repoRoot, sourceOffset, splitHtml, tokenize,
+  columnOf, contract, findCalls, formFromPathError, labelOf, lineOf, NO_MOUNT, readFormFolder, repoRoot, sourceOffset, splitHtml, tokenize,
 } from './check.mjs';
 
 export const OPTIONS = {
@@ -185,7 +185,7 @@ function messageOf({ messageText }) {
   return tried.length === 2 && useful.length === 1 && useful[0].next ? useful[0].next.map(flat).join('\n') : flat(messageText);
 }
 
-/** TypeScript's errors in the modules readModules returned and in what they import. */
+/** TypeScript's errors in the modules readModules returned and in what they import, and the modules without a mount. */
 export function checkModules(modules) {
   // Each module gets a file name of its own next to the file it came from, so its relative imports of types resolve there.
   const texts = new Map(modules.map((module, i) => [`${module.file.replaceAll('\\', '/')}#${i + 1}.mjs`, { module, ...annotate(module) }]));
@@ -194,7 +194,13 @@ export function checkModules(modules) {
   host.fileExists = (name) => texts.has(name) || fileExists(name);
   host.readFile = (name) => texts.get(name)?.text ?? readFile(name);
   const program = ts.createProgram([...texts.keys()], OPTIONS, host);
-  return ts.getPreEmitDiagnostics(program).map((d) => {
+  // TypeScript has nothing against a module without a default export. One that does not parse has its syntax error already.
+  const unmounted = [...texts].filter(([name]) => {
+    const file = program.getSourceFile(name);
+    return !program.getSyntacticDiagnostics(file).length && !program.getTypeChecker().getSymbolAtLocation(file)?.exports.has('default');
+  }).map(([, { module: { file, label, source, offset } }]) =>
+    ({ level: 'error', file, ...position(source, offset(0)), message: labelled(label, NO_MOUNT) }));
+  return [...unmounted, ...ts.getPreEmitDiagnostics(program).map((d) => {
     const problem = { level: 'error', file: null, line: 0, column: 0, message: messageOf(d) };
     if (!d.file) return problem;
     const ours = texts.get(d.file.fileName);
@@ -203,7 +209,7 @@ export function checkModules(modules) {
     const start = d.start < ours.at ? d.start : Math.max(ours.at, d.start - ours.length);
     const { file, label, source, offset } = ours.module;
     return { ...problem, file, ...position(source, offset(start)), message: labelled(label, problem.message) };
-  });
+  })];
 }
 
 /** Returns [{ level, file, line, column, message }] for the given files and what they import; line 0 is the whole file. */

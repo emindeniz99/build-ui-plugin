@@ -16,8 +16,6 @@ applyTheme();
 dark.addEventListener('change', () => {
   try { localStorage.setItem('theme', dark.checked ? 'dark' : 'light'); } catch { /* not remembered */ }
   applyTheme();
-  // host.js copies the theme into a sandboxed form's frame when it loads, and not again.
-  if (document.querySelector('.build-ui-root[data-sandbox="true"]')) location.reload();
 });
 
 const cspList = document.querySelector('.preview-csp ul');

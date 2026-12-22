@@ -89,10 +89,10 @@ class FormApprovalTest {
     @Test
     void aMarkerLineInsideAPartCannotMakeTwoFormsShareAnApproval() {
         // With bare markers, CSS an admin approved could come back as module code under the same hash.
-        String approved = FormApproval.text("none", "go();", null, "p { color: red }", false);
-        String smuggled = FormApproval.text("none", "go();\n// ---- css ----\np { color: red }", null, null, false);
+        String approved = FormApproval.text("none", "go();", null, "p { color: red }", null, false);
+        String smuggled = FormApproval.text("none", "go();\n// ---- css ----\np { color: red }", null, null, null, false);
         assertFalse(approved.equals(smuggled), approved);
-        assertEquals("// build-ui form, runtime none\n// ---- module, 5 characters ----\ngo();\n", FormApproval.text("none", "go();", null, null, false));
+        assertEquals("// build-ui form, runtime none\n// ---- module, 5 characters ----\ngo();\n", FormApproval.text("none", "go();", null, null, null, false));
     }
 
     @Test
@@ -319,7 +319,8 @@ class FormApprovalTest {
         defineFormWithSchema("{\"type\":\"object\",\"properties\":{\"env\":{\"enum\":[\"dev\",\"prod\"]}}}", "");
 
         String page = formPageAs("dev");
-        assertTrue(page.contains(NOTICE) && page.contains("you can use the simpler form below"), "notice missing");
+        // Jelly drops a space at the start of a tag's text, which ran the sentences together.
+        assertTrue(page.contains(NOTICE + ".</strong> Until then you can use the simpler form below, drawn from the form's schema. To get"), "notice missing");
         assertTrue(page.contains("data-runtime=\"schema-form\""), "the page must load schema-form, whatever runtime the form declares");
         assertTrue(page.contains("data-sandbox=\"false\""), "only the plugin's code runs, so there is nothing to put in a frame");
         assertTrue(page.contains("host.js"), "nothing would draw the schema");
@@ -347,9 +348,46 @@ class FormApprovalTest {
         defineFormWithSchema("{\"type\":\"array\",\"items\":{\"type\":\"string\"}}", "defaultJson: '[]',");
 
         String page = formPageAs("dev");
-        assertTrue(page.contains(NOTICE) && page.contains("edit the value below, which is JSON"), "notice missing");
+        assertTrue(page.contains(NOTICE + ".</strong> You can still go on without the form: edit the value below, which is JSON. To get"), "notice missing");
         assertFalse(page.contains("build-ui-root") || page.contains("host.js") || page.contains("build-ui-as-json"),
                 "nothing may mount when there is nothing the plugin can draw");
+    }
+
+    @Test
+    void aSchemaThatAsksProvidersWaitsForApprovalAndTheFormUntilThenAsksNothing() throws Exception {
+        // schema-form runs x-enum-from as soon as a page opens, with the viewer's permissions, and its label need not
+        // be its value: a list of names can hold what only the viewer may read, and hand it to the author's build.
+        // So a query needs an administrator's eyes as much as a module does, with or without code next to it.
+        BuildUiConfiguration.get().setRequireApproval(true);
+        String from = "\"x-enum-from\":{\"query\":\"versions\",\"value\":\"/token\",\"label\":\"/name\"}";
+        // The inner x-enum-from is the name of a property, no query, and stays.
+        String schema = "{\"type\":\"object\",\"properties\":{\"a/b\":{\"type\":\"object\",\"properties\":{\"x-enum-from\":{\"type\":\"string\"%s}}},"
+                + "\"list\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"ref\":{\"type\":\"string\",\"x-git-ref\":\"any\"}}}";
+        job.setDefinition(new CpsFlowDefinition("properties([parameters([uiParameter(name: 'CFG', schema: '" + schema.formatted("," + from) + "')])])", true));
+        j.buildAndAssertSuccess(job);
+
+        String page = formPageAs("dev");
+        assertTrue(page.contains(NOTICE) && page.contains("takes a typed value until then"), "notice missing");
+        assertTrue(page.contains("data-runtime=\"schema-form\""), "people must still get a form");
+        assertTrue(page.contains("data-schema=\"" + schema.formatted("").replace("\"", "&quot;") + "\""), "the browser must get the schema without the query, and all the rest");
+        assertEquals(1, pending().size());
+        assertEquals("// build-ui form, runtime schema-form\n// ---- queries, 97 characters ----\n"
+                + "{\"/properties/a~1b/properties/x-enum-from\":{" + from.substring(from.indexOf(":{") + 2) + "}\n", pending().get(0).script);
+
+        ScriptApproval.get().approveScript(pending().get(0).getHash());
+        page = formPageAs("dev");
+        assertFalse(page.contains(NOTICE));
+        assertTrue(page.contains("data-schema=\"" + schema.formatted("," + from).replace("\"", "&quot;") + "\""), "the approved form must ask");
+    }
+
+    @Test
+    void whileCodeWaitsTheSimplerFormAsksNoProvider() throws Exception {
+        BuildUiConfiguration.get().setRequireApproval(true);
+        defineFormWithSchema("{\"type\":\"object\",\"properties\":{\"v\":{\"type\":\"string\",\"x-enum-from\":{\"query\":\"versions\"}}}}", "");
+        String page = formPageAs("dev");
+        assertTrue(page.contains("data-runtime=\"schema-form\"") && page.contains("takes a typed value until then"), "stand-in missing");
+        assertFalse(page.contains("x-enum-from"), "nobody approved this query");
+        assertFalse(pending().get(0).script.contains("queries"), "schema-form does not draw this form once its module is approved, so nothing asks");
     }
 
     /** The words of a page in their order, as someone reads them. */

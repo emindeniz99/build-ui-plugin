@@ -559,9 +559,12 @@ async function checkModule(text, report, reportAt) {
   }
   const output = Object.values(result.metafile.outputs)[0];
   if (!output?.exports?.includes('default')) {
-    report('error', 'module has no default export; it must export default function mount({ root, ui, runtime, signal })');
+    report('error', NO_MOUNT);
   }
 }
+
+/** What `check` and `typecheck` say of a module that Jenkins cannot mount. */
+export const NO_MOUNT = 'module has no default export; it must export default function mount({ root, ui, runtime, signal })';
 
 const HANDLER = /^on[a-z]+$/i;
 // What \s means to the controller's Java; JavaScript's \s takes a no-break space and more.

@@ -192,7 +192,7 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
         <legend><span class="num">01</span> What ships</legend>
         <div class="ref">
           <label class="field">Branch or tag
-            <input name="ref" value=${c.ref} spellcheck="false" autocomplete="off" onInput=${(e) => set({ ref: e.currentTarget.value })} /></label>
+            <input name="ref" value=${c.ref} spellcheck=${false} autocomplete="off" onInput=${(e) => set({ ref: e.currentTarget.value })} /></label>
           ${refs.length > 0 && html`<div class="chips" role="group" aria-label="Recently deployed">${refs.map((ref) => html`
             <button key=${ref} type="button" class="chip" data-ref=${ref} aria-pressed=${String(ref === c.ref)} onClick=${() => set({ ref })}>${ref}</button>`)}</div>`}
         </div>

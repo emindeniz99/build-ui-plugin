@@ -65,7 +65,7 @@ const dependsOn = (source) => Object.values(source?.args ?? {})
 function settle(schema, value, notes = {}) {
   const out = { ...value };
   const entries = Object.entries(schema.properties || {});
-  for (const [k, s] of entries) if (s.type === 'boolean' && !s.oneOf && out[k] === undefined) out[k] = false;
+  for (const [k, s] of entries) if (s.type === 'boolean' && !s.oneOf && (!s.enum || s.enum.includes(false)) && out[k] === undefined) out[k] = false;
   // Dropping a value can hide a field or a choice further up, so until nothing changes.
   for (let again = true; again;) {
     again = false;
@@ -153,8 +153,9 @@ function readChoices(source, schema, answer) {
   const choices = [];
   for (const entry of list) {
     const found = at(entry, source.value);
-    const value = schema.type === 'string' ? found : Number(found);
-    if (found === null || !['string', 'number', 'boolean'].includes(typeof found) || Number.isNaN(value)) {
+    // Number('') is 0 and Number(true) is 1, which the answer does not say.
+    const value = schema.type === 'string' ? found : typeof found === 'string' && found.trim() ? Number(found) : found;
+    if (schema.type === 'string' ? !['string', 'number', 'boolean'].includes(typeof found) : !(schema.type === 'integer' ? Number.isInteger : Number.isFinite)(value)) {
       throw new Error(`an entry in the answer of ${source.query} has no ${schema.type} at "${source.value ?? ''}"`);
     }
     const label = at(entry, source.label ?? source.value);
@@ -220,7 +221,7 @@ function QueryField({ ui, id, schema, source, value, onChange, required, need, d
   const describedBy = `${id}-status ${describe}`;
   const field = manual
     ? schema.type === 'string'
-      ? html`<input id=${id} ref=${control} ...${need} aria-describedby=${describedBy} value=${value ?? ''} spellcheck="false"
+      ? html`<input id=${id} ref=${control} ...${need} aria-describedby=${describedBy} value=${value ?? ''} spellcheck=${false}
           onInput=${(e) => onChange(e.currentTarget.value || undefined)} />`
       : html`<${NumberInput} id=${id} control=${control} schema=${schema} value=${value} onChange=${onChange}
           need=${{ ...need, 'aria-describedby': describedBy }} />`
@@ -334,9 +335,9 @@ function Form({ ui, given }) {
 
 const sheet = new CSSStyleSheet();
 sheet.replaceSync(`
-  .schema-form { display: grid; gap: .75rem; max-width: 40rem; }
-  .field { display: grid; gap: .25rem; }
-  fieldset { display: grid; gap: .25rem; }
+  /* minmax(0, 1fr): a select is as wide as its longest option, and must not push the form out of a phone's screen. */
+  .schema-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; max-width: 40rem; overflow-wrap: anywhere; }
+  .field, fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; }
   .choice { display: flex; align-items: center; }
   /* Out of the grid, so it leaves no gap, and not display: none, which would keep a live region from speaking. */
   [role=status]:empty { position: absolute; }

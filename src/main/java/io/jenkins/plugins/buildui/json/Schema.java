@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.DecimalNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -451,6 +452,37 @@ public final class Schema {
         String rest = PLACEHOLDER.matcher(arg).replaceAll("");
         if (rest.indexOf('{') >= 0 || rest.indexOf('}') >= 0) {
             throw bad(at, "args of x-enum-from have a brace that is not part of a {property}");
+        }
+    }
+
+    /** What a form drawn from this schema asks providers: each x-enum-from by the JSON Pointer of its property. Null without any. */
+    @CheckForNull
+    public JsonNode queries() {
+        ObjectNode found = JsonNodeFactory.instance.objectNode();
+        takeQueries(root.deepCopy(), "", found);
+        return found.isEmpty() ? null : found;
+    }
+
+    /** This schema as a form that may ask no provider gets it: a property with x-enum-from becomes one to type in. */
+    public JsonNode withoutQueries() {
+        JsonNode copy = root.deepCopy();
+        takeQueries(copy, "", JsonNodeFactory.instance.objectNode());
+        return copy;
+    }
+
+    /** Moves every x-enum-from from {@code s} to {@code found}. {@link #check} allows it on a property only. */
+    private static void takeQueries(JsonNode s, String at, ObjectNode found) {
+        s.path("properties").properties().forEach(p -> {
+            String pointer = childPointer(at + "/properties", p.getKey());
+            if (p.getValue() instanceof ObjectNode property && property.has("x-enum-from")) {
+                found.set(pointer, property.remove("x-enum-from"));
+            }
+            takeQueries(p.getValue(), pointer, found);
+        });
+        for (String k : List.of("items", "additionalProperties")) {
+            if (s.has(k)) {
+                takeQueries(s.get(k), at + "/" + k, found);
+            }
         }
     }
 

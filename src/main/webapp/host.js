@@ -154,6 +154,7 @@ function makeUi(el, textarea, signal) {
       }
       value = next;
       textarea.value = JSON.stringify(next, null, 2);
+      el.buildUiChanged?.();
     },
     query: (id, args = {}, options = {}) => (signal.aborted ? Promise.reject(signal.reason) : query(id, args, options.signal || signal)),
     watch: (id, args, onAnswer, options) => watch(ui.query, signal, id, args, onAnswer, options),
@@ -315,13 +316,29 @@ function guardSubmit(form) {
       const box = errorBox('Jenkins would refuse this value, so it was not sent.', 'Correct it, then try again.');
       const list = document.createElement('ul');
       list.append(...errors.map((text) => Object.assign(document.createElement('li'), { textContent: text })));
-      box.firstChild.append(list);
+      const said = box.firstChild;
+      said.append(list);
+      // Empty until the value changes: a screen reader announces a change of a live region it already knows.
+      const old = document.createElement('div');
+      old.setAttribute('role', 'status');
+      box.append(old);
       box.tabIndex = -1;
-      roots[i].buildUiRefused = box;
-      roots[i].shadowRoot.append(box);
+      const el = roots[i];
+      el.buildUiRefused = box;
+      el.shadowRoot.append(box);
+      // The reasons may no longer hold, but there can be several to correct, so they stay, marked as old.
+      el.buildUiChanged = () => {
+        if (!said.isConnected || valueField(el).value === values[i]) return;
+        refused = undefined;
+        said.remove();
+        old.textContent = 'The value has changed since Jenkins checked it, and it is checked again when you send it. The reasons given before:';
+        box.append(list);
+      };
       return box;
     }).filter(Boolean);
     refused = boxes.length ? JSON.stringify(values) : undefined;
+    // Changed while the check ran.
+    roots.forEach((el) => el.buildUiChanged?.());
     if (boxes.length) {
       state = '';
       boxes[0].focus();
@@ -370,6 +387,8 @@ async function mountOne(el) {
     });
   }
   if (textarea.form) guardSubmit(textarea.form);
+  // Edited by hand, where the form could not load.
+  textarea.addEventListener('input', () => el.buildUiChanged?.());
   // Characters typed in a field stay out of the page's shortcuts (design.md 2, rule 8).
   el.addEventListener('keydown', (e) => {
     const t = e.composedPath()[0];
@@ -510,6 +529,7 @@ async function mountSandboxed(el, textarea, signal) {
       else if (data.type === 'focus') revealInFrame(el, frame, data);
       else if (data.type === 'setValue' && typeof data.json === 'string') {
         try { textarea.value = JSON.stringify(JSON.parse(data.json), null, 2); } catch { /* not JSON: keep the last value */ }
+        el.buildUiChanged?.();
       } else if (data.type === 'height' && Number.isFinite(data.height)) {
         frame.style.height = `${Math.min(Math.max(Math.ceil(data.height), 0), 10_000)}px`;
       } else if (data.type === 'query' && typeof data.provider === 'string') {

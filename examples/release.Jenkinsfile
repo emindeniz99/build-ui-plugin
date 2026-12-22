@@ -174,7 +174,7 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
           </span></label>`)}</div>
         <div class="field">
           <label class="field">Or a special version
-            <input name="override" placeholder="for example 1.0.nightly-rc" spellcheck="false" autocomplete="off" value=${c.override || ''}
+            <input name="override" placeholder="for example 1.0.nightly-rc" spellcheck=${false} autocomplete="off" value=${c.override || ''}
               onInput=${(e) => set({ override: e.currentTarget.value.trim() })} /></label>
           <p class=${badOverride ? 'hint bad' : 'hint'}>${badOverride
             ? 'Use at most 40 letters, digits, dots, plus and minus signs.'

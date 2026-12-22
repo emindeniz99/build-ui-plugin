@@ -152,6 +152,8 @@ test('x-enum-from: a failed, empty or misread list says so and takes a typed val
   const version = field(page, 'Version');
   await expect(page.getByText('The choices could not be loaded, so type a value. Reason: the registry answered 503')).toBeVisible();
   await accessible(page);
+  // As an attribute "false" is a string, which Preact hands to a boolean property: that turned spell checking on.
+  await expect(version).toHaveJSProperty('spellcheck', false);
   await version.fill('3.1');
   await sent(page).toEqual({ service: 'broken', version: '3.1' });
   await accepted(page);
@@ -228,4 +230,45 @@ test('x-git-ref alone draws the job\'s refs, filters a long list and keeps the c
   await field(page, 'Ref').selectOption('v3');
   await sent(page).toEqual({ ref: 'v3' });
   await accessible(page);
+});
+
+test('on a phone the form keeps its width, however long a branch name, a label or an error is', async ({ page }) => {
+  // A select is as wide as its longest option, and a query decides how long that is: one long ref made the page scroll sideways.
+  await page.setViewportSize({ width: 360, height: 740 });
+  const branch = `feature/ABC-1234-${'keep-the-old-endpoint-'.repeat(5)}until-2027`;
+  await open(page, { value: { ref: branch }, data: { gitRefs: { branches: [{ name: branch }], tags: [], total: { branches: 1, tags: 0 } }, broken: { $error: branch } },
+    schema: { type: 'object', properties: {
+      ref: { type: 'string', title: 'Ref', 'x-git-ref': 'branch' },
+      broken: { type: 'string', title: 'Broken', description: branch, 'x-enum-from': { query: 'broken' } },
+      zones: { type: 'array', title: 'Zones', items: { oneOf: [{ const: branch }] } },
+      inner: { type: 'object', title: 'Inner', properties: { mode: { title: 'Mode', oneOf: [{ const: 'a', title: branch }] } } } } } });
+  await expect(options(page, 'Ref')).toHaveText([branch]);
+  await expect(page.getByText('The choices could not be loaded')).toBeVisible();
+  const outside = () => page.locator('.build-ui-root').evaluate((host) => [...host.shadowRoot.querySelectorAll('.schema-form *')]
+    .filter((el) => el.getBoundingClientRect().right > host.getBoundingClientRect().right + 0.5).map((el) => el.localName));
+  expect(await outside()).toEqual([]);
+});
+
+test('x-enum-from: an entry that is no number is never offered as one', async ({ page }) => {
+  // Number('') is 0 and Number(true) is 1: the list offered a replica count that the answer does not hold, and Build sent it.
+  const count = (type) => ({ type: 'object', properties: { count: { type, title: 'Count', 'x-enum-from': { query: 'counts', value: '/n' } } } });
+  for (const [type, n] of [['integer', ''], ['integer', ' '], ['number', true], ['integer', 1.5], ['integer', 'two']]) {
+    await open(page, { schema: count(type), data: { counts: [{ n: 2 }, { n }] } });
+    await expect(page.getByText(`an entry in the answer of counts has no ${type} at "/n"`), JSON.stringify(n)).toBeVisible();
+    await preview.close();
+    rmSync(dir, { recursive: true });
+  }
+  await open(page, { schema: count('number'), data: { counts: [{ n: 2 }, { n: '1.5' }] } });
+  await expect(options(page, 'Count')).toHaveText(['(none)', '2', '1.5']);
+  await field(page, 'Count').selectOption('1.5');
+  await sent(page).toEqual({ count: 1.5 });
+});
+
+test('a boolean that may only be true starts unset, without a note about a value nobody gave', async ({ page }) => {
+  await open(page, { schema: { type: 'object', required: ['agree'], properties: { agree: { type: 'boolean', title: 'I agree', enum: [true] } } } });
+  await expect(options(page, 'I agree')).toHaveText(['Choose…', 'true']);
+  await expect(page.getByText('was cleared')).toHaveCount(0);
+  await refused(page, ['/agree: I agree is required']);
+  await field(page, 'I agree').selectOption('true');
+  await accepted(page);
 });

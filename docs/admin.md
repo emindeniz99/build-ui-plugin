@@ -148,7 +148,9 @@ administrator approves the exact code under *Manage Jenkins* »
 *In-process Script Approval*. Until then a form shows a JSON text field, or,
 when its schema is an object, a simpler form drawn from the schema. A
 changed form waits again. A form drawn by `schema-form` alone has no code of
-its own and needs no approval [`FormApproval`, `FormApprovalTest`].
+its own and needs no approval, unless its schema asks a provider for choices
+(`x-enum-from`): you approve what it asks, because it asks with the
+permissions of whoever opens the form [`FormApproval`, `FormApprovalTest`].
 
 - Risk of leaving it off: anyone who can change a Jenkinsfile, or the files
   of a `formFrom` folder, decides what JavaScript runs in the browser of

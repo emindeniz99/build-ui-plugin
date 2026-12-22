@@ -327,9 +327,11 @@ workspace file. A module that wants to do harm needs no such file.
 `BuildUiConfiguration.requireApproval`; it is off by default. The plugin
 registers a script-security `Language` named `build-ui` and asks
 `ScriptApproval` about one text per form: the runtime, module, HTML and CSS,
-which is everything that runs in other people's browsers. Schema and defaults
-only affect the build, which the author controls anyway, so the controller
-validates them and nobody approves them. Choices and the facts behind them:
+which is everything that runs in other people's browsers, and the
+`x-enum-from` queries of a form that `schema-form` draws. The rest of the
+schema and the defaults only affect the build, which the author controls
+anyway, so the controller validates them and nobody approves them. Choices and
+the facts behind them:
 
 - The check runs when Jenkins renders the form or panel. An unapproved
   form's module, HTML and CSS get no content key, so the code never reaches
@@ -340,13 +342,29 @@ validates them and nobody approves them. Choices and the facts behind them:
   no code key, outside the sandbox, because only the plugin's code runs
   (Tested,
   `FormApprovalTest.whileCodeWaitsAFormWithASchemaIsDrawnFromItAndNoneOfTheCodeIsSent`).
-  Nobody approves a schema, so its text must stay text: `schema-form` puts
+  Nobody has approved that schema, so its text must stay text: `schema-form` puts
   titles, descriptions, enum values and property names in as Preact children
   and builds no markup from them (Tested in a signed-in browser with
   `<img onerror>` in all four, `js/e2e-secured/approval.spec.mjs`). A schema
   cannot say everything the form's code could, so a button next to that form
   swaps it for the JSON field. A form with no schema, or one that is not an
   object, gets no `build-ui-root` and no `host.js`, as before.
+- `x-enum-from` waits too (review of 2026-12-22). `schema-form` runs it when
+  the page opens, with the viewer's permissions, and its `label` and `value`
+  point to different places in the answer. An author could list job names
+  whose values are what only the viewer may read; the viewer picks a name, and
+  the author's build gets the value. That is what approval exists to stop, so
+  a form without code but with such a query needs approval as well, and the
+  approved text gets a `queries` part: a JSON object from the property's JSON
+  Pointer to its `x-enum-from`. Until then the view sends the schema without
+  them, and `schema-form` draws fields to type in. Taking them out on the
+  controller needs no rule in `host.js` that a later change could miss
+  (Tested,
+  `FormApprovalTest.aSchemaThatAsksProvidersWaitsForApprovalAndTheFormUntilThenAsksNothing`,
+  and in a browser, `js/e2e-secured/approval.spec.mjs`). `x-git-ref` does not
+  wait: it asks for the refs of the job's own repositories only, and the
+  controller checks the chosen ref. For any other runtime the queries are left
+  out of the approved text, because there the module decides what is asked.
 - `configuring()` saves `scriptApproval.xml` on every call, and
   `getPendingScripts()` is restricted API (Fact: the access-modifier checker
   rejected it). The plugin remembers, per form, the hash of the code it last
@@ -391,7 +409,7 @@ validates them and nobody approves them. Choices and the facts behind them:
 **In a browser with logins (Tested, `js/e2e-secured`).** The main browser
 suite runs where Jenkins security is off: every permission check passes
 there and script-security approves everything, so it cannot see approval, a
-403 or *Visible to* fail. A second suite of 11 tests runs against a Jenkins
+403 or *Visible to* fail. A second suite of 12 tests runs against a Jenkins
 that `js/e2e-secured/jenkins.yaml` sets up through Configuration as Code:
 local users and project-based matrix authorization (`matrix-auth`, test
 scope). Its browsers sign in on the login page as an administrator, a
@@ -403,6 +421,8 @@ Overall/Read only. It covers:
 - the simpler form a schema gets while its code waits: no response carries
   the code, the JSON field is one click away, a build takes the form's
   value, and markup in the schema stays text;
+- a schema that asks a provider for choices: no query leaves the browser
+  until an administrator approved it, with or without code next to it;
 - an administrator's page view, which approves nothing even with both
   script-security switches on; approval on the approval page; a changed
   module, which waits again;
@@ -525,6 +545,14 @@ did not mount and the test failed; with the fixed file served to Chromium
     and, on 2.580, its in-page Build dialog work as without it (Tested,
     `e2e/check.spec.mjs`). Abort, leaving the page or closing the dialog
     while the question runs drops the submit it was for.
+  - The first change of the value marks the errors as old (review of
+    2026-12-22): "Jenkins would refuse this value" had stayed under a value
+    that was already right. The reasons stay, because there can be several to
+    correct, and the page asks nothing while someone types. The new sentence
+    is a `role="status"`, so a screen reader says it once and politely, and
+    the next press asks again, also when the refused value is back (Tested,
+    `e2e/check.spec.mjs`). Rejected: a check after each change, which costs
+    the controller a request per pause in typing.
   - A form with another address (Rebuild's page) is not asked about.
     Neither is a value over 256 KiB, nor a form drawn without a job, as in
     the dialog of 2.541's *New job page* experiment: the submit goes on
@@ -1726,7 +1754,9 @@ Firefox and WebKit.
   file, named `<file>#<n>.mjs`, which holds the text the checker extracted.
   It puts `/** @type {import("...").MountFor<"<runtime>">} */` in front of
   the default export, or of the function or variable that export names,
-  unless the module types it itself, and maps each error back. A module
+  unless the module types it itself, and maps each error back. TypeScript
+  accepts a module without a default export, which Jenkins cannot mount, so
+  `typecheck` reports it in the words of `check`. A module
   whose text Groovy makes (a variable, a method call, a GString) gets a
   warning, and a run that checked no module exits 1, so a green CI step
   cannot hide that nothing was read.
@@ -2727,8 +2757,9 @@ files are in `js/e2e/` unless the path says otherwise.
 | "This Jenkins does not let a form of this kind run." | `runtimes.spec.mjs`, "an eval runtime is blocked while the admin setting is off"; "an allowed eval runtime under enforced CSP shows a clear error" |
 | "Jenkins is busy loading data for other forms." and "An administrator paused requests to other servers." | `QueryLimitTest.formsHoldOnlyAShareOfTheRequestThreadsAndTheRestGetAnAnswerAtOnce`; `SharedCallsTest.anAdminCanPauseCallsToOtherServersAndFormsAreToldWhy` |
 | A ref nobody could check waits in the queue | `GitRefsProviderTest.aBuildStartedWhileCallsArePausedIsCheckedInTheQueueAndNotRefused` |
-| The notice and the simpler form while code waits for approval | `js/e2e-secured/approval.spec.mjs`, "while code waits, a form with a schema is drawn from it by the plugin, with the JSON field one click away"; "form code that waits for approval reaches no browser" |
+| The notice and the simpler form while code waits for approval | `js/e2e-secured/approval.spec.mjs`, "while code waits, a form with a schema is drawn from it by the plugin, with the JSON field one click away"; "form code that waits for approval reaches no browser"; "a form that asks a provider for choices asks nothing until an administrator approved the query, code or no code" |
 | The check before the submit, the second press, no answer in 3 seconds | `check.spec.mjs`, "Build says what is wrong with a value and stays on the page"; "an input step's Proceed is checked as well, and its Abort asks nothing"; "pressing Build again on the same value sends it, and the submit's own check decides"; "a check that fails in any way does not hold the submit" |
+| The reasons are marked as old once the value changes | `check.spec.mjs`, "once the value changes, the reasons Build gave are marked as old, politely and without asking Jenkins", in the page and in the sandbox frame |
 | The error page, and what comes back after it | `host.spec.mjs`, "after a refused submit Jenkins shows the reason on a page of its own, and the form comes back with what was entered"; "the page keeps a submitted value per job and parameter, and none over 256 KiB"; "a value entered in the JSON field after 5 s comes back after a refused submit, as it was typed"; `UiParameterTest`, the tests on a refusal's page and on Back |
 | The error page of an `input` step | `UiParameterTest.anInputStepRefusalInABrowserIsAPageUnderThePausedBuild`; `GitRefsProviderTest.anInputStepAnsweredFromAPageThatNamesNoJobRefusesARefNothingCanCheck` |
 | *Builds that did not start* | `RefusalsTest.aReaderOfAJobSeesItsRefusalsAndNeverAnotherJobsOrWithoutItemRead`; `RefusalsTest.onlyTheLastFiveStayPerJobAndTheMemoryOverAllJobsIsBounded` |

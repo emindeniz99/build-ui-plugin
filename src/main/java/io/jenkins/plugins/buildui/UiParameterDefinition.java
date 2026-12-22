@@ -916,10 +916,37 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         return Runtimes.allowed(getPageRuntime());
     }
 
-    /** False only when an admin requires approval and this form's code has none yet. */
+    /**
+     * False only when an admin requires approval and this form's code, or what schema-form would ask providers for it,
+     * has none yet. Another runtime asks what its module says.
+     */
     public boolean isApproved() {
         FormCode c = viewCodeOrNull();
-        return c != null && FormApproval.allowed(getPageRuntime(), c.module(), c.html(), c.css(), isSandboxed(), requestJob(), getName());
+        if (c == null) {
+            return false;
+        }
+        String pageRuntime = getPageRuntime();
+        JsonNode queries = Runtimes.SCHEMA_FORM.equals(pageRuntime) ? queries() : null;
+        return FormApproval.allowed(pageRuntime, c.module(), c.html(), c.css(), queries == null ? null : queries.toString(),
+                isSandboxed(), requestJob(), getName());
+    }
+
+    @CheckForNull
+    private JsonNode queries() {
+        FormCode c = viewCodeOrNull();
+        return c == null || c.schema() == null ? null : c.schema().queries();
+    }
+
+    /** Whether the form drawn while this one waits has fields to type in where the approved one offers a provider's choices. */
+    public boolean isMissingChoices() {
+        return queries() != null;
+    }
+
+    /** The schema for the form drawn while this one waits. It asks no provider: nobody has read what it would ask. */
+    @CheckForNull
+    public String getSchemaWithoutQueries() {
+        FormCode c = viewCodeOrNull();
+        return c == null || c.schema() == null ? null : isMissingChoices() ? c.schema().withoutQueries().toString() : c.schemaText();
     }
 
     /**

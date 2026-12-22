@@ -62,8 +62,9 @@ Jenkins checks every value against the job's rules before a build starts:
 - When you press *Build*, or *Proceed* on an `input` step, the page first asks
   Jenkins about the value. If something is wrong, nothing is sent: "Jenkins
   would refuse this value, so it was not sent. Correct it, then try again."
-  The reasons stand under the form, which keeps what you entered. Press the
-  button again on the same value to send it all the same. The page also sends
+  The reasons stand under the form, which keeps what you entered; they are
+  marked as old once you change it. Press the
+  button again on the same value to send it anyway. The page also sends
   it when Jenkins does not answer within 3 seconds.
 - A value that is sent and refused gets a Jenkins page titled "Error" with the
   reason, and no build starts. A Git branch or tag that does not exist is found

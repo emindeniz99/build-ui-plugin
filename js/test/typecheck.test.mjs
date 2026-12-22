@@ -69,6 +69,7 @@ test('the types know every runtime id in contract.json, and no other', () => {
   const problems = checkText({ 'ids.mjs': `// @ts-check
 /** @type {Record<import('${types}').RuntimeId, true>} */
 export const ids = ${JSON.stringify(ids)}
+export default () => {}
 ` });
   assert.deepEqual(problems, []);
 });
@@ -78,6 +79,7 @@ test('Preact11Htm3 lists exactly what the preact11-htm3 runtime exports', async 
   const problems = checkText({ 'exports.mjs': `// @ts-check
 /** @type {Record<keyof import('${types}').Preact11Htm3, true>} */
 export const all = ${JSON.stringify(Object.fromEntries(exported.map((name) => [name, true])))}
+export default () => {}
 ` });
   assert.deepEqual(problems, [], `runtime exports: ${exported.join(', ')}`);
 });
@@ -237,8 +239,13 @@ test('mount is typed whichever way it is exported, and a type the author wrote s
     [`/** @type {import('${types}').MountFor<'none', { env: string }>} */\nexport default ${mount}`,
       ["Property 'nope' does not exist on type 'Ui<{ env: string; }>'."]],
     [`/** @param {{ ui: any }} form */\nexport default ${mount}`, []],
-    // A module without a default export is the checker's to report.
-    [mount, []],
+    // Jenkins cannot mount these, so a run that finds nothing else must not say "no errors".
+    [mount, ['module has no default export; it must export default function mount({ root, ui, runtime, signal })']],
+    [`export ${mount}`, ['module has no default export; it must export default function mount({ root, ui, runtime, signal })']],
+    // The checker refuses the import; what it exports is a mount all the same.
+    ["export { default } from './0.mjs'", []],
+    // One mistake, one message: a module that does not parse has no exports to speak of.
+    ['function mount() {} }', ['Declaration or statement expected.']],
   ];
   const problems = checkText(Object.fromEntries(shapes.map(([text], i) => [`${i}.mjs`, text])));
   shapes.forEach(([text, expected], i) =>
@@ -266,6 +273,11 @@ test('the CLI prints file:line:column, counts the modules, and fails when it che
     writeFileSync(path.join(dir, 'Jenkinsfile'), "uiParameter(name: 'A', module: 'export default ({ ui }) => { ui.nope() }')\nuiParameter(name: 'B', module: code)\n");
     writeFileSync(path.join(dir, 'variable.Jenkinsfile'), "uiParameter(name: 'B', module: code)\n");
     writeFileSync(path.join(dir, 'form.html'), '<p>x</p>\n');
+    writeFileSync(path.join(dir, 'named.Jenkinsfile'), "uiParameter(name: 'A', module: '''\nexport function mount() {}''')\n");
+    const named = cli(['named.Jenkinsfile'], dir);
+    assert.equal(named.stdout, "named.Jenkinsfile:1:35: error: uiParameter 'A': module has no default export;"
+      + ' it must export default function mount({ root, ui, runtime, signal })\n1 module(s) checked, 1 error(s)\n');
+    assert.equal(named.status, 1);
     const wrong = cli(['Jenkinsfile'], dir);
     assert.equal(wrong.stdout, "Jenkinsfile:1:65: error: uiParameter 'A': Property 'nope' does not exist on type 'Ui<any>'.\n"
       + "Jenkinsfile:2:24: warning: uiParameter 'B': module is not one plain string literal but a variable, a method call or an expression,"

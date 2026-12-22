@@ -22,7 +22,8 @@ import org.kohsuke.accmod.restrictions.NoExternalUse;
  * {@link BuildUiConfiguration#isRequireApproval()}, a form or panel with a
  * module, HTML or CSS is drawn only after its exact code is approved under
  * Manage Jenkins » In-process Script Approval. Until then the page shows the
- * JSON textarea, which the controller still validates.
+ * JSON textarea, which the controller still validates. The queries schema-form
+ * runs for a schema wait too: they run with the viewer's permissions.
  */
 @Restricted(NoExternalUse.class)
 public final class FormApproval {
@@ -42,15 +43,15 @@ public final class FormApproval {
      * code approved to run on the page may also run in the sandbox.
      */
     static boolean allowed(String runtime, @CheckForNull String module, @CheckForNull String html,
-            @CheckForNull String css, boolean sandboxed, @CheckForNull Job<?, ?> job, String form) {
-        if (!BuildUiConfiguration.get().isRequireApproval() || (module == null && html == null && css == null)) {
+            @CheckForNull String css, @CheckForNull String queries, boolean sandboxed, @CheckForNull Job<?, ?> job, String form) {
+        if (!BuildUiConfiguration.get().isRequireApproval() || (module == null && html == null && css == null && queries == null)) {
             return true;
         }
-        String text = text(runtime, module, html, css, sandboxed);
+        String text = text(runtime, module, html, css, queries, sandboxed);
         ScriptApproval approval = ScriptApproval.get();
         Language language = ExtensionList.lookupSingleton(FormLanguage.class);
         if (approval.isScriptApproved(text, language)
-                || (sandboxed && approval.isScriptApproved(text(runtime, module, html, css, false), language))) {
+                || (sandboxed && approval.isScriptApproved(text(runtime, module, html, css, queries, false), language))) {
             return true;
         }
         if (approval.isForceSandboxForCurrentUser()) {
@@ -104,17 +105,19 @@ public final class FormApproval {
     }
 
     /**
-     * The text an admin reviews: everything the browser would load for this form.
+     * The text an admin reviews: everything the browser would load for this form,
+     * and what schema-form would ask providers.
      * Each part's marker gives its length, so a marker line inside a part cannot
      * make two different forms read the same and share one approval.
      */
     static String text(String runtime, @CheckForNull String module, @CheckForNull String html, @CheckForNull String css,
-            boolean sandboxed) {
+            @CheckForNull String queries, boolean sandboxed) {
         StringBuilder b = new StringBuilder("// build-ui form, runtime ").append(runtime)
                 .append(sandboxed ? ", sandboxed" : "").append('\n');
         part(b, "module", module);
         part(b, "html", html);
         part(b, "css", css);
+        part(b, "queries", queries);
         return b.toString();
     }
 

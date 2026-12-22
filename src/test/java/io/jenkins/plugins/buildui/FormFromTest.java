@@ -789,7 +789,7 @@ class FormFromTest {
         List<ScriptApproval.PendingScript> waiting = pending();
         assertEquals(1, waiting.size());
         // The admin reviews the split parts, the same text inline fields would give.
-        assertEquals(FormApproval.text(Runtimes.PREACT, module("v1"), "<p>x</p>", null, false), waiting.get(0).script);
+        assertEquals(FormApproval.text(Runtimes.PREACT, module("v1"), "<p>x</p>", null, null, false), waiting.get(0).script);
         ScriptApproval.get().approveScript(waiting.get(0).getHash());
         assertTrue(formPage(dev, "job/p/").contains("data-module=\"" + key(module("v1"), "mjs") + "\""));
 
