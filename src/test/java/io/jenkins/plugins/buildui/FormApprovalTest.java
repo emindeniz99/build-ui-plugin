@@ -319,7 +319,8 @@ class FormApprovalTest {
         defineFormWithSchema("{\"type\":\"object\",\"properties\":{\"env\":{\"enum\":[\"dev\",\"prod\"]}}}", "");
 
         String page = formPageAs("dev");
-        assertTrue(page.contains(NOTICE) && page.contains("you can use the simpler form below"), "notice missing");
+        // Jelly drops a space at the start of a tag's text, which ran the sentences together.
+        assertTrue(page.contains(NOTICE + ".</strong> Until then you can use the simpler form below, drawn from the form's schema. To get"), "notice missing");
         assertTrue(page.contains("data-runtime=\"schema-form\""), "the page must load schema-form, whatever runtime the form declares");
         assertTrue(page.contains("data-sandbox=\"false\""), "only the plugin's code runs, so there is nothing to put in a frame");
         assertTrue(page.contains("host.js"), "nothing would draw the schema");
@@ -347,7 +348,7 @@ class FormApprovalTest {
         defineFormWithSchema("{\"type\":\"array\",\"items\":{\"type\":\"string\"}}", "defaultJson: '[]',");
 
         String page = formPageAs("dev");
-        assertTrue(page.contains(NOTICE) && page.contains("edit the value below, which is JSON"), "notice missing");
+        assertTrue(page.contains(NOTICE + ".</strong> You can still go on without the form: edit the value below, which is JSON. To get"), "notice missing");
         assertFalse(page.contains("build-ui-root") || page.contains("host.js") || page.contains("build-ui-as-json"),
                 "nothing may mount when there is nothing the plugin can draw");
     }
