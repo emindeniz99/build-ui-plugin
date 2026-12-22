@@ -461,9 +461,12 @@ test('a form sees the variables of Jenkins\'s light and dark theme, and the swit
     const dark = page.getByLabel('Dark theme');
     await expect(dark).toBeChecked();
     await expectTheme('dark');
-    // A sandboxed form's frame copies the theme when it loads, so the switch reloads the page.
+    // host.js passes the change on to a sandboxed form's frame, so the switch keeps what the forms hold.
+    const typed = page.frameLocator('.build-ui-root iframe').locator('#text');
+    await typed.fill('typed');
     await dark.click();
     await expectTheme('light');
+    await expect(typed).toHaveValue('typed');
     await page.reload();
     await expect(dark).not.toBeChecked();
     await expectTheme('light');
