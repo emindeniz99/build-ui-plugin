@@ -44,6 +44,8 @@ export interface JsonSchema {
   $id?: string;
   $comment?: string;
   'x-git-ref'?: true | 'branch' | 'tag' | 'any';
+  /** Next to `x-git-ref`: which repository to look in, as {@link GitRefsArgs.repository}. */
+  'x-git-repository'?: string;
   'x-show-if'?: { [sibling: string]: Json };
   'x-widget'?: 'textarea';
   [extension: `x-${string}`]: unknown;
@@ -69,6 +71,7 @@ export interface JenkinsRun {
 
 export interface GitRefsArgs {
   job: string;
+  /** A repository's name from the parameter's `repositories` field, or a glob (`*`, `?`) of the URL of one the job checks out. */
   repository?: string;
   branches?: string;
   tags?: string;

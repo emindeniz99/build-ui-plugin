@@ -3,6 +3,7 @@ package io.jenkins.plugins.buildui;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.ExtensionList;
 import hudson.model.Job;
+import java.util.List;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 
@@ -17,10 +18,12 @@ public interface RefLookup {
 
     /**
      * {@code kind} is {@code branch}, {@code tag} or {@code any}.
-     * {@code repository} is null for every repository of the job, or a glob
-     * of the remote URLs to look in ({@code x-git-repository}).
+     * {@code repository} ({@code x-git-repository}) is null for every
+     * repository the job checks out, a glob of their URLs, or the name of a
+     * declared repository: one of {@code own}, those of the parameter whose
+     * schema asks, else one of the job's ({@link DeclaredRepository#find}).
      */
-    boolean hasRef(Job<?, ?> job, String name, String kind, @CheckForNull String repository);
+    boolean hasRef(Job<?, ?> job, String name, String kind, @CheckForNull String repository, List<DeclaredRepository> own);
 
     static RefLookup find() {
         for (DataProvider provider : ExtensionList.lookup(DataProvider.class)) {

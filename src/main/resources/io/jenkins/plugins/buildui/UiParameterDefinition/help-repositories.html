@@ -1,0 +1,16 @@
+<div>
+  <p>
+    Git repositories whose branches and tags the form needs although this job
+    does not check them out, or has not built yet. The form lists one with
+    <code>ui.query('gitRefs', { job: ui.job, repository: 'app' })</code>, and
+    a schema checks a value against it with
+    <code>"x-git-repository": "app"</code> next to <code>x-git-ref</code>.
+  </p>
+  <p>
+    Jenkins contacts the URL from the controller, with the credential only
+    where a build of this job could use it. The URL without its user part can
+    reach people with Build permission on the job; the credential and its ID
+    cannot.
+  </p>
+  <p>See <a href="https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/reference.md#git-repositories-a-form-names-repositories">Git repositories a form names</a> in the form reference.</p>
+</div>

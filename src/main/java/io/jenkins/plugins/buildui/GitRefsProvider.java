@@ -52,8 +52,10 @@ import org.springframework.security.core.Authentication;
  * {@code ui.query('gitRefs', { job, repository, branches, tags, search, sort, offset, limit })}:
  * branches and tags of the Git repositories that job already uses. The browser
  * never names a URL to contact: {@code repository} only picks among the job's
- * own remotes, so the controller only contacts servers a job is configured for
- * (no SSRF), and the job's credentials stay on the controller. Filters are
+ * own remotes, or names a repository the job's {@code uiParameter} declares
+ * ({@link DeclaredRepository}), so the controller only contacts servers a job
+ * is configured for (no SSRF), and the job's credentials stay on the
+ * controller. Filters are
  * globs ({@code *}, {@code ?}) and {@code search} is a plain substring, never
  * regular expressions, so a caller cannot make the controller backtrack. Needs
  * Build permission on the job, because every uncached call contacts the
@@ -133,7 +135,7 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
 
         List<Ref> branches = new ArrayList<>();
         List<Ref> tags = new ArrayList<>();
-        for (Ref ref : refs(job, repository)) {
+        for (Ref ref : refs(job, repository, List.of())) {
             if (!needle.isEmpty() && !ref.name().toLowerCase(Locale.ROOT).contains(needle)) {
                 continue;
             }
@@ -157,8 +159,8 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
     }
 
     @Override
-    public boolean hasRef(Job<?, ?> job, String name, String kind, @CheckForNull String repository) {
-        for (Ref ref : refs(job, repository)) {
+    public boolean hasRef(Job<?, ?> job, String name, String kind, @CheckForNull String repository, List<DeclaredRepository> own) {
+        for (Ref ref : refs(job, repository, own)) {
             if (ref.name().equals(name) && (kind.equals("any") || ref.kind().equals(kind))) {
                 return true;
             }
@@ -187,10 +189,16 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
     /**
      * All branches and tags of the Git remotes the job uses, without peeled
      * {@code ^{}} entries. {@code repository}, when set, is a glob that keeps
-     * only the remotes whose configured URL it matches. It selects among the
-     * job's remotes and is never contacted itself.
+     * only the remotes whose configured URL it matches, or the name of a
+     * declared repository, which is listed only when asked for by name. It
+     * selects among what the job's configuration holds and is never contacted
+     * itself.
      */
-    static List<Ref> refs(Job<?, ?> job, @CheckForNull String repository) {
+    static List<Ref> refs(Job<?, ?> job, @CheckForNull String repository, List<DeclaredRepository> own) {
+        if (DeclaredRepository.isName(repository)) {
+            DeclaredRepository declared = DeclaredRepository.find(job, repository, own);
+            return refs(job, List.of(new UserRemoteConfig(declared.getUrl(), null, null, declared.getCredentialsId())));
+        }
         SCMTriggerItem scmItem = SCMTriggerItem.SCMTriggerItems.asSCMTriggerItem(job);
         List<UserRemoteConfig> remotes = new ArrayList<>();
         if (scmItem != null) {
@@ -213,6 +221,10 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
                 throw new IllegalArgumentException("no Git repository of " + job.getFullName() + " matches '" + repository + "'");
             }
         }
+        return refs(job, remotes);
+    }
+
+    private static List<Ref> refs(Job<?, ?> job, List<UserRemoteConfig> remotes) {
         List<Ref> out = new ArrayList<>();
         for (UserRemoteConfig remote : remotes) {
             String shown = withoutUserInfo(remote.getUrl());

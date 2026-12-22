@@ -203,7 +203,7 @@ can show which permission to ask for
 | Provider | Permission it checks | Credential it uses | What it returns |
 |---|---|---|---|
 | `jenkinsRuns` | The viewer must be able to read the job | none | Number, display name, description, result, building, timestamp, duration and URL of the latest builds. With `parameter`, also the value that build got from that form. Other parameters never |
-| `gitRefs` | Build permission on the job | The credential the job's Git configuration names, where a checkout of that job could use it. Jenkins looks it up as the identity the job's builds run as, not as the viewer | Names and commit IDs of branches and tags, and the repository URL without user or token |
+| `gitRefs` | Build permission on the job | The credential the job's Git configuration, or the `repositories` field of its `uiParameter`, names, where a checkout of that job could use it. Jenkins looks it up as the identity the job's builds run as, not as the viewer | Names and commit IDs of branches and tags, and the repository URL without user or token |
 | `argoCdApp` | Job/Read on the folder or job the server's *Visible to* names. None of its own when that field is empty. The application name must match the server's glob | The server's *Secret text* token | Name, project, namespace, health, sync, revision, operation, time of the last reconcile, images |
 | `dataSources` | None of its own | none | The IDs of the providers and data sources the viewer can query, and the names of the ArgoCD servers the viewer can ask |
 | A configured data source | Job/Read on the folder or job the source's *Visible to* names. None of its own when that field is empty | The source's credential | The fields the administrator listed, or the whole upstream answer when none are listed |
@@ -232,9 +232,15 @@ Four consequences:
   Give a credential only the rights every person who can query may have.
   [admin.md](./admin.md) has the list of things to do before you add a
   source.
-- `gitRefs` contacts only the remotes the job is configured with. The
+- `gitRefs` contacts only the remotes the job is configured with, and the
+  repositories its `uiParameter` declares (`repositories`). The
   `repository` argument picks among them and cannot name another URL
-  [`GitRefsProviderTest.repositoryPicksOneOfTheJobsOwnRemotesAndNeverAnyOtherUrl`].
+  [`GitRefsProviderTest.repositoryPicksOneOfTheJobsOwnRemotesAndNeverAnyOtherUrl`,
+  `DeclaredRepositoryTest.theBrowserCanNameNoUrlAndNoRepositoryTheJobDoesNotDeclare`].
+  Whoever writes the Jenkinsfile or may configure the job chooses those URLs
+  and credential IDs, as they choose what a build checks out. System-scoped
+  credentials and those of another folder are out of reach
+  [`DeclaredRepositoryTest.aCredentialThatNoBuildOfTheJobCouldUseIsNotSent`].
   Within the two limits below Jenkins uses the job's credential, so a person
   with Build permission sees the branch and tag names of the job's
   repositories even without an account on the Git server.

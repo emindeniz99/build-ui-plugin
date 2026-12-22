@@ -136,6 +136,42 @@ HTML, CSS or schema:
 | `defaultJson` | The value for builds that bring none (cron, `build` without parameters) |
 | `description` | Shown above the form |
 | `sandbox` | `true` runs the form's code in a sandboxed iframe ([below](#sandboxed-forms-optional)); default `false` |
+| `repositories` | Git repositories the form lists by name although the job does not check them out ([below](#git-repositories-a-form-names-repositories)) |
+
+## Git repositories a form names (`repositories`)
+
+`gitRefs` and `x-git-ref` look in the repositories the job checks out, once it
+has. A job that deploys a service from an operations repository needs the
+service's tags, and a new job needs refs before its first build. Declare such
+a repository on the parameter:
+
+```groovy
+uiParameter(
+  name: 'RELEASE',
+  repositories: [[name: 'service', url: 'https://git.example.com/service.git', credentialsId: 'service-read']],
+  schema: '{"type":"object","properties":{"tag":{"type":"string","x-git-ref":"tag","x-git-repository":"service"}}}')
+```
+
+`"x-git-repository": "service"` makes the controller check a value against
+that repository, from the first build on. A form of your own lists it by its
+name: `ui.query('gitRefs', { job: ui.job, repository: 'service' })`.
+
+- `name`: 1 to 50 letters, digits, `.`, `_` and `-`, not starting with `.`.
+  `url`: over `http`, `https`, `ssh` or `git`. `credentialsId`: optional, a
+  *Username with password* or *SSH Username with private key* that a build of
+  this job could use. A parameter declares at most 20.
+- A `repository` or `x-git-repository` that reads as a name is always the
+  name of a declared repository; with a `/`, `:`, `*` or `?` it is a glob of
+  the URLs the job checks out. A name nobody declared is an error, so a
+  misspelled one refuses every value instead of letting them through.
+- A declared repository is listed only when it is named. A query without
+  `repository` still answers for the job's own.
+- A query finds the repositories of all of the job's `uiParameter`s, so one
+  name must mean one repository there. An `input` step's parameter can
+  declare repositories for its own `x-git-ref`; a query from its form finds
+  only those of the job's parameters.
+- With `formFrom`, `repositories` stays in the Jenkinsfile: the folder holds
+  the form, not what it may contact.
 
 ## Jenkins as code
 

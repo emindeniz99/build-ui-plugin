@@ -805,7 +805,7 @@ class GitRefsProviderTest {
         // repository and x-git-repository match the URL as the browser sees it, so a glob cannot probe the token.
         assertEquals(List.of("main"), names(query(wc, "{\"job\":\"app\",\"repository\":\"https://git.example.invalid/*\"}").get("branches")));
         assertEquals(400, rawQuery(j, "{\"job\":\"app\",\"repository\":\"*s3cr3t*\"}").getWebResponse().getStatusCode());
-        assertTrue(new GitRefsProvider().hasRef(job, "v1.0", "tag", "https://git.example.invalid/app.git"));
+        assertTrue(new GitRefsProvider().hasRef(job, "v1.0", "tag", "https://git.example.invalid/app.git", List.of()));
 
         // A remote that cannot be listed names its URL in the error, without the token.
         FreeStyleProject down = j.createFreeStyleProject("down");

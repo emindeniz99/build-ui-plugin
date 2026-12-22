@@ -34,7 +34,7 @@ part of this repository. Where the two disagree, this document wins.
 | Sandbox for form code | Opt-in: `sandbox: true` on `uiParameter` and `uiPanel`, or the admin setting *Run all form code in a sandbox* (`sandboxAll`, JCasC). Off by default. The code renders in `<iframe sandbox="allow-scripts">` (owner, 2026-10-23: isolated iframe, not DOM mirroring). Section 12. | An opaque-origin frame has no cookies, no Jenkins API and no access to the page, and needs no change to Jenkins's CSP. Mirroring a worker's DOM into the page would need a renderer of our own and is not built. |
 | Surfaces, in order | Build with Parameters form, then the `input` step, then panels on the build page (`uiPanel` step). All three are built. | The `input` step is the same form problem; build-page panels are a different product. |
 | Declarative no-JS tier | Built as the `schema-form` runtime, which exports `mount` itself, so a job needs no module. A form with a schema and neither a module nor html is drawn by it, whatever `runtime` says (Tested: `UiParameterDefinition.getPageRuntime` decides when the page is drawn, `config.xml` keeps the declared runtime, and the checker and the preview apply the same rule) | It needs nothing from the core and proves the contract with a second consumer. Before 2026-12-10 a schema alone showed "runtime preact11-htm3 needs a module", because the default runtime has nothing to run there; no working form depended on that. |
-| Data providers | `DataProvider` extension point; ships `jenkinsRuns` (Item/Read), `gitRefs` (Item/Build, optional Git plugin) and `argoCdApp` (admin-configured servers; labelled experimental on 2026-12-10, role review C10: it may change or be removed in a later release) | No provider takes a URL from the browser: `gitRefs` takes a job, plus a glob that picks among that job's remotes (section 16); `argoCdApp` takes a server name and an app name matched against an admin glob. That rules out SSRF through providers, and credentials stay on the controller. Admin-configured HTTP sources, discovery and `ui.watch`: section 17. |
+| Data providers | `DataProvider` extension point; ships `jenkinsRuns` (Item/Read), `gitRefs` (Item/Build, optional Git plugin) and `argoCdApp` (admin-configured servers; labelled experimental on 2026-12-10, role review C10: it may change or be removed in a later release) | No provider takes a URL from the browser: `gitRefs` takes a job, plus a glob or a declared name that picks among that job's repositories (section 16); `argoCdApp` takes a server name and an app name matched against an admin glob. That rules out SSRF through providers, and credentials stay on the controller. Admin-configured HTTP sources, discovery and `ui.watch`: section 17. |
 | Git Parameter parity | `gitRefs` gains `repository`, `search`, `offset` and a `total` count; `x-git-repository` narrows `x-git-ref`. A JenkinsRule test compares both plugins' lists on one repository (section 16) | The RFC: "do not replace it until parity is demonstrated". |
 | Forms kept in the repository | `formFrom: '<folder>'` reads `form.mjs`, `form.html`, `form.css`, `schema.json` and `default.json` from the head of the job's branch through the SCM API (owner, 2026-10-27); section 14 | Jenkins stores parameter definitions in the job, so an inline form changes only after a build runs the new Jenkinsfile. Reading the branch head shows a push on the next page load. |
 | Single-file form | One `<script type="module">` and any `<style>` in `html` or `form.html` are split out on the controller (owner, 2026-10-27); section 14 | No browser loads HTML modules, and Jenkins's CSP blocks inline scripts. Design choice, not measured here. |
@@ -1445,7 +1445,8 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
   `UiParameterDefinition.checkRefs` does, against the branches and tags of
   every `gitRefs` answer in the data file (all cases together, failing cases
   left out) in place of the job's repositories, with the same glob for
-  `x-git-repository`. Without a `gitRefs` answer it lists each such value as
+  `x-git-repository`. For the name of a declared repository it takes only
+  the cases with that name in `args.repository`, and the others for the rest. Without a `gitRefs` answer it lists each such value as
   not checked, and the page says the value is accepted only if its refs exist.
   The round-3 author review saw "would accept" next to a tag the form marked
   "(not in the list)"; `preview.test.mjs` and `preview.spec.mjs` pin both
@@ -1552,6 +1553,49 @@ version), read in its source and run in the test.
 - `x-git-repository` next to `x-git-ref` restricts the submit and queue
   check to the matching remotes. The schema check refuses it without
   `x-git-ref`, or when it is not a string of 1 to 100 characters.
+- A repository the job does not check out, or not yet (role review C13,
+  decided 2026-12-22): the `uiParameter` declares it, `repositories: [[name,
+  url, credentialsId]]`, and the browser and the schema say the name. Two
+  designs were compared.
+  - In the job's definition (chosen). Who can make the controller contact
+    which host: whoever writes the Jenkinsfile or has Item/Configure, any
+    host, with a credential a build of that job may use. They could before:
+    `git url:, credentialsId:` in a Jenkinsfile, or the SCM of a freestyle
+    job, makes that pair one of the job's remotes, and `gitRefs` then lists
+    it from the controller (Fact: `GitRefsProvider.refs`). What goes away is
+    the build in between. A viewer chooses nothing but the name and still
+    needs Item/Build.
+  - In the global settings, with *Visible to*. Fewer people choose hosts,
+    but the credential would be looked up at the root for every job that may
+    see the entry, so a person with Item/Build anywhere under *Visible to*
+    reads refs with a credential no build of theirs can use: the pattern
+    of SECURITY-3954 and of SECURITY-4063 below. And every new service
+    repository needs an administrator.
+  - Read in the advisory of 2026-12-09 and applied here: ORAS Parameters
+    looked credentials up without the job as context, which gave
+    System-scoped ones to people with Item/Build or Item/Configure
+    (SECURITY-4063); here the lookup goes through the job, as the identity
+    its builds run as (Tested, with a System-scoped credential, another
+    folder's, and a build identity without Credentials/UseItem). The Git
+    plugin's guard for local checkouts was bypassed by URLs it read before
+    their final form (SECURITY-3675, SECURITY-3680); here the URL that is
+    checked is the one JGit opens, and variables in it are not expanded.
+  - A `repository` or `x-git-repository` of 1 to 50 letters, digits, `.`,
+    `_` and `-` is always a declared name, and anything else a glob. A glob
+    of that shape matched no URL before, so no working form changes. One
+    rule, whatever is declared, lets a misspelled name fail: an
+    `x-git-ref` that cannot find its repository refuses the value, also
+    before the first checkout, where an undeclared one is not checked.
+  - The error for a value says `'v9' is not a tag of deploy's repository
+    'service'`; the answer of a query holds the URL without its user part,
+    as for the job's own remotes. The credential's ID is in neither.
+  - `x-git-ref` looks in the parameter's own list first, so an `input`
+    step's parameter can declare repositories. A query names only the job,
+    so it finds those of the job's parameters, and two that give one name
+    to different repositories are an error.
+  - Setters do not run for a `config.xml` from REST or the CLI, so
+    `readResolve` checks the list again and keeps the reason, as for
+    `formFrom`.
 - Where Git Parameter behaves differently on purpose, `gitRefs` keeps its
   own behaviour and the parity test asserts the difference (below).
 - A list cut by `limit`, or narrowed by a glob, is no proof that a ref is
