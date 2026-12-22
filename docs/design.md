@@ -638,6 +638,125 @@ did not mount and the test failed; with the fixed file served to Chromium
 - A 32 KiB value in the `buildWithParameters` query string did not start a
   build; in the POST body it did (Measured). docs/reference.md says to use the body.
 
+### Choices, conditions and choices from a query (2026-12-22)
+
+The needs people ask for most (role review: MARKET-1, PRODUCT-5, AUTHOR-6)
+took a JavaScript module: labels apart from values, options that depend on
+another field, options read from a server, and a field that is required only
+sometimes. Four things in the schema cover them, designed together so that
+the subset grows as little as possible:
+
+| Need | In the schema | Who checks it |
+|---|---|---|
+| Labels | `"oneOf": [{"const": "eu-1", "title": "Europe (Dublin)"}]`, standard JSON Schema | Controller |
+| Options that depend on another field | `x-show-if` on a choice: `{"const": "eu-1", "x-show-if": {"environment": "production"}}` | Controller |
+| Required if another field has a value | `required`, and `x-show-if` on the property | Controller |
+| Options from a provider or data source | `x-enum-from` | Nobody; the form offers them |
+
+`x-enum-from` is the only new keyword of ours. The reasons:
+
+- **`oneOf` means a list of choices and nothing else.** Each entry has a
+  `const` and may have a `title`. Any other content fails when the job is
+  configured, so nobody writes general `oneOf` schemas and believes them
+  enforced. Two entries with one `const` fail too: in standard JSON Schema
+  such a value matches twice and is never valid.
+- **`x-show-if` has one meaning in both places.** A field, or a choice, is
+  there only while the properties next to it have the values it names. The
+  form has drawn fields that way since the first version, but the
+  controller did not read the keyword, so a property that was both required
+  and hidden could never be submitted: the form drops a hidden value and the
+  controller refused the value for lacking it. Now `required` asks for such
+  a property only while its condition holds. That is "required if" without
+  a keyword for it, and the form and the controller cannot disagree,
+  because one condition decides both.
+- **A choice whose condition fails is refused**, on every path. A hidden
+  *property* that a caller sends anyway is still accepted when its own
+  schema allows it, as before: a downstream job that always sends every
+  field keeps working, and the Pipeline reads the field it branches on.
+- Conditions are equality with a string, number, boolean or null, or with
+  one of a list of them, on properties of the same object. A condition on a
+  missing property fails. All conditions of one `x-show-if` must hold.
+
+Rejected:
+
+- `x-enum-if`, a map from a sibling's values to option lists. It is shorter
+  for long plain lists, but it is a second way to write a condition, needs a
+  second place for labels, and repeats an option that two environments
+  share. With `x-show-if` on the choice, one line per choice holds the
+  value, its label and its condition.
+- `if`, `then`, `else` and `allOf`, the standard way to say both. An `if`
+  that tests a missing property is true in standard JSON Schema, so
+  `{"properties": {"env": {"const": "prod"}}}` also holds for a value
+  without `env`, which authors do not expect; a condition per environment
+  takes three levels of nesting; and `schema-form` would have to work out
+  which field to draw from general schemas. The refusal names `x-show-if`.
+- `x-required-if`: it would repeat the condition of the `x-show-if` beside
+  it. A field that is always shown and only sometimes required is not
+  covered: hide it while it is optional, or check it in the Pipeline.
+  Revisit when someone needs it both visible and optional.
+- `dependentRequired` tests that a property is present, and a select or a
+  checkbox always sends its property.
+- Several values from a query (`x-enum-from` on `items`). Revisit when
+  someone asks: the typed way out would need a list editor.
+
+Malformed keywords fail when the job is configured, and the checker reports
+them: a condition or a `{placeholder}` that names no property next to it, a
+condition on a value the other property can never have (a typo in an
+environment's name would otherwise hide a field for good), a keyword in a
+place where nothing reads it, and an `x-` name one or two letters away from
+one of ours.
+
+**`x-enum-from`** names a provider or a configured data source, its
+arguments, and where in the answer the choices are:
+
+```json
+"version": { "type": "string", "x-enum-from": {
+  "query": "versions", "args": { "service": "{service}" },
+  "items": "/versions", "value": "/name", "label": "/title" } }
+```
+
+`{service}` in a string argument is the value of the property next to it.
+`items`, `value` and `label` are JSON Pointers, as in a data source's
+settings. The form asks through `ui.query` only, with the viewer's
+permissions. The controller checks the keyword's shape and the property's
+other rules (`type`, `pattern`, `maxLength`), and does not ask the source
+whether the value is in the list. It could only do so at submit time, for a
+timer or a `build` step as an identity that is not the viewer's, and an
+answer that changed or failed in between would refuse builds nobody can
+explain. So the form always offers to type a value: hiding that would
+suggest a check that does not exist. `x-git-ref` is the exception where the
+controller asks, because the job itself has the repository and its
+credentials.
+
+A string with `x-git-ref` gets the same list from `gitRefs` with no other
+keyword. This is sound because the controller already checks the value
+against the repository on every path, and the person who fills in the form
+needs Item/Build for both. Where the list cannot be read (no checkout yet,
+no Git plugin, a Git server that does not answer) the form falls back to
+the text field it drew before, with the reason.
+
+What the form does when another field changes:
+
+- A static choice that no longer fits is taken out of the value, the select
+  shows "Choose…", and a line under it (`role="status"`) says what was
+  cleared. It does not pick the first choice of the new list, as the module
+  recipe did: a deploy target nobody chose is worse than one more click.
+- A value from a query whose arguments used the changed field is cleared at
+  once, before the new answer arrives. Nobody checks that value on the
+  controller, so a quick click on Build would have sent the old service's
+  version for the new service.
+- A value that an answer does not list, such as the default, stays and is
+  marked "(not in the list)", as in `examples/release.Jenkinsfile`: lists
+  are often cut, and the select never shows one value and sends another.
+
+Both validators run the vectors in
+`src/test/resources/io/jenkins/plugins/buildui/json/schema-vectors.json`
+(schemas, values and expected messages, and schemas that must be refused):
+`SchemaTest` for the controller, `js/test/schema-vectors.test.mjs` for the
+checker and the preview. `schema-form` imports the condition and choice
+functions from the preview's validator, so the form and the preview share
+the code and not only the rule.
+
 ## 6. Measurements
 
 Jenkins 2.541.1 in development mode (`mvn hpi:run`) enforces this policy on
@@ -838,7 +957,7 @@ LTS line. Every raise goes in `CHANGELOG.md`.
 Size budgets (gzip): host 32 KB, sandbox boot script 8 KB, `preact11-htm3`
 8 KB, `schema-form` 12 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 72 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 6.1, 2.5, 6.7, 7.6, 23.4, 19.5 and 67.0 KB
+taken in the commit that raises it. Today: 6.1, 2.5, 6.7, 10.6, 23.4, 19.5 and 67.0 KB
 (Preact 11.3.0, Vue 3.5.47 and Alpine 3.17.6).
 
 The host's and the boot script's budgets are a guard against a library
