@@ -248,6 +248,8 @@ Four consequences:
   a remote on the controller's own disk, a path or a `file:` URL, unless
   the Git plugin's `hudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT` is on
   [`GitRefsProviderTest.aRepositoryOnTheControllersDiskIsListedOnlyWhenTheGitPluginAllowsLocalCheckouts`].
+  It lists over `http`, `https`, `ssh` and `git` only
+  [`GitRefsProviderTest.aRemoteIsListedOnlyOverATransportACheckoutHasToo`].
 - A query is a `GET` a signed-in person can also send without any form.
   Treat what a provider returns as readable by everyone the "Permission"
   column lets through.

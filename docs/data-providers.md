@@ -41,10 +41,10 @@ sends a URL for Jenkins to contact: `repository` only picks among the job's
 own remotes, so Jenkins only contacts servers a job is configured for, and
 the job's credentials stay on the controller. Jenkins uses a remote's
 credential only where a checkout of that job could: where builds run as a
-user (Authorize Project), a credential that user may use. A repository on
-the controller's own disk (a path or a `file:` URL) is listed only when the
-Git plugin allows local checkouts
-(`hudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT`). A remote URL that carries a
+user (Authorize Project), a credential that user may use. It lists over
+`http`, `https`, `ssh` and `git` URLs. A repository on the controller's own
+disk (a path or a `file:` URL) is listed only when the Git plugin allows local
+checkouts (`hudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT`). A remote URL that carries a
 user or token (`https://user:token@host/repo.git`) reaches the browser as
 `https://host/repo.git`, in answers and in errors. It needs Build permission on
 the job, works once the job has checked out at least once, caches each

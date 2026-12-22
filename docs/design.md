@@ -1576,7 +1576,11 @@ version), read in its source and run in the test.
    in credentials 1511; Tested with a `QueueItemAuthenticator`, not against
    a remote that asks for the credential). A path or `file:` remote is
    refused unless `GitSCM.ALLOW_LOCAL_CHECKOUT` is on, as `GitSCM` refuses
-   it at checkout (SECURITY-2478). Before, someone who may configure a job
+   it at checkout (SECURITY-2478). JGit's own URL parser says what is
+   local, whether the path exists or not: JGit opens `/srv/app.git` for
+   `/srv/app`, so a check that looked for the path listed that one (found
+   and fixed 2026-12-22). A transport JGit has and a checkout does not, such
+   as `amazon-s3`, is refused too. Before, someone who may configure a job
    could send another team's token to a remote of their own, or read the
    branch and tag names of a clone on the controller's disk.
 2. `query` drops names that do not contain `search`, applies the branch and

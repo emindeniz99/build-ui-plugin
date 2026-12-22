@@ -926,10 +926,14 @@ class GitRefsProviderTest {
         j.createFreeStyleProject("path").setScm(new GitSCM(repo.toString()));
         j.createFreeStyleProject("url").setScm(new GitSCM(repo.toUri().toString()));
         j.createFreeStyleProject("short-url").setScm(new GitSCM("FILE:" + repo));
+        // JGit also opens <path>.git and <path>/.git for <path>. No file has the name the remote gives, so a check
+        // that asked whether it exists let the listing through.
+        gitIn(repo, "clone", "-q", "--bare", repo.toString(), repo.resolveSibling(repo.getFileName() + "-bare.git").toString());
+        j.createFreeStyleProject("without-git").setScm(new GitSCM(repo + "-bare"));
         boolean before = GitSCM.ALLOW_LOCAL_CHECKOUT;
         GitSCM.ALLOW_LOCAL_CHECKOUT = false;
         try {
-            for (String job : List.of("path", "url", "short-url")) {
+            for (String job : List.of("path", "url", "short-url", "without-git")) {
                 Page refused = rawQuery(j, "{\"job\":\"" + job + "\"}");
                 String body = refused.getWebResponse().getContentAsString();
                 assertEquals(400, refused.getWebResponse().getStatusCode(), job + ": " + body);
@@ -939,8 +943,20 @@ class GitRefsProviderTest {
         } finally {
             GitSCM.ALLOW_LOCAL_CHECKOUT = before;
         }
-        assertTrue(names(query(j.createWebClient(), "{\"job\":\"path\"}").get("branches")).contains("feature/login"),
-                "with the switch on, as in this test class, a local repository is listed");
+        for (String job : List.of("path", "without-git")) {
+            assertTrue(names(query(j.createWebClient(), "{\"job\":\"" + job + "\"}").get("branches")).contains("feature/login"),
+                    "with the switch on, as in this test class, a local repository is listed");
+        }
+    }
+
+    @Test
+    void aRemoteIsListedOnlyOverATransportACheckoutHasToo(JenkinsRule j) throws Exception {
+        // JGit registers amazon-s3 and reads the keys for it from a file named in the URL, on the controller.
+        j.createFreeStyleProject("s3").setScm(new GitSCM("amazon-s3://.keys@bucket/app.git"));
+        Page refused = rawQuery(j, "{\"job\":\"s3\"}");
+        assertEquals(400, refused.getWebResponse().getStatusCode());
+        assertEquals("{\"error\":\"gitRefs lists repositories over http, https, ssh and git, not over amazon-s3\"}",
+                refused.getWebResponse().getContentAsString());
     }
 
     @Test

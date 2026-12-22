@@ -24,10 +24,8 @@ import hudson.security.ACL;
 import java.net.ConnectException;
 import java.net.NoRouteToHostException;
 import java.net.SocketTimeoutException;
+import java.net.URISyntaxException;
 import java.net.UnknownHostException;
-import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Iterator;
@@ -35,6 +33,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -42,6 +41,7 @@ import jenkins.model.Jenkins;
 import jenkins.triggers.SCMTriggerItem;
 import org.eclipse.jgit.errors.NoRemoteRepositoryException;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.transport.URIish;
 import org.jenkinsci.plugins.gitclient.Git;
 import org.jenkinsci.plugins.gitclient.GitClient;
 import org.kohsuke.accmod.Restricted;
@@ -230,12 +230,7 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
 
     private static Map<String, String> remoteRefs(Job<?, ?> job, UserRemoteConfig remote) {
         String url = remote.getUrl();
-        if (!GitSCM.ALLOW_LOCAL_CHECKOUT && isLocal(url)) {
-            // The Git plugin refuses such a remote at checkout (SECURITY-2478). Listing it would give the
-            // branch and tag names of a repository on the controller's disk to whoever may configure a job.
-            throw new IllegalArgumentException("gitRefs lists a repository on the controller's own disk only when the Git plugin"
-                    + " allows local checkouts (hudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT)");
-        }
+        checkTransport(url);
         String key = job.getFullName() + "\n" + url + "\n" + remote.getCredentialsId();
         Map<String, String> cached = cached(key);
         if (cached != null) {
@@ -249,17 +244,32 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
         });
     }
 
-    private static boolean isLocal(@CheckForNull String url) {
-        if (url == null) {
-            return false;
-        }
-        if (url.toLowerCase(Locale.ENGLISH).startsWith("file:")) {
-            return true;
-        }
+    /** The transports a checkout with command line git has too. JGit knows more: amazon-s3 reads its keys from a file on the controller. */
+    private static final Set<String> TRANSPORTS = Set.of("http", "https", "ssh", "git", "ssh+git", "git+ssh");
+
+    /**
+     * Refuses a URL that JGit would open as a path on the controller, unless
+     * the Git plugin allows that at a checkout (SECURITY-2478): listing it
+     * would give the branch and tag names of a repository on the controller's
+     * disk to whoever may configure a job. The URL is read with JGit's own
+     * parser. Whether the path exists does not say it: JGit opens
+     * {@code /srv/app.git} for {@code /srv/app}.
+     */
+    private static void checkTransport(@CheckForNull String url) {
+        boolean local;
         try {
-            return Files.exists(Path.of(url));
-        } catch (InvalidPathException e) {
-            return false;
+            URIish uri = new URIish(url);
+            local = uri.getScheme() == null ? uri.getHost() == null || uri.getHost().equalsIgnoreCase("file")
+                    : uri.getScheme().equalsIgnoreCase("file");
+            if (!local && uri.getScheme() != null && !TRANSPORTS.contains(uri.getScheme().toLowerCase(Locale.ROOT))) {
+                throw new IllegalArgumentException("gitRefs lists repositories over http, https, ssh and git, not over " + uri.getScheme());
+            }
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException("gitRefs cannot read the URL of a repository of this job", e);
+        }
+        if (local && !GitSCM.ALLOW_LOCAL_CHECKOUT) {
+            throw new IllegalArgumentException("gitRefs lists a repository on the controller's own disk only when the Git plugin"
+                    + " allows local checkouts (hudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT)");
         }
     }
 
