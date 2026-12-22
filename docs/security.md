@@ -155,6 +155,15 @@ runs on the controller, on every path that creates a value
 | A value built in code (a plugin, a script, a timer using the default) | `QueueGuard` refuses to queue the build and logs the reason | `UiParameterTest.queueGuardRefusesAHandBuiltInvalidValue`, `SurfacesTest.anInvalidDefaultKeepsTheRestApiWorkingAndStillStartsNoBuild` |
 | A property with `x-git-ref`, and every value of a `formFrom` parameter | Checked against the repository. On a request, HTTP 400. For a queued build, `RefGuard` holds it in the queue, then lets it run or cancels it. An `input` step answered on a page that names no job is refused, because nothing could check the ref | `GitRefsProviderTest.xGitRefAcceptsARealTagAndRejectsAMissingOneOnSubmit`, `GitRefsProviderTest.xGitRefIsCheckedForBuildsThatDoNotComeFromAForm`, `GitRefsProviderTest.anInputStepAnsweredFromAPageThatNamesNoJobRefusesARefNothingCanCheck`, `FormFromTest.valuesAreValidatedAgainstTheCommittedSchemaAndAPushedSchemaChangesThatWithoutABuild` |
 
+The form also asks `POST /build-ui/check` before it submits, so that a
+person reads the errors while the form is still there. That is help, not a
+check to rely on: the submit runs the checks above whatever it answered.
+The endpoint asks for Item/Build on the job, or for whatever an `input` step
+asks of the person who answers it. It checks the value against the
+definition Jenkins holds, takes no schema from the caller, contacts no
+repository for `x-git-ref`, and starts and stores nothing [`ValueCheck`,
+`ValueCheckTest`].
+
 What the check covers [`json/Json`, `json/Schema`, `JsonTest`, `SchemaTest`]:
 
 - The value is one JSON document within fixed limits: 262 144 characters,

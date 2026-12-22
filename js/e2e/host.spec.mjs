@@ -6,6 +6,13 @@ import { pipelineJob, build, watch, waitForBuild, consoleText } from './jenkins.
 // Where host.js keeps a submitted value: the job, the path the form submits to, and the parameter.
 const keyOf = (baseURL, job, path, parameter) => `build-ui:${job}:${new URL(path, baseURL).pathname}#${parameter}`;
 
+// The first press only shows what is wrong with the value (check.spec.mjs); the second one sends it all the same.
+async function pressTwice(page, submit, button = 'Build') {
+  await page.getByRole('button', { name: button, exact: true }).click();
+  await expect(page.locator('.build-ui-error')).toContainText('Jenkins would refuse this value');
+  return submit();
+}
+
 test('a form in core\'s in-page Build dialog mounts, although core loads host.js there as a classic script', async ({ page, request }) => {
   // The "New job page" experiment puts the build form in a lazy dialog (lib/layout/dialog.jelly).
   // Core's renderOnDemand sets the markup with innerHTML, which runs no script, and then loads each
@@ -332,12 +339,13 @@ for (const sandbox of [false, true]) {
       await page.waitForLoadState();
       return answer.status();
     };
+    const submitRefused = () => pressTwice(page, submit);
 
     if (sandbox) await page.route(moduleURL, () => {});
     await page.goto(`job/${name}/build?delay=0sec`);
     await toJson();
     await textarea.fill('{"name":"far too long"}');
-    expect(await submit()).toBe(400);
+    expect(await submitRefused()).toBe(400);
     await expect(page.locator('#main-panel')).toContainText('Go back to the form: it keeps what you entered.');
     expect(await kept()).toEqual([keyOf(baseURL, name, `job/${name}/build`, 'CFG')]);
     // The form loads again with that value as its start, and its JSON field holds it.
@@ -348,7 +356,7 @@ for (const sandbox of [false, true]) {
 
     // Not JSON: no form can show it, so the JSON field comes back at once with the text as it was.
     await textarea.fill('{"name": "ok",');
-    expect(await submit()).toBe(400);
+    expect(await submitRefused()).toBe(400);
     await expect(page.locator('#main-panel')).toContainText('is not valid JSON');
     await page.goto(`job/${name}/build?delay=0sec`);
     await expect(textarea).toBeVisible();
@@ -425,11 +433,12 @@ for (const sandbox of [false, true]) {
       await page.waitForLoadState();
       return answer.status();
     };
+    const submitRefused = () => pressTwice(page, submit);
 
     await page.goto(`job/${name}/build?delay=0sec`);
     await expect(input).toHaveValue('start');
     await input.fill('far too long');
-    expect(await submit()).toBe(400);
+    expect(await submitRefused()).toBe(400);
     // Jenkins's own page: the reason, the job in the breadcrumbs, nothing of the form.
     await expect(page.getByRole('heading', { name: 'Error' })).toBeVisible();
     // It says that Back keeps the input, which the next step shows to be true.
@@ -448,7 +457,7 @@ for (const sandbox of [false, true]) {
 
     // Refused again, and back by the links this time: breadcrumb, then Build with Parameters.
     await input.fill('still too long');
-    expect(await submit()).toBe(400);
+    expect(await submitRefused()).toBe(400);
     await page.locator('#breadcrumbBar').getByRole('link', { name, exact: true }).click();
     await page.getByRole('link', { name: 'Build with Parameters' }).click();
     await expect(input).toHaveValue('still too long');
@@ -476,12 +485,14 @@ test('the page keeps a submitted value per job and parameter, and none over 256 
   await page.goto('job/kept/build?delay=0sec');
   await expect(page.locator('.build-ui-root[data-mounted="true"]')).toBeVisible();
   // Submits without leaving the page, so the test can read what the page kept.
-  const keptFor = (value) => page.evaluate((v) => {
+  const keptFor = (value) => page.evaluate(async (v) => {
     sessionStorage.clear();
     const form = document.querySelector('form[name="parameters"]');
-    form.addEventListener('submit', (e) => e.preventDefault(), { once: true });
+    // The submit comes after the page has asked the controller about the value.
+    const submitted = new Promise((done) => form.addEventListener('submit', (e) => { e.preventDefault(); done(); }, { once: true }));
     document.querySelector('textarea.build-ui-value').value = v;
     form.requestSubmit();
+    await submitted;
     return Object.fromEntries(Object.entries(sessionStorage).filter(([k]) => k.startsWith('build-ui:')).map(([k, kept]) => [k, kept.length]));
   }, value);
   const small = JSON.stringify({ pad: 'x'.repeat(1000) });
@@ -527,7 +538,7 @@ test('a value kept for one form of a job is neither dropped nor put back by anot
   // Build refused, then the input step opened: it starts from its own default and leaves Build's entry alone.
   await page.goto(`job/${name}/build?delay=0sec`);
   await input.fill('far too long');
-  expect(await submit('Build', /\/build\?/)).toBe(400);
+  expect(await pressTwice(page, () => submit('Build', /\/build\?/))).toBe(400);
   await page.goto(`job/${name}/${n}/input/`);
   await expect(input).toHaveValue('input');
   await page.goto(`job/${name}/build?delay=0sec`);
@@ -537,7 +548,7 @@ test('a value kept for one form of a job is neither dropped nor put back by anot
   // The other way round: the input step refused, then Build opened, which is no longer the refused form.
   await page.goto(`job/${name}/${n}/input/`);
   await input.fill('input too long');
-  expect(await submit('Proceed', /\/submit$/)).toBe(400);
+  expect(await pressTwice(page, () => submit('Proceed', /\/submit$/), 'Proceed')).toBe(400);
   await page.goto(`job/${name}/build?delay=0sec`);
   await expect(input).toHaveValue('build');
   await page.goto(`job/${name}/${n}/input/`);

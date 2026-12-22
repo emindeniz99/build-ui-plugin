@@ -523,7 +523,12 @@ made in code. An invalid value gets HTTP 400 with the reason, or fails the
 `build` step with it. A browser gets the reason as a Jenkins page under the
 job, or under the paused build for an `input` step; every client that does
 not ask for `text/html` (a script, `curl`) gets one line of plain text. The
-page shows the first 2000 characters of a longer reason. A `formFrom` value queued another way (a `build` step,
+page shows the first 2000 characters of a longer reason. Before the page
+goes away, *Build* and an `input` step's *Proceed* ask the controller what
+the schema says of the value, and show it under the form instead of sending
+the value. This only informs: it checks no Git ref, a second press on the
+same value sends it, and so does a check that fails. Other plugins' pages,
+Rebuild's for one, submit without it. A `formFrom` value queued another way (a `build` step,
 a timer, a script) waits in the queue while the controller reads
 `schema.json`, as for `x-git-ref` below, and is cancelled if it fails.
 

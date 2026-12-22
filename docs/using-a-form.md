@@ -107,7 +107,19 @@ gets a link there instead.
 
 Jenkins checks every value against the job's schema before a build starts.
 
-- After you press *Build*, a value that fails gets a Jenkins page titled
+- When you press *Build*, or *Proceed* on an `input` step, the page first
+  asks Jenkins what is wrong with the value. If something is, nothing is
+  sent: "Jenkins would refuse this value, so it was not sent. Correct it,
+  then try again." and the reasons appear under the form, which keeps what
+  you entered [`js/e2e/check.spec.mjs`, "Build says what is wrong with a
+  value and stays on the page"; "an input step's Proceed is checked as well,
+  and its Abort asks nothing"]. Pressing the button again on the same value
+  sends it, in case the check is wrong [the same file, "pressing Build again
+  on the same value sends it, and the submit's own check decides"]. If
+  Jenkins does not answer the question within 3 seconds, or not at all, the
+  value is sent as well ["a check that fails in any way does not hold the
+  submit"]. This first check does not look up Git refs.
+- After the value is sent, one that fails gets a Jenkins page titled
   "Error" with the reason, and no build starts. The answer has HTTP status
   400. A reason longer than 2000 characters is cut. The page ends with "Go
   back to the form: it keeps what you entered." when you came from a form

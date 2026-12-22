@@ -12,6 +12,8 @@ const head = document.head.dataset;
 const rootURL = head.rooturl || '';
 const resURL = head.resurl || rootURL;
 const contentURL = `${rootURL}/build-ui/`;
+// 256 KiB of characters, the most the controller takes.
+const MAX_VALUE = 262144;
 const runtimeURL = (id) => `${resURL}/plugin/build-ui/runtimes/${id}.js`;
 
 // The box errorBox makes, as Jenkins's neutral .jenkins-alert looks. The sandbox boot script holds a copy.
@@ -243,8 +245,91 @@ function scrollClear(top, bottom) {
   if (by) scrollBy({ top: by, behavior: 'instant' });
 }
 
+/** The form whose values /build-ui/check can check: Build with Parameters ({}), an input step ({ run, input }), or null. */
+function checkable(form) {
+  const path = new URL(form.getAttribute('action') || '', location.href).pathname;
+  const input = /\/(\d+)\/input\/([^/]+)\/submit$/.exec(path);
+  if (input) return { run: input[1], input: decodeURIComponent(input[2]) };
+  return path.endsWith('/build') ? {} : null;
+}
+
+// What the controller has against the value of `el`, before the page goes away; [] whenever the check itself fails:
+// the submit's own check decides.
+async function check(el, value, where) {
+  if (!el.dataset.job || value.length > MAX_VALUE) return [];
+  try {
+    const res = await fetch(`${contentURL}check`, {
+      method: 'POST',
+      headers: head.crumbHeader ? { [head.crumbHeader]: head.crumbValue } : {},
+      body: new URLSearchParams({ ...where, job: el.dataset.job, parameter: el.dataset.name, value }),
+      signal: AbortSignal.timeout(3000),
+    });
+    const { errors } = await res.json();
+    return res.ok && Array.isArray(errors) ? errors.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+const valueField = (el) => el.parentElement.querySelector('textarea.build-ui-value');
+
+// One listener per Jenkins form. Core's in-page Build dialog posts the form with fetch from a submit listener added before
+// this one: the capture phase runs first on the form, and the other listeners must not run on a submit held here.
+const guarded = new WeakSet();
+function guardSubmit(form) {
+  if (guarded.has(form)) return;
+  guarded.add(form);
+  let state = ''; // 'checking', or 'going' while the checked submit runs
+  let given = 0; // counts what makes a running check pointless: Abort, or the page left (it can come back from the browser's cache)
+  addEventListener('pagehide', () => { given++; state = ''; });
+  let refused; // the values the last check refused
+  form.addEventListener('submit', async (e) => {
+    const { submitter } = e;
+    // An input step's Abort sends no value.
+    if (submitter?.name === 'abort') { given++; state = ''; return; }
+    if (state === 'going') return;
+    const roots = [...form.querySelectorAll('.build-ui-root')];
+    // Pressed while a form loads, it would send a value nobody has seen.
+    const busy = roots.some((el) => el.ariaBusy);
+    const where = checkable(form);
+    const values = roots.map((el) => valueField(el).value);
+    // Pressed again on the values the check refused: the submit's own check, which can know better, decides.
+    if (!busy && !state && (!where || JSON.stringify(values) === refused)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (busy || state) return;
+    state = 'checking';
+    const at = given;
+    const answers = await Promise.all(roots.map((el, i) => check(el, values[i], where)));
+    // Core's dialog, closed meanwhile, has taken the form out of the page.
+    if (at !== given || !form.isConnected) return;
+    roots.forEach((el) => el.buildUiRefused?.remove());
+    const boxes = answers.map((errors, i) => {
+      if (!errors.length) return null;
+      const box = errorBox('Jenkins would refuse this value, so it was not sent.', 'Correct it, then try again.');
+      const list = document.createElement('ul');
+      list.append(...errors.map((text) => Object.assign(document.createElement('li'), { textContent: text })));
+      box.firstChild.append(list);
+      box.tabIndex = -1;
+      roots[i].buildUiRefused = box;
+      roots[i].shadowRoot.append(box);
+      return box;
+    }).filter(Boolean);
+    refused = boxes.length ? JSON.stringify(values) : undefined;
+    if (boxes.length) {
+      state = '';
+      boxes[0].focus();
+      const { top, bottom } = boxes[0].getBoundingClientRect();
+      scrollClear(top, bottom);
+      return;
+    }
+    state = 'going';
+    try { form.requestSubmit(submitter); } finally { state = ''; }
+  }, true);
+}
+
 async function mountOne(el) {
-  const textarea = el.parentElement.querySelector('textarea.build-ui-value');
+  const textarea = valueField(el);
   const controller = new AbortController();
   const { signal } = controller;
   const shadow = el.attachShadow({ mode: 'open' });
@@ -276,18 +361,10 @@ async function mountOne(el) {
     } catch { /* no storage: the form starts from its default */ }
     // Not on `signal`, which the JSON button aborts with the form: a value entered there is kept too.
     textarea.form.addEventListener('submit', () => {
-      // 256 KiB of characters, the most the controller takes.
-      try { if (el.isConnected && textarea.value.length <= 262144) sessionStorage.setItem(key, textarea.value); } catch { /* no storage */ }
+      try { if (el.isConnected && textarea.value.length <= MAX_VALUE) sessionStorage.setItem(key, textarea.value); } catch { /* no storage */ }
     });
   }
-  // Build pressed while the form loads would send a value nobody has seen. An input step's Abort sends none.
-  // Core's in-page Build dialog posts the form with fetch from a submit listener added before this one: the
-  // capture phase runs first on the form, and the other listeners must not run.
-  textarea.form?.addEventListener('submit', (e) => {
-    if (!el.ariaBusy || e.submitter?.name === 'abort') return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-  }, { signal, capture: true });
+  if (textarea.form) guardSubmit(textarea.form);
   // Characters typed in a field stay out of the page's shortcuts (design.md 2, rule 8).
   el.addEventListener('keydown', (e) => {
     const t = e.composedPath()[0];

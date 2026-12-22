@@ -83,6 +83,7 @@ URLs on the controller:
 | `/build-ui/<sha256>.mjs`, `.css`, `.html.txt` | Overall/Read | The code of a form, by the hash of its text. Cached by the browser as immutable [`BuildUiAction`] |
 | `/build-ui/query/<id>?args=<json>` | Overall/Read, then whatever the provider checks | The JSON answer of a data provider, never cached by the browser [`BuildUiAction`] |
 | `/build-ui/frame` | Overall/Read | The document of a sandboxed form's frame [`BuildUiAction`] |
+| `/build-ui/check` | Item/Build on the job; for an `input` step, whoever may answer it | POST only. What the job's own schema says of a value a form is about to submit. Changes nothing [`ValueCheck`, `ValueCheckTest`] |
 | `/build-ui-sandbox/boot.js`, `/build-ui-sandbox/runtimes/<id>.js` | anyone, no session | The plugin's own scripts for sandboxed forms, from a fixed list [`SandboxAction`] |
 | `/build-ui-sandbox/module/<token>.mjs` | anyone who holds the token | The code of one sandboxed form, once per token [`SandboxAction`, `SandboxTokens`] |
 | `/plugin/build-ui/...` | as for every plugin's static files | `host.js`, the runtime bundles and one stylesheet |

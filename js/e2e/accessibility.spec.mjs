@@ -60,6 +60,9 @@ test.describe('accessibility', () => {
     await page.goto('job/a11y-refused/build?delay=0sec');
     const input = page.locator('.build-ui-root').getByLabel('Name');
     await input.fill('far too long');
+    // The first press only shows what is wrong (check.spec.mjs); the second one sends the value all the same.
+    await page.getByRole('button', { name: 'Build', exact: true }).click();
+    await expect(page.locator('.build-ui-error')).toBeFocused();
     const [answer] = await Promise.all([
       page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/job/a11y-refused/build')),
       // The answer arrives before its page is shown; going back in between fails (seen in Chromium).

@@ -494,6 +494,37 @@ did not mount and the test failed; with the fixed file served to Chromium
   value: the form and `buildWithParameters` answer 400 with the reason, the
   `build` step fails with it, and `QueueGuard` (a `QueueDecisionHandler`)
   refuses to queue a hand-built invalid `ParametersAction`.
+- Build with Parameters and an `input` step's Proceed ask the controller
+  before the page goes away (owner's list 2026-12, item C2; role review
+  AUTHOR-1): `POST /build-ui/check` with the job, the parameter and the
+  value answers the errors, at most 20, and the page shows them under the
+  form and moves focus there. There is one validator, the controller's
+  `Schema`; a copy of it in the browser would drift. The check informs and
+  never decides. No answer within 3 s, any other status, or an answer of
+  another shape lets the submit go, and so does a second press on the same
+  value, so a wrong check locks nobody out. The submit is then checked as
+  if the question had not been asked.
+  - It asks for what the submit asks for: Item/Build on the job, and for an
+    `input` step the step's own rule (`preSubmissionCheck`: who may answer
+    it). The Input Step plugin is not a dependency, so `ValueCheck` calls
+    three of its public methods by name; `ValueCheckTest` fails if a
+    version renames one, and a Jenkins with that version submits as before.
+    Rejected: an optional dependency, which makes Jenkins refuse to load
+    build-ui next to an older Input Step plugin.
+  - It takes no schema from the caller, only the stored definition, and
+    does no `x-git-ref` lookup, so it costs less than the submit it
+    precedes and has no limit of its own (Tested, `ValueCheckTest`).
+  - The host holds the submit in the capture phase and submits again with
+    the same button when nothing is wrong, so core's crumb, its form JSON
+    and, on 2.580, its in-page Build dialog work as without it (Tested,
+    `e2e/check.spec.mjs`). Abort, leaving the page or closing the dialog
+    while the question runs drops the submit it was for.
+  - A form with another address (Rebuild's page) is not asked about.
+  - Not built: `ui.validate(value)` for modules. Once released, a `ui`
+    field stays for good (section 11), and no form needs it yet: the author
+    sees the same errors live in the preview (section 15), the person sees
+    them on Build. Adding it later breaks nothing. Revisit when a form
+    wants to place an error next to its own field before Build.
 - The 400 has two shapes (Tested). A request whose `Accept` header names
   `text/html` is a browser: `InvalidValueException` forwards it to core's
   `error` view under the job, or under the run for an `input` step, as
@@ -848,7 +879,7 @@ LTS line. Every raise goes in `CHANGELOG.md`.
 Size budgets (gzip): host 32 KB, sandbox boot script 8 KB, `preact11-htm3`
 8 KB, `schema-form` 12 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 72 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 6.1, 2.5, 6.7, 7.6, 23.4, 19.5 and 67.0 KB
+taken in the commit that raises it. Today: 10.1, 3.3, 6.7, 7.6, 23.4, 19.5 and 67.0 KB
 (Preact 11.3.0, Vue 3.5.47 and Alpine 3.17.6).
 
 The host's and the boot script's budgets are a guard against a library
