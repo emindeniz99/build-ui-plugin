@@ -1720,7 +1720,9 @@ Firefox and WebKit.
   file, named `<file>#<n>.mjs`, which holds the text the checker extracted.
   It puts `/** @type {import("...").MountFor<"<runtime>">} */` in front of
   the default export, or of the function or variable that export names,
-  unless the module types it itself, and maps each error back. A module
+  unless the module types it itself, and maps each error back. TypeScript
+  accepts a module without a default export, which Jenkins cannot mount, so
+  `typecheck` reports it in the words of `check`. A module
   whose text Groovy makes (a variable, a method call, a GString) gets a
   warning, and a run that checked no module exits 1, so a green CI step
   cannot hide that nothing was read.
