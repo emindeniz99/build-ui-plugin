@@ -19,6 +19,9 @@ test('a value the schema refuses gets 400 with the reason and starts no build', 
   const build = dev.getByRole('button', { name: 'Build', exact: true });
   await dev.goto('job/secured-refused/build?delay=0sec');
   await dev.getByRole('button', { name: 'Leave out the environment' }).click();
+  // The page asks first, with the same session, and says what is wrong (js/e2e/check.spec.mjs). A second press sends it.
+  await build.click();
+  await expect(dev.locator('.build-ui-error')).toContainText('/env: is required');
   const answer = dev.waitForResponse((response) => response.request().method() === 'POST' && response.url().includes('/job/secured-refused/build'));
   await build.click();
   expect((await answer).status()).toBe(400);

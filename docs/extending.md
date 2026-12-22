@@ -129,13 +129,17 @@ stand-ins over HTTP and checks every row but the last, which
 
 | Case | Answer | What `ui.query` does |
 |---|---|---|
-| The viewer lacks Overall/Read | 403; `query` never runs | Rejects with `query <id> failed: HTTP 403` |
+| The viewer lacks Overall/Read | 403; `query` never runs | Rejects with "Jenkins refused the request. You may have to sign in again, or you may lack a permission." |
 | The provider returns | 200 and the JSON | Resolves with the parsed answer |
 | `IllegalArgumentException` | 400 and `{"error": "<message>"}` | Rejects with your message |
 | A job the viewer may discover but not read | 403 and `{"error": "<message>"}`: Jenkins's `getItemByFullName` throws | Rejects with Jenkins's message |
 | `job.checkPermission(Item.BUILD)` fails | 403 and `{"error": "<message>"}` | Rejects with Jenkins's message, which names the missing permission |
-| Any other exception | 500 and Jenkins's error page | Rejects with `query <id> failed: HTTP 500` |
+| Any other exception | 500 and Jenkins's error page | Rejects with "Jenkins had an error of its own while it answered." |
 | No provider has the ID | 404 and `{"error": "unknown data provider '<id>'"}` | Rejects with that message |
+
+The message of a rejected query is for the person at the form, so a form can
+print it. The error's `cause` holds the technical line, for example
+`query <id> failed: HTTP 500`.
 
 Inside `query`, `Jenkins.getAuthentication2()` is the viewer who asked, never
 SYSTEM. Jenkins's error page shows a logging ID by default. With

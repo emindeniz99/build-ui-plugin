@@ -2,6 +2,7 @@ package io.jenkins.plugins.buildui;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import hudson.Extension;
 import hudson.Util;
 import hudson.model.RootAction;
@@ -9,6 +10,7 @@ import io.jenkins.plugins.buildui.json.Json;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 import jenkins.model.Jenkins;
@@ -21,7 +23,8 @@ import org.springframework.security.access.AccessDeniedException;
 /**
  * {@code /build-ui/<sha256>.<ext>} serves form content that a parameter
  * definition registered in {@link ContentStore}; {@code /build-ui/query/<id>}
- * runs a {@link DataProvider} as the calling user; {@code /build-ui/frame}
+ * runs a {@link DataProvider} as the calling user; {@code /build-ui/check}
+ * says what is wrong with a value ({@link ValueCheck}); {@code /build-ui/frame}
  * renders the document that {@code host.js} puts in a sandboxed form's
  * iframe as {@code srcdoc}. All need Overall/Read,
  * which Jenkins checks for every {@link RootAction}.
@@ -63,6 +66,10 @@ public class BuildUiAction implements RootAction {
         String path = req.getRestOfPath();
         if (path.startsWith("/query/")) {
             query(path.substring("/query/".length()), req, rsp);
+            return;
+        }
+        if (path.equals("/check")) {
+            check(req, rsp);
             return;
         }
         if (path.equals("/frame")) {
@@ -113,6 +120,39 @@ public class BuildUiAction implements RootAction {
         rsp.getOutputStream().write(html.getBytes(StandardCharsets.UTF_8));
     }
 
+    /** {@code {"errors": [...]}} for a value a form is about to submit. POST only, so core's crumb filter stands before it. */
+    private static void check(StaplerRequest2 req, StaplerResponse2 rsp) throws IOException {
+        String job = req.getParameter("job");
+        String parameter = req.getParameter("parameter");
+        String value = req.getParameter("value");
+        int status = HttpServletResponse.SC_OK;
+        JsonNode result;
+        if (!"POST".equals(req.getMethod())) {
+            rsp.setHeader("Allow", "POST");
+            status = HttpServletResponse.SC_METHOD_NOT_ALLOWED;
+            result = error("POST only");
+        } else if (job == null || parameter == null || value == null) {
+            status = HttpServletResponse.SC_BAD_REQUEST;
+            result = error("job, parameter and value are required");
+        } else {
+            try {
+                List<String> errors = ValueCheck.errors(job, req.getParameter("run"), req.getParameter("input"), parameter, value);
+                if (errors == null) {
+                    status = HttpServletResponse.SC_NOT_FOUND;
+                    result = error("no such parameter");
+                } else {
+                    ObjectNode answer = JsonNodeFactory.instance.objectNode();
+                    errors.forEach(answer.putArray("errors")::add);
+                    result = answer;
+                }
+            } catch (AccessDeniedException e) {
+                status = HttpServletResponse.SC_FORBIDDEN;
+                result = error(e.getMessage());
+            }
+        }
+        json(rsp, status, result);
+    }
+
     private static void query(String id, StaplerRequest2 req, StaplerResponse2 rsp) throws IOException {
         JsonNode result;
         int status = HttpServletResponse.SC_OK;
@@ -145,6 +185,10 @@ public class BuildUiAction implements RootAction {
             status = HttpServletResponse.SC_BAD_REQUEST;
             result = error(e.getMessage());
         }
+        json(rsp, status, result);
+    }
+
+    private static void json(StaplerResponse2 rsp, int status, JsonNode result) throws IOException {
         rsp.setStatus(status);
         rsp.setContentType("application/json;charset=UTF-8");
         rsp.setHeader("Cache-Control", "no-store");

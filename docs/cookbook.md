@@ -30,19 +30,20 @@ pnpm --dir js preview path/to/Jenkinsfile --data examples/preview-data.json
 
 ## Dependent options (cascade)
 
-The second select lists only the clusters of the chosen environment. The
-lists are fixed and live in one place, the schema's `enum` of allowed pairs.
-The form reads that list from `ui.schema` and builds both selects from it. The
-controller refuses every pair that is not in the list, whichever way the build
-starts, so the Pipeline needs no check of its own.
+The second select lists only the clusters of the chosen environment. There is
+no form code: a parameter with a `schema` and no `module` is drawn by the
+`schema-form` runtime. Each entry of `oneOf` is one choice. `const` is the
+value the build gets, `title` is what the select shows, and `x-show-if` names
+the environment the choice belongs to.
 
 This is `examples/cascade.Jenkinsfile`:
 
 ```groovy
-// Dependent options: the cluster select lists only the clusters of the chosen
-// environment. The schema's enum is the one list of allowed pairs, so the
-// controller refuses any other pair on every path that starts a build.
-// docs/cookbook.md explains it.
+// Dependent options with no form code. "oneOf" lists the choices with their
+// labels, and "x-show-if" on a choice says for which environment it is there.
+// The controller reads the same list, so it refuses a cluster of another
+// environment, and a production deploy without a ticket, on every path that
+// starts a build. docs/cookbook.md explains it.
 pipeline {
   agent none
   parameters {
@@ -51,69 +52,34 @@ pipeline {
       description: 'Where to deploy',
       schema: '''{
         "type": "object",
-        "required": ["target"],
+        "required": ["environment", "cluster", "ticket"],
         "additionalProperties": false,
         "properties": {
-          "target": {
-            "enum": [
-              "dev/dev-1",
-              "staging/staging-eu",
-              "staging/staging-us",
-              "production/prod-eu-1",
-              "production/prod-eu-2",
-              "production/prod-us-1"
-            ]
-          }
+          "environment": {"title": "Environment", "oneOf": [
+            {"const": "dev", "title": "Development"},
+            {"const": "staging", "title": "Staging"},
+            {"const": "production", "title": "Production"}
+          ]},
+          "cluster": {"title": "Cluster", "oneOf": [
+            {"const": "dev-1", "title": "Shared development cluster", "x-show-if": {"environment": "dev"}},
+            {"const": "staging-eu", "title": "Europe", "x-show-if": {"environment": "staging"}},
+            {"const": "staging-us", "title": "United States", "x-show-if": {"environment": "staging"}},
+            {"const": "prod-eu-1", "title": "Europe (Dublin)", "x-show-if": {"environment": "production"}},
+            {"const": "prod-eu-2", "title": "Europe (Frankfurt)", "x-show-if": {"environment": "production"}},
+            {"const": "prod-us-1", "title": "United States (Virginia)", "x-show-if": {"environment": "production"}}
+          ]},
+          "ticket": {"type": "string", "title": "Change ticket", "description": "For example OPS-1234",
+            "pattern": "^OPS-[0-9]{1,6}$", "x-show-if": {"environment": "production"}}
         }
       }''',
-      defaultJson: '{"target": "dev/dev-1"}',
-      css: '''.cascade { display: grid; gap: .75rem; max-width: 24rem }
-        .cascade label { display: grid; gap: .25rem }''',
-      module: '''
-export default function mount({ root, ui, runtime: { html, render, useState } }) {
-  // "staging/staging-eu" becomes { staging: ['staging-eu', ...] }, in the schema's order.
-  const pairs = ui.schema.properties.target.enum
-  const clusters = {}
-  for (const pair of pairs) {
-    const [environment, cluster] = pair.split('/')
-    clusters[environment] = [...(clusters[environment] || []), cluster]
-  }
-  // Start from the stored value only if the schema still allows it.
-  const start = pairs.includes(ui.value.target) ? ui.value.target : pairs[0]
-  if (start !== ui.value.target) ui.setValue({ target: start })
-
-  function App() {
-    const [target, setTarget] = useState(start)
-    const [environment, cluster] = target.split('/')
-    const choose = (nextEnvironment, nextCluster) => {
-      const next = nextEnvironment + '/' + nextCluster
-      setTarget(next)
-      ui.setValue({ target: next })
-    }
-    return html`<div class="cascade">
-      <label>Environment
-        <select name="environment" onChange=${(e) => choose(e.currentTarget.value, clusters[e.currentTarget.value][0])}>
-          ${Object.keys(clusters).map((name) => html`<option selected=${name === environment}>${name}</option>`)}
-        </select>
-      </label>
-      <label>Cluster
-        <select name="cluster" onChange=${(e) => choose(environment, e.currentTarget.value)}>
-          ${clusters[environment].map((name) => html`<option selected=${name === cluster}>${name}</option>`)}
-        </select>
-      </label>
-    </div>`
-  }
-  render(html`<${App} />`, root)
-  return () => render(null, root)
-}''')
+      defaultJson: '{"environment": "dev", "cluster": "dev-1"}')
   }
   stages {
     stage('Deploy') {
       steps {
         script {
-          def target = readUiParameter('TARGET').target
-          def (environment, cluster) = target.tokenize('/')
-          echo "Deploying to cluster ${cluster} in ${environment}"
+          def target = readUiParameter('TARGET')
+          echo "Deploying to cluster ${target.cluster} in ${target.environment}"
         }
       }
     }
@@ -121,27 +87,83 @@ export default function mount({ root, ui, runtime: { html, render, useState } })
 }
 ```
 
-What to keep when you change it:
+What happens when someone changes the environment:
 
-- When the first select changes, write a value that fits it at once. Here the
-  form picks the first cluster of the new environment. A form that leaves the
-  old cluster in the value submits a pair the controller refuses.
-- Mark the chosen entry with `selected` on each `option`.
-- If the stored value is no longer in the list, the form starts from the first
-  pair and writes it with `ui.setValue`, so the value always matches what the
-  selects show.
+- A cluster that does not belong to the new environment is taken out of the
+  value, and a line under the select says so. The form does not pick another
+  one: the select shows "Choose…" until the person does.
+- The ticket field appears for production, and only then does `required` ask
+  for it. See [Required when another field has a
+  value](#required-when-another-field-has-a-value).
 
-A refused pair gets this answer from `buildWithParameters`, with HTTP 400:
+The controller checks the same rules, whichever way the build starts, so the
+Pipeline needs no check of its own. `buildWithParameters` answers a cluster of
+another environment with HTTP 400:
 
 ```text
-Invalid value for parameter 'TARGET': /target: must be one of ["dev/dev-1","staging/staging-eu","staging/staging-us","production/prod-eu-1","production/prod-eu-2","production/prod-us-1"]
+Invalid value for parameter 'TARGET': /cluster: must be one of ["staging-eu","staging-us"] while environment is "staging"
 ```
 
-If you want two properties in the value, for example `environment` and
-`cluster`, the schema can list the allowed values of each but not the allowed
-pairs: it has no `if`, `then` or `oneOf`. Keep the table in the module and
-check the pair in the Pipeline, as the "Required when" recipe below does for
-its rule.
+Two details:
+
+- A choice that fits several environments takes a list:
+  `"x-show-if": {"environment": ["dev", "staging"]}`. A condition may also name
+  several fields, and then all of them must fit.
+- For check boxes whose choices depend on a field, put the `oneOf` in the
+  `items` of the array.
+
+If the lists live on a server, use the next recipe. If you draw the form in a
+module, read the choices from `ui.schema` and keep `x-show-if` in the schema:
+the controller enforces it for every form.
+
+## Choices from a server (`x-enum-from`)
+
+The choices of a field can come from a data provider or from a [data
+source](./data-providers.md#data-sources-an-admin-configures) an administrator configured.
+Here a data source with the ID `versions` answers
+`{"versions": [{"name": "1.4.2", "title": "1.4.2 (latest)"}, …]}` for the
+argument `service`.
+
+```groovy
+uiParameter(
+  name: 'ROLLOUT',
+  schema: '''{
+    "type": "object",
+    "required": ["service", "version"],
+    "additionalProperties": false,
+    "properties": {
+      "service": {"title": "Service", "enum": ["api", "web"]},
+      "version": {"type": "string", "title": "Version", "maxLength": 100, "pattern": "^[0-9]+[.][0-9]+[.][0-9]+$",
+        "x-enum-from": {"query": "versions", "args": {"service": "{service}"},
+          "items": "/versions", "value": "/name", "label": "/title"}}
+    }
+  }''',
+  defaultJson: '{"service": "api", "version": "1.4.2"}')
+```
+
+- `{service}` is the value of the property `service` next to it. The list is
+  read again when the service changes, and the version chosen for the old
+  service is cleared at once.
+- `items` says where the list is in the answer, `value` and `label` where the
+  two are in each entry. All three are JSON Pointers. Leave `value` out for a
+  list of plain strings.
+- **The controller does not check that the value was in the list.** It checks
+  the other keywords of the property. So the form always has a button to type
+  a value, and it shows a text field when the list is empty or cannot be read.
+  Write a `pattern`, and let the Pipeline fail on a version that does not
+  exist.
+- For branches and tags use `x-git-ref`: the form lists them and the
+  controller does check them. See [Pick a branch or
+  tag](#pick-a-branch-or-tag-gitrefs).
+
+The query runs with the permissions of the person who opened the form.
+`jenkinsRuns` works the same way and needs no administrator. This property
+offers the last builds of the job, for example to roll back to one:
+
+```json
+"build": {"type": "integer", "title": "Roll back to",
+  "x-enum-from": {"query": "jenkinsRuns", "args": {"limit": 20}, "value": "/number", "label": "/displayName"}}
+```
 
 ## Show or hide a field
 
@@ -168,101 +190,46 @@ uiParameter(
 ```
 
 `"x-show-if": {"environment": ["staging", "production"]}` shows the field for
-any value in the list. `x-show-if` is a rule of the form only. The controller
-does not read it, so a value sent without the form may carry `notes` while
-`announce` is false.
+any value in the list. A hidden field in `required` is not asked for, neither by
+the form nor by the controller. A value sent without the form may still carry
+`notes` while `announce` is false: the controller checks it like any other, so
+let the Pipeline read `announce` first.
 
 In module code, draw the field only while the condition holds, and take its
 text out of the value when it is hidden. The next recipe does both.
 
 ## Required when another field has a value
 
-Here a production deploy needs a ticket and a staging deploy does not. The
-schema cannot say that. Two parts together cover it:
-
-1. The schema requires `ticket` always, and its `pattern` allows an empty
-   ticket or one such as `OPS-1234`. The form writes an empty ticket for
-   staging, and for production it writes the ticket once something is typed.
-   A production value without a ticket fails `required`, one with a wrong
-   ticket fails `pattern`, and Jenkins refuses the build. The typed ticket
-   stays in the value, so the form still shows it after Back.
-2. The Pipeline checks the rule again. A caller that skips the form can send
-   `{"environment": "production", "ticket": ""}`, which the schema allows.
+Here a production deploy needs a ticket and a confirmation, and a staging
+deploy needs neither. Put the fields in `required` and give each the condition
+in `x-show-if`. The form shows them for production only, and the controller
+asks for them for production only, whichever way the build starts.
 
 ```groovy
-pipeline {
-  agent none
-  parameters {
-    uiParameter(
-      name: 'DEPLOY',
-      schema: '''{
-        "type": "object",
-        "required": ["environment", "ticket"],
-        "additionalProperties": false,
-        "properties": {
-          "environment": {"enum": ["staging", "production"]},
-          "ticket": {"type": "string", "pattern": "^(OPS-[0-9]{1,6})?$"}
-        }
-      }''',
-      defaultJson: '{"environment": "staging", "ticket": ""}',
-      css: '''.deploy { display: grid; gap: .75rem; max-width: 24rem }
-        .deploy label { display: grid; gap: .25rem }
-        .problem { color: var(--error-color, #cf222e) }''',
-      module: '''
-export default function mount({ root, ui, runtime: { html, render, useState } }) {
-  const looksRight = (ticket) => /^OPS-[0-9]{1,6}$/.test(ticket)
-  function App() {
-    const [environment, setEnvironment] = useState(ui.value.environment || 'staging')
-    const [ticket, setTicket] = useState(ui.value.ticket || '')
-    const needed = environment === 'production'
-    const missing = needed && !looksRight(ticket)
-    const save = (nextEnvironment, nextTicket) => {
-      setEnvironment(nextEnvironment)
-      setTicket(nextTicket)
-      const value = { environment: nextEnvironment }
-      if (nextEnvironment !== 'production') value.ticket = ''
-      // Production without a ticket: leave it out, so the schema's "required" refuses the build.
-      // A ticket that does not look right yet stays in, so Back brings it back, and "pattern" refuses it.
-      else if (nextTicket !== '') value.ticket = nextTicket
-      ui.setValue(value)
+uiParameter(
+  name: 'DEPLOY',
+  schema: '''{
+    "type": "object",
+    "required": ["environment", "ticket", "confirm"],
+    "additionalProperties": false,
+    "properties": {
+      "environment": {"title": "Environment", "enum": ["staging", "production"]},
+      "ticket": {"type": "string", "title": "Change ticket", "description": "For example OPS-1234",
+        "pattern": "^OPS-[0-9]{1,6}$", "x-show-if": {"environment": "production"}},
+      "confirm": {"type": "boolean", "title": "I told the team on call", "const": true,
+        "x-show-if": {"environment": "production"}}
     }
-    return html`<div class="deploy">
-      <label>Environment
-        <select name="environment" onChange=${(e) => save(e.currentTarget.value, ticket)}>
-          ${['staging', 'production'].map((name) => html`<option selected=${name === environment}>${name}</option>`)}
-        </select>
-      </label>
-      ${needed && html`<label>Change ticket
-        <input name="ticket" value=${ticket} placeholder="OPS-1234" aria-invalid=${missing}
-          onInput=${(e) => save(environment, e.currentTarget.value)} />
-        ${missing && html`<span class="problem" role="status">A production deploy needs a ticket such as OPS-1234.</span>`}
-      </label>`}
-    </div>`
-  }
-  render(html`<${App} />`, root)
-  return () => render(null, root)
-}''')
-  }
-  stages {
-    stage('Check') {
-      steps {
-        script {
-          def deploy = readUiParameter('DEPLOY')
-          if (deploy.environment == 'production' && !deploy.ticket) {
-            error 'A production deploy needs a ticket, for example {"environment": "production", "ticket": "OPS-1234"}'
-          }
-          echo "Deploying to ${deploy.environment}"
-        }
-      }
-    }
-  }
-}
+  }''',
+  defaultJson: '{"environment": "staging"}')
 ```
 
 When someone presses Build for production without a ticket, Jenkins answers
-HTTP 400 with `Invalid value for parameter 'DEPLOY': /ticket: is required`.
-The message next to the field tells the person what to
-do, so show one.
+HTTP 400 with `Invalid value for parameter 'DEPLOY': /ticket: Change ticket is
+required; /confirm: must be true`.
+
+`"const": true` makes a box that has to be ticked. A field that stays visible
+while it is optional is not covered: hide it, as here, or check it in the
+Pipeline with `error`.
 
 ## Choose several values
 
@@ -310,8 +277,9 @@ nothing.
 Two other ways to the same value:
 
 - Checkboxes, as `examples/reference.Jenkinsfile` draws its services.
-- `runtime: 'schema-form'` with the schema above and no module. It draws an
-  array whose `items` has an `enum` as a group of checkboxes.
+- The schema above with no module. `schema-form` draws an array whose `items`
+  has an `enum` as a group of checkboxes. For labels, write
+  `"items": {"oneOf": [{"const": "api", "title": "Public API"}, …]}`.
 
 ## Pick a branch or tag (`gitRefs`)
 
@@ -320,6 +288,16 @@ repositories the job already uses. The person needs Build permission on the
 job, the Git plugin must be installed, and the job must have checked out at
 least once. `"x-git-ref": "branch"` in the schema makes the controller refuse a
 branch that does not exist.
+
+Without form code that keyword is all it takes. `schema-form` draws this
+property as a select of the job's branches, with a filter for a long list and
+a text field when the list cannot be read:
+
+```json
+"branch": {"type": "string", "title": "Branch", "x-git-ref": "branch"}
+```
+
+The recipe is for a form that has its own code.
 
 ```groovy
 uiParameter(
@@ -340,14 +318,15 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
   function App() {
     const [branch, setBranch] = useState(ui.value.branch || '')
     const [search, setSearch] = useState('')
-    const [refs, setRefs] = useState({ loading: true })
+    const loading = { loading: true, names: null, error: null }
+    const [refs, setRefs] = useState(loading)
     useEffect(() => {
       // A new search aborts the query before it, so an old answer never replaces a newer one.
       const older = new AbortController()
-      setRefs({ loading: true })
+      setRefs(loading)
       ui.query('gitRefs', { job: ui.job, search, limit: 50 }, { signal: older.signal }).then(
-        (answer) => setRefs({ names: answer.branches.map((ref) => ref.name) }),
-        (error) => { if (!older.signal.aborted) setRefs({ error: error.message }) })
+        (answer) => setRefs({ ...loading, loading: false, names: answer.branches.map((ref) => ref.name) }),
+        (error) => { if (!older.signal.aborted) setRefs({ ...loading, loading: false, error: error.message }) })
       return () => older.abort()
     }, [search])
     const choose = (next) => { setBranch(next); ui.setValue({ branch: next }) }

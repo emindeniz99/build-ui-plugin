@@ -12,14 +12,29 @@ const head = document.head.dataset;
 const rootURL = head.rooturl || '';
 const resURL = head.resurl || rootURL;
 const contentURL = `${rootURL}/build-ui/`;
+// 256 KiB of characters, the most the controller takes.
+const MAX_VALUE = 262144;
 const runtimeURL = (id) => `${resURL}/plugin/build-ui/runtimes/${id}.js`;
 
+// The box errorBox makes, as Jenkins's neutral .jenkins-alert looks. The sandbox boot script holds a copy.
+// Jenkins 2.541 --error-color is under 4.5:1 on its background; mixing in the text color keeps the hue and passes, in light and dark themes.
+const ERROR_CSS = `
+  .build-ui-error {
+    box-sizing: border-box; max-width: 100%; margin-block: .75rem; padding: .9375rem; scroll-margin-block: 5rem;
+    border: var(--jenkins-border-width, 2px) solid var(--input-border, #c3c8d4); border-radius: var(--form-input-border-radius, .625rem);
+    font-size: var(--font-size-sm, .875rem); overflow-wrap: anywhere;
+  }
+  .build-ui-error strong { color: color-mix(in oklch, var(--error-color, #c00) 65%, var(--text-color, #000)); }
+  .build-ui-error ul { margin: .5rem 0 0; padding-inline-start: 1.25rem; }
+  .build-ui-error details { margin-top: .5rem; }
+  .build-ui-error summary { width: fit-content; cursor: pointer; }
+  .build-ui-error pre { margin: .5rem 0 0; font-size: inherit; white-space: pre-wrap; }
+`;
 const baseSheet = new CSSStyleSheet();
 baseSheet.replaceSync(`
   :host { display: block; color: var(--text-color, inherit); font: inherit; }
-  /* Jenkins 2.541 --error-color is under 4.5:1 on its background; mixing in the text color keeps the hue and passes, in light and dark themes. */
-  .build-ui-error { color: color-mix(in oklch, var(--error-color, #c00) 65%, var(--text-color, #000)); }
-  .build-ui-error, .build-ui-data { white-space: pre-wrap; }
+  .build-ui-data { white-space: pre-wrap; }
+  ${ERROR_CSS}
   iframe { display: block; width: 100%; height: 0; border: 0; }
 `);
 // Jenkins's look for plain inputs, selects, buttons and fieldsets; a form's own css comes after it.
@@ -44,14 +59,49 @@ function loadRuntime(id) {
   if (id === 'none') return Promise.resolve({});
   // Plain names only: a path here would import any same-origin script.
   if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) return Promise.reject(new Error(`unknown runtime '${id}'`));
-  if (!runtimes.has(id)) runtimes.set(id, import(runtimeURL(id)));
+  // Not every browser's own message names the file.
+  if (!runtimes.has(id)) runtimes.set(id, import(runtimeURL(id)).catch((e) => { throw new Error(`could not load ${runtimeURL(id)}`, { cause: e.message }); }));
   return runtimes.get(id);
 }
 
+// What went wrong between the page and Jenkins, for the person at the form: `status` is 0 when no answer came.
+function advice(status) {
+  if (!status) return 'Jenkins did not answer. Check your connection, then try again.';
+  // Below 400: a login page in place of the answer.
+  if (status < 400 || status === 401 || status === 403) return 'Jenkins refused the request. You may have to sign in again, or you may lack a permission.';
+  if (status === 404) return 'Jenkins did not find what the form asked for. The form may have changed since this page opened.';
+  if ([408, 429, 502, 503, 504].includes(status)) return 'Jenkins is busy or did not answer in time. Try again in a few seconds.';
+  return 'Jenkins had an error of its own while it answered.';
+}
+
+// Errors that are not about the form's own code, and what showError says for them instead.
+const helpful = new WeakMap();
+
+// The error of a request to Jenkins. Its message is for the person at the form, because forms print it; the technical line is
+// its cause. `said` is the reason Jenkins gave. About a permission or a limit it helps the person; any other is about the form's code.
+function failed(status, detail, said) {
+  const error = new Error(said || advice(status), { cause: detail });
+  if (!said || [403, 429, 503].includes(status)) helpful.set(error, `${error.message.replace(/\.?$/, '.')} Reload the page to try again.`);
+  return error;
+}
+
+// A fetch of one of the plugin's own URLs, and its text. An aborted one rejects as fetch does.
+async function request(url, what, options) {
+  try {
+    const res = await fetch(url, { credentials: 'same-origin', ...options });
+    return [res, await res.text()];
+  } catch (e) {
+    throw e instanceof TypeError ? failed(0, `${what}: ${e.message}`) : e;
+  }
+}
+
 async function fetchText(key, signal) {
-  const res = await fetch(contentURL + key, { signal, credentials: 'same-origin' });
-  if (!res.ok) throw new Error(`could not load ${key}: HTTP ${res.status}`);
-  return res.text();
+  const what = `could not load ${contentURL}${key}`;
+  const [res, text] = await request(contentURL + key, what, { signal });
+  // Jenkins never redirects these: a login page did.
+  if (res.redirected) throw failed(401, `${what}: redirected to ${res.url}`);
+  if (!res.ok) throw failed(res.status, `${what}: HTTP ${res.status}`);
+  return text;
 }
 
 function parseJson(text, fallback) {
@@ -61,11 +111,26 @@ function parseJson(text, fallback) {
 // For the form's author. Without the throw the field held the text "undefined".
 const NO_UNDEFINED = 'ui.setValue(undefined): JSON has no undefined, so the value stays as it was. Pass null or {} instead.';
 
-function errorBox(text) {
+// A message for the person at the form: what happened, then what they can do now. The technical text is for the form's author
+// and waits in a closed <details>. All of it is set as text: it can quote the value or come from the form's code.
+function errorBox(what, now, detail) {
   const box = document.createElement('div');
   box.className = 'build-ui-error';
-  box.setAttribute('role', 'alert');
-  box.textContent = text;
+  const said = document.createElement('div');
+  said.setAttribute('role', 'alert');
+  const strong = document.createElement('strong');
+  strong.textContent = what;
+  said.append(strong, ` ${now}`);
+  box.append(said);
+  if (detail) {
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = 'Technical details';
+    const pre = document.createElement('pre');
+    pre.textContent = detail;
+    details.append(summary, pre);
+    box.append(details);
+  }
   return box;
 }
 
@@ -83,7 +148,7 @@ function makeUi(el, textarea, signal) {
       refused?.remove();
       if (next === undefined) {
         // Under the form, until its next value.
-        refused = errorBox(`This form has an error, so its value did not change.\n${NO_UNDEFINED}`);
+        refused = errorBox('This form has an error, so its value did not change.', 'Tell whoever maintains this job.', NO_UNDEFINED);
         el.shadowRoot.append(refused);
         throw new TypeError(NO_UNDEFINED);
       }
@@ -135,10 +200,10 @@ async function query(id, args, signal) {
   // encodeURIComponent keeps dots, and fetch resolves a "." or ".." segment: the form would GET another URL of the plugin.
   if (/^\.\.?$/.test(id)) throw new Error(`unknown data provider '${id}'`);
   const url = `${contentURL}query/${encodeURIComponent(id)}?args=${encodeURIComponent(JSON.stringify(args))}`;
-  const res = await fetch(url, { signal, credentials: 'same-origin', headers: { Accept: 'application/json' } });
+  const [res, text] = await request(url, `query ${id} failed`, { signal, headers: { Accept: 'application/json' } });
   // Jenkins answers some errors (403, 500, expired session) with HTML.
-  const body = parseJson(await res.text(), undefined);
-  if (!res.ok || body === undefined) throw new Error(body?.error || `query ${id} failed: HTTP ${res.status}`);
+  const body = parseJson(text, undefined);
+  if (!res.ok || body === undefined) throw failed(res.status, `query ${id} failed: HTTP ${res.status}`, body?.error);
   return body;
 }
 
@@ -150,8 +215,11 @@ function showTextarea(textarea, shown) {
 
 function showError(el, textarea, error) {
   // A panel's textarea is read-only.
-  const what = textarea.readOnly ? 'This panel could not load; its data is shown below.' : 'This form could not load, so edit the JSON value below instead.';
-  el.shadowRoot.replaceChildren(errorBox(`${what}\n${error && error.message ? error.message : error}`));
+  const what = textarea.readOnly ? 'panel' : 'form';
+  const why = helpful.get(error) ?? `The ${what} itself has an error. Reload the page once; if that does not help, tell whoever maintains this job.`;
+  const now = textarea.readOnly ? 'Its data is shown below.' : 'You can still go on without the form: edit the value below, which is JSON.';
+  const detail = [`${el.dataset.name}: ${error && error.message ? error.message : error}`, typeof error?.cause === 'string' ? error.cause : ''];
+  el.shadowRoot.replaceChildren(errorBox(`This ${what} could not load.`, `${why} ${now}`, detail.filter(Boolean).join('\n')));
   if (textarea.readOnly) {
     // Nothing to edit there, so the data is indented text and not a small field.
     const data = document.createElement('pre');
@@ -167,8 +235,106 @@ function showError(el, textarea, error) {
   console.error('[build-ui]', el.dataset.name, error);
 }
 
+// Scrolls what `place` measures clear of Jenkins's sticky header and Build bar, and no further. Twice: while the form is
+// below the window's edge, as on a phone, the bar sits lower than where it then sticks.
+function scrollClear(place) {
+  const bar = document.getElementById('bottom-sticker');
+  for (let i = 0; i < 2; i++) {
+    const { top, bottom } = place();
+    const under = bar ? bottom + 16 - bar.getBoundingClientRect().top : 0;
+    const header = document.querySelector('.jenkins-header')?.getBoundingClientRect().bottom ?? 0;
+    const room = top - 16 - Math.max(header, 0);
+    const by = under > 0 ? Math.min(under, Math.max(room, 0)) : Math.min(room, 0);
+    if (by) scrollBy({ top: by, behavior: 'instant' });
+  }
+}
+
+/** The form whose values /build-ui/check can check: Build with Parameters ({}), an input step ({ run, input }), or null. */
+function checkable(form) {
+  const path = new URL(form.getAttribute('action') || '', location.href).pathname;
+  const input = /\/(\d+)\/input\/([^/]+)\/submit$/.exec(path);
+  if (input) return { run: input[1], input: decodeURIComponent(input[2]) };
+  return path.endsWith('/build') ? {} : null;
+}
+
+// What the controller has against the value of `el`, before the page goes away; [] whenever the check itself fails:
+// the submit's own check decides.
+async function check(el, value, where) {
+  if (!el.dataset.job || value.length > MAX_VALUE) return [];
+  try {
+    const res = await fetch(`${contentURL}check`, {
+      method: 'POST',
+      headers: head.crumbHeader ? { [head.crumbHeader]: head.crumbValue } : {},
+      body: new URLSearchParams({ ...where, job: el.dataset.job, parameter: el.dataset.name, value }),
+      signal: AbortSignal.timeout(3000),
+    });
+    const { errors } = await res.json();
+    return res.ok && Array.isArray(errors) ? errors.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+const valueField = (el) => el.parentElement.querySelector('textarea.build-ui-value');
+
+// One listener per Jenkins form. Core's in-page Build dialog posts the form with fetch from a submit listener added before
+// this one: the capture phase runs first on the form, and the other listeners must not run on a submit held here.
+const guarded = new WeakSet();
+function guardSubmit(form) {
+  if (guarded.has(form)) return;
+  guarded.add(form);
+  let state = ''; // 'checking', or 'going' while the checked submit runs
+  let given = 0; // counts what makes a running check pointless: Abort, or the page left (it can come back from the browser's cache)
+  addEventListener('pagehide', () => { given++; state = ''; });
+  let refused; // the values the last check refused
+  form.addEventListener('submit', async (e) => {
+    const { submitter } = e;
+    // An input step's Abort sends no value.
+    if (submitter?.name === 'abort') { given++; state = ''; return; }
+    if (state === 'going') return;
+    const roots = [...form.querySelectorAll('.build-ui-root')];
+    // Pressed while a form loads, it would send a value nobody has seen.
+    const busy = roots.some((el) => el.ariaBusy);
+    const where = checkable(form);
+    const values = roots.map((el) => valueField(el).value);
+    // Pressed again on the values the check refused: the submit's own check, which can know better, decides.
+    if (!busy && !state && (!where || JSON.stringify(values) === refused)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (busy || state) return;
+    state = 'checking';
+    const at = given;
+    const answers = await Promise.all(roots.map((el, i) => check(el, values[i], where)));
+    // A check that asks nothing answers while this submit event still runs, when requestSubmit does nothing.
+    await new Promise((resolve) => setTimeout(resolve));
+    // Core's dialog, closed meanwhile, has taken the form out of the page.
+    if (at !== given || !form.isConnected) return;
+    roots.forEach((el) => el.buildUiRefused?.remove());
+    const boxes = answers.map((errors, i) => {
+      if (!errors.length) return null;
+      const box = errorBox('Jenkins would refuse this value, so it was not sent.', 'Correct it, then try again.');
+      const list = document.createElement('ul');
+      list.append(...errors.map((text) => Object.assign(document.createElement('li'), { textContent: text })));
+      box.firstChild.append(list);
+      box.tabIndex = -1;
+      roots[i].buildUiRefused = box;
+      roots[i].shadowRoot.append(box);
+      return box;
+    }).filter(Boolean);
+    refused = boxes.length ? JSON.stringify(values) : undefined;
+    if (boxes.length) {
+      state = '';
+      boxes[0].focus();
+      scrollClear(() => boxes[0].getBoundingClientRect());
+      return;
+    }
+    state = 'going';
+    try { form.requestSubmit(submitter); } finally { state = ''; }
+  }, true);
+}
+
 async function mountOne(el) {
-  const textarea = el.parentElement.querySelector('textarea.build-ui-value');
+  const textarea = valueField(el);
   const controller = new AbortController();
   const { signal } = controller;
   const shadow = el.attachShadow({ mode: 'open' });
@@ -200,18 +366,10 @@ async function mountOne(el) {
     } catch { /* no storage: the form starts from its default */ }
     // Not on `signal`, which the JSON button aborts with the form: a value entered there is kept too.
     textarea.form.addEventListener('submit', () => {
-      // 256 KiB of characters, the most the controller takes.
-      try { if (el.isConnected && textarea.value.length <= 262144) sessionStorage.setItem(key, textarea.value); } catch { /* no storage */ }
+      try { if (el.isConnected && textarea.value.length <= MAX_VALUE) sessionStorage.setItem(key, textarea.value); } catch { /* no storage */ }
     });
   }
-  // Build pressed while the form loads would send a value nobody has seen. An input step's Abort sends none.
-  // Core's in-page Build dialog posts the form with fetch from a submit listener added before this one: the
-  // capture phase runs first on the form, and the other listeners must not run.
-  textarea.form?.addEventListener('submit', (e) => {
-    if (!el.ariaBusy || e.submitter?.name === 'abort') return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-  }, { signal, capture: true });
+  if (textarea.form) guardSubmit(textarea.form);
   // Characters typed in a field stay out of the page's shortcuts (design.md 2, rule 8).
   el.addEventListener('keydown', (e) => {
     const t = e.composedPath()[0];
@@ -220,10 +378,8 @@ async function mountOne(el) {
   // A field that takes keyboard focus scrolls clear of the sticky Build bar (design.md 2, rule 9).
   shadow.addEventListener('focusin', (e) => {
     const t = e.composedPath()[0];
-    const bar = document.getElementById('bottom-sticker');
-    if (!bar || t.tagName === 'IFRAME' || !t.matches(':focus-visible')) return;
-    const over = t.getBoundingClientRect().bottom + 16 - bar.getBoundingClientRect().top;
-    if (over > 0) scrollBy({ top: over, behavior: 'instant' });
+    if (t.tagName === 'IFRAME' || !t.matches(':focus-visible')) return;
+    scrollClear(() => t.getBoundingClientRect());
   });
   let cleanup = null;
   const unmount = () => {
@@ -265,7 +421,9 @@ async function mountOne(el) {
     }
     const { runtime: runtimeId, module: moduleKey, css: cssKey, html: htmlKey } = el.dataset;
     if (el.dataset.eval === 'true' && blocksEval()) {
-      throw new Error(`This form's runtime ${runtimeId} needs eval, which this Jenkins's Content Security Policy blocks.`);
+      const error = new Error(`This form's runtime ${runtimeId} needs eval, which this Jenkins's Content Security Policy blocks.`);
+      helpful.set(error, 'This Jenkins does not let a form of this kind run. Tell whoever maintains this job.');
+      throw error;
     }
     const [runtime, css, html, job] = await Promise.all([
       loadRuntime(runtimeId),
@@ -299,7 +457,12 @@ async function mountOne(el) {
     late?.remove();
     el.dataset.mounted = 'true';
   } catch (error) {
-    if (!signal.aborted) showError(el, textarea, error);
+    if (signal.aborted) return;
+    // The field is back, so the button to it goes, and focus with it.
+    const focused = late && document.activeElement === late;
+    late?.remove();
+    showError(el, textarea, error);
+    if (focused) textarea.focus();
   } finally {
     el.removeAttribute('aria-busy');
   }
@@ -322,14 +485,29 @@ async function mountSandboxed(el, textarea, signal) {
   // srcdoc inherits this page's CSP; under a policy of its own WebKit runs no script here (design.md 13).
   frame.srcdoc = doc;
   const { port1: port, port2 } = new MessageChannel();
+  // The theme plugin's picker sets data-theme on <html>; its "system" theme follows the media query.
+  const retheme = () => port.postMessage({ type: 'theme', theme: theme(el) });
+  const themes = new MutationObserver(retheme);
+  themes.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', retheme, { signal });
+  signal.addEventListener('abort', () => themes.disconnect());
   signal.addEventListener('abort', () => { port.postMessage({ type: 'unmount' }); port.close(); });
   await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('the sandboxed form did not start within 30 s')), 30_000);
+    const bootURL = `${rootURL}/build-ui-sandbox/boot.js`;
+    let started = false;
+    const timer = setTimeout(() => reject(new Error(started
+      ? 'the sandboxed form did not finish starting within 30 s'
+      : `the sandboxed form did not start within 30 s: ${bootURL} did not run`)), 30_000);
     const done = (fn, arg) => { clearTimeout(timer); fn(arg); };
+    // The queries of the form that failed, by message: when one of them ends the form, the page can say why itself.
+    const queries = new Map();
     port.onmessage = ({ data }) => {
       if (signal.aborted || !data) return;
       if (data.type === 'mounted') done(resolve);
-      else if (data.type === 'error') done(reject, new Error(String(data.message)));
+      else if (data.type === 'started') started = true;
+      // The frame's text goes only into the closed details: its code must not speak for Jenkins outside the frame.
+      else if (data.type === 'error') done(reject, queries.get(data.message) || new Error(String(data.message)));
+      else if (data.type === 'focus') revealInFrame(el, frame, data);
       else if (data.type === 'setValue' && typeof data.json === 'string') {
         try { textarea.value = JSON.stringify(JSON.parse(data.json), null, 2); } catch { /* not JSON: keep the last value */ }
       } else if (data.type === 'height' && Number.isFinite(data.height)) {
@@ -337,7 +515,11 @@ async function mountSandboxed(el, textarea, signal) {
       } else if (data.type === 'query' && typeof data.provider === 'string') {
         query(data.provider, data.args ?? {}, signal).then(
           (body) => port.postMessage({ type: 'answer', id: data.id, ok: true, body }),
-          (e) => port.postMessage({ type: 'answer', id: data.id, ok: false, error: e && e.message ? e.message : String(e) }));
+          (e) => {
+            if (signal.aborted) return;
+            queries.set(e.message, e);
+            port.postMessage({ type: 'answer', id: data.id, ok: false, error: e.message, cause: e.cause });
+          });
       }
     };
     frame.addEventListener('load', () => {
@@ -352,9 +534,41 @@ async function mountSandboxed(el, textarea, signal) {
         base,
         theme: theme(el),
       }, '*', [port2]);
+      // The boot script ran before this event, or it never will. Its requests carry no session, so a login proxy can refuse
+      // what this page itself loads: ask the same way, and name the URL now instead of after 30 s.
+      setTimeout(async () => {
+        if (started || signal.aborted) return;
+        try {
+          const res = await fetch(bootURL, { credentials: 'omit', cache: 'no-store', signal });
+          if (res.ok && !res.redirected) return;
+          throw new Error(res.redirected ? `redirected to ${res.url}` : `HTTP ${res.status}`);
+        } catch (e) {
+          if (started) return;
+          const error = new Error(`could not load ${bootURL}: ${e.message}`, { cause: 'The sandbox loads /build-ui-sandbox/ without a session, so a proxy in front of Jenkins must let it through.' });
+          helpful.set(error, 'A part of the form did not arrive. Reload the page once; if that does not help, tell a Jenkins administrator.');
+          done(reject, error);
+        }
+      }, 2000);
     }, { once: true });
     // After the loading line, which stays until the form in the frame has mounted.
     el.shadowRoot.append(frame);
+  });
+}
+
+// A field in the frame took keyboard focus, `top` to `bottom` in the frame: scroll it clear of the sticky Build bar, as a
+// field on the page. The frame's code is not trusted, so this moves the page only to a place inside the frame and only while
+// the frame holds focus, and it never moves focus. Browsers let a frame do more by itself (design.md 13, mechanism 9).
+function revealInFrame(el, frame, { top, bottom }, late = false) {
+  if (el.shadowRoot.activeElement !== frame) {
+    // The frame runs in its own process: its message can arrive some ms before this page learns that the frame has focus.
+    if (!late) setTimeout(() => revealInFrame(el, frame, { top, bottom }, true), 50);
+    return;
+  }
+  const box = frame.getBoundingClientRect();
+  if (![top, bottom].every(Number.isFinite) || top < 0 || top > bottom || bottom > box.height) return;
+  scrollClear(() => {
+    const y = frame.getBoundingClientRect().top;
+    return { top: y + top, bottom: y + bottom };
   });
 }
 

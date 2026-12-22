@@ -153,8 +153,8 @@ uiParameter(
 ```
 
 `"x-git-repository": "service"` makes the controller check a value against
-that repository, from the first build on. A form of your own lists it by its
-name: `ui.query('gitRefs', { job: ui.job, repository: 'service' })`.
+that repository, from the first build on, and `schema-form` list its refs. A
+form of your own lists it by its name: `ui.query('gitRefs', { job: ui.job, repository: 'service' })`.
 
 - `name`: 1 to 50 letters, digits, `.`, `_` and `-`, not starting with `.`.
   `url`: over `http`, `https`, `ssh` or `git`. `credentialsId`: optional, a
@@ -245,7 +245,7 @@ export default async function mount({ root, ui, runtime, signal }) {
 |---|---|
 | `root` | The element to draw into, inside a shadow root |
 | `ui.value` / `ui.setValue(next)` | The current JSON value; `setValue` changes what the form submits. `setValue(undefined)` throws a `TypeError` |
-| `ui.query(id, args)` | Calls a server-side data provider as the current user; returns parsed JSON |
+| `ui.query(id, args)` | Calls a server-side data provider as the current user; returns parsed JSON. When it fails, the error's `message` is a sentence for the person at the form, so print it; `cause` holds the technical line |
 | `ui.watch(id, args, onAnswer, { every })` | Calls `ui.query` now and then every `every` ms; returns a function that stops it ([below](#live-data-uiwatch)) |
 | `ui.job`, `ui.name`, `ui.schema` | Full name of the job, the parameter name, the parsed schema |
 | `runtime` | The libraries of the chosen runtime; job code gets libraries only from here |
@@ -264,8 +264,9 @@ the browser's `sessionStorage` for this, per job, form and parameter and up to
 included, puts the value back; once a submit of that form is accepted, the
 next load removes it. A page of another job's form or panel removes it as
 well, and so does closing the tab.
-If `mount` throws, the page shows the error and a JSON textarea, so a build can
-still start. If your module renders custom elements, wait for them with
+If `mount` throws, the page says that the form could not load and shows a JSON
+textarea, so a build can still start; your error text is behind *Technical
+details*. If your module renders custom elements, wait for them with
 `customElements.whenDefined` before you render.
 
 Character keys typed in a field inside `root` stop at the form, so Jenkins's
@@ -316,10 +317,11 @@ for other forms"), and `ui.watch` asks again later.
     "properties": {"env": {"title": "Environment", "description": "Where the build deploys", "enum": ["dev", "prod"]}}}''')
   ```
 
-  It draws the form from `schema`: `enum` as a select, `boolean` as a
+  It draws the form from `schema`: `enum` or `oneOf` as a select, `boolean` as a
   checkbox, numbers as number inputs, strings as text inputs
-  (`"x-widget": "textarea"` for several lines), arrays of `enum` as checkbox
-  groups, objects as fieldsets. A field's label is its property's `title`,
+  (`"x-widget": "textarea"` for several lines), arrays of `enum` or
+  `oneOf` as checkbox groups, objects as fieldsets, and a property with
+  `x-enum-from` or `x-git-ref` as a select that a query fills. A field's label is its property's `title`,
   or the property's name when it has none, and its `description` shows
   under the field. Each property in `required` except a boolean is marked
   as required. An empty required text field counts as missing: the form
@@ -332,7 +334,9 @@ for other forms"), and `ui.watch` asks again later.
   and the checker warns. A property with `"x-show-if": { "deploy": true }` appears only
   while its sibling matches, and its value is dropped while hidden, from
   the initial value too. A boolean nobody touched is `false`, as its
-  unchecked box shows.
+  unchecked box shows. A select without a value says "Choose…"; the form never
+  picks a choice by itself. The keywords for choices and conditions are under
+  [Choices and conditions](#choices-and-conditions).
 - `alpine3-csp`: Alpine 3.17.6, CSP build. `runtime` holds `Alpine` and
   `start(root)`, which starts Alpine inside the form and returns the cleanup.
   23.4 KB gzipped. Expressions in `html` are property paths and simple calls,
@@ -548,7 +552,7 @@ Jenkinsfile drops `sandbox: true`.
 
 For authors: the frame is a separate document, so styles and theme come from
 `css`, the plugin's `jenkins-look.css` and the Jenkins theme colors the page copies
-into the frame when it loads. A theme change after that does not reach the frame.
+into the frame when it loads and again when the user switches the theme.
 
 ## Validation and limits
 
@@ -558,7 +562,12 @@ made in code. An invalid value gets HTTP 400 with the reason, or fails the
 `build` step with it. A browser gets the reason as a Jenkins page under the
 job, or under the paused build for an `input` step; every client that does
 not ask for `text/html` (a script, `curl`) gets one line of plain text. The
-page shows the first 2000 characters of a longer reason. A `formFrom` value queued another way (a `build` step,
+page shows the first 2000 characters of a longer reason. Before the page
+goes away, *Build* and an `input` step's *Proceed* ask the controller what
+the schema says of the value, and show it under the form instead of sending
+the value. This only informs: it checks no Git ref, a second press on the
+same value sends it, and so does a check that fails. Other plugins' pages,
+Rebuild's for one, submit without it. A `formFrom` value queued another way (a `build` step,
 a timer, a script) waits in the queue while the controller reads
 `schema.json`, as for `x-git-ref` below, and is cancelled if it fails. When
 the repository does not answer, the build stays in the queue with the
@@ -575,11 +584,14 @@ controller log keeps the reasons.
 - Code: `module`, `html` and `css` are at most 512 KiB each, counted as
   UTF-8 bytes, in a `uiParameter` and in a `uiPanel`. A larger one fails the
   build that defines it, with the field, its size and the limit.
-- Schema keywords: `type`, `enum`, `const`, `required`, `properties`,
+- Schema keywords: `type`, `enum`, `const`, `oneOf`, `required`, `properties`,
   `additionalProperties`, `minProperties`, `maxProperties`, `items`,
   `minItems`, `maxItems`, `uniqueItems`, `minLength`, `maxLength`, `pattern`,
   `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, plus
-  annotations and `x-` extensions. Any other keyword, `$ref` included, fails
+  annotations and `x-` extensions. `oneOf` is a list of
+  [choices](#choices-and-conditions) and has no other use. An `x-` keyword of
+  your own is left alone, unless its name is a letter or two away from one of
+  this plugin's (`x-shwo-if`), which fails. Any other keyword, `$ref` included, fails
   when the job is configured. The message names every such keyword, and a
   likely typo gets its fix: `keyword 'requried' is not supported (did you
   mean 'required'?)`. The checker ([tools](./tools.md)) reports the same.
@@ -600,6 +612,45 @@ controller log keeps the reasons.
 - Send large values to `buildWithParameters` in the POST body: a 32 KiB value
   in the query string did not start a build in our tests.
 
+### Choices and conditions
+
+These keywords need no form code. `schema-form` draws them, and a module can
+read them from `ui.schema`.
+
+| In the schema | Meaning | Does the controller enforce it? |
+|---|---|---|
+| `"oneOf": [{"const": "eu-1", "title": "Europe (Dublin)"}, …]` on a property or on the `items` of an array | The allowed values, each with a label. The build gets `const`; without `title` the form shows `const` | Yes |
+| `"x-show-if": {"environment": "production"}` on a choice in `oneOf` | The choice is there only while the property `environment` next to the field (for `items`, next to the array) has that value | Yes: another value gets `must be one of [...] while environment is "staging"` |
+| `"x-show-if": {…}` on a property | The form shows the field only while the condition holds, and drops its value otherwise | `required` asks for the property only while the condition holds. A value sent for a hidden property is checked by its own rules and not refused for being hidden |
+| `"x-enum-from": {"query": …}` on a `string`, `integer` or `number` property | The form lists the choices a provider or data source answers with | **No.** Only the property's other keywords, such as `pattern`, are checked |
+| `"x-git-ref": "branch"`, `"tag"`, `"any"` or `true` on a `string` property | The form lists the refs of the job's repositories | Yes, against the repository ([data providers](./data-providers.md#gitrefs)) |
+
+A condition compares with a string, number, boolean or `null`, or with a list
+of them, one of which has to match. With several properties, all have to
+match. A property that has no value matches nothing.
+
+`x-enum-from` takes:
+
+- `query`: the provider or data source, as for `ui.query`.
+- `args`: its arguments, strings, numbers or booleans. `{name}` in a string
+  becomes the value of the property `name` next to this one, as text. While
+  that property has no value the form asks nothing and says which field to
+  fill in first. For `gitRefs` and `jenkinsRuns`, `job` is this job unless you
+  name another.
+- `items`, `value` and `label`: JSON Pointers to the list in the answer, and to
+  the value and the label in each entry. The defaults are the whole answer,
+  the whole entry, and the value.
+
+When the property in an argument changes, the form clears the chosen value at
+once and reads the list again. The form always offers to type a value, and
+shows a text field by itself when the list is empty or cannot be read. When
+`args` has a `limit` and the answer reaches it, the form says that the list may
+be cut. The query runs with the permissions of the person who opened the form.
+
+A keyword with a mistake in it fails when the job is configured: a condition on
+a property that does not exist or on a value it cannot have, a choice listed
+twice, an unknown key.
+
 ## CSP and styling
 
 The plugin works with Jenkins's enforced policy and never weakens it. Inline
@@ -610,7 +661,7 @@ workspace files and artifacts are not served from the Jenkins origin.
 
 CI starts Jenkins 2.541.1 and 2.580.3 in development mode, which enforces
 the policy. A production Jenkins enforces it by default from weekly 2.591
-on, and no CI job runs such a line, so that case is not tested.
+on; CI runs the browser tests on 2.592 in production mode for that case.
 
 Jenkins's stylesheet does not reach into a form's shadow root, so the plugin
 adds its own `jenkins-look.css` there first. It gives plain inputs, selects,

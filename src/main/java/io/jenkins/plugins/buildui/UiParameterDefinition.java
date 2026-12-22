@@ -94,7 +94,7 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
             DeclaredRepository.check(getRepositories());
         } catch (IllegalArgumentException e) {
             configError = e.getMessage();
-            LOGGER.warning(() -> "Parameter " + getName() + ": " + configError);
+            LOGGER.warning(() -> SharedCalls.oneLine("Parameter " + getName() + ": " + configError));
         }
         return this;
     }
@@ -406,6 +406,26 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         errors.addAll(invalid);
         if (invalid.isEmpty() && job != null) {
             checkRefs(s.node(), node, "", job, errors, unanswered);
+        }
+    }
+
+    /**
+     * What the schema alone says of {@code json}, for {@link ValueCheck}: no {@code x-git-ref} lookup, and nothing
+     * when the form cannot be read, because that is not the value's fault and the submit says it. {@code job} is the
+     * one that defines this parameter; null for an input step's, whose formFrom only the submit reads.
+     */
+    List<String> schemaErrorsFor(String json, @CheckForNull Job<?, ?> job) {
+        JsonNode node;
+        try {
+            node = Json.parse(json, "value of " + getName());
+        } catch (IllegalArgumentException e) {
+            return List.of(e.getMessage());
+        }
+        try {
+            Schema s = code(job).schema();
+            return s == null ? List.of() : s.validate(node);
+        } catch (IllegalArgumentException e) {
+            return List.of();
         }
     }
 
@@ -809,6 +829,7 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         copy.css = css;
         copy.sandbox = sandbox;
         copy.repositories = repositories;
+        copy.configError = configError;
         if (formFrom == null) {
             copy.setSchema(schema);
             copy.setDefaultJson(json);

@@ -118,7 +118,7 @@ test('an allowed eval runtime under enforced CSP shows a clear error, and the JS
   const res = await page.goto('job/eval-enforced/build?delay=0sec');
   expect(res.headers()['content-security-policy']).toContain('script-src');
 
-  await expect(page.getByRole('alert')).toContainText(
+  await expect(page.locator('.build-ui-error')).toContainText(
     "This form's runtime vue3 needs eval, which this Jenkins's Content Security Policy blocks.");
   await page.locator('textarea.build-ui-value').fill('{"branch":"fallback"}');
   expect(await submit(page, request, 'eval-enforced')).toContain('CFG={"branch":"fallback"}');

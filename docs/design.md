@@ -95,10 +95,22 @@ Lifecycle rules:
    page, and `test/host.test.mjs`, which runs `makeUi` and `watch` from
    `host.js` and `start` and `watch` from the boot script in Node, since the
    button removes the frame and a `mount` there never returns).
-4. If `mount` throws or rejects, the host shows the error and the JSON
+4. If `mount` throws or rejects, the host shows a message and the JSON
    textarea, so the user can still start a build. The browser does not check
-   that JSON: the controller checks it against the schema when the build is
-   submitted and answers 400 with the errors. A panel has nothing to
+   that JSON: the controller does (section 5). The message speaks to the
+   person who starts the build: what happened and what they can do now. The
+   error's own text is for the form's author and waits in a closed
+   `<details>`, set as text (owner's list 2026-12, item C1c; role review
+   UX-2). A form whose own code failed says so and sends the person to
+   whoever maintains the job. A request that failed says what the status
+   means for them: sign in again or a missing permission (401, 403, or a
+   login page where JSON should be), gone (404), busy (408, 429, 502, 503,
+   504), an error in Jenkins (other 5xx), or no answer. The rejected
+   `ui.query` carries that sentence as its `message`, because forms print
+   it, and the technical line as its `cause`; a reason Jenkins gave as JSON
+   still comes first. Only the person's part is `role="alert"`, so a screen
+   reader does not read a stack of code words (Tested,
+   `e2e/messages.spec.mjs`, on the page and in the frame). A panel has nothing to
    submit, so the host shows its data as indented text in a `<pre>` that
    carries the panel's title as its name, and leaves the read-only
    textarea hidden (Tested, `e2e/host.spec.mjs`).
@@ -266,11 +278,15 @@ Lifecycle rules:
    Build bar (`#bottom-sticker`). Firefox and WebKit can leave it under the
    bar, `scroll-margin-block` or not, so the host scrolls it clear on
    `focusin`, before the browser's own scroll, which then finds it in view.
+   It measures the bar again after its scroll: on a phone the form starts
+   below the window, and the bar then sticks 34 px higher than it sat
+   (Measured 2026-12-22 on an emulated iPhone 15, Jenkins 2.541.1).
    It listens on the shadow root, because focus that moves inside it fires
-   no `focusin` on the host, which stays focused. It skips a sandboxed
-   frame (one tall element) and a focus that does not match
-   `:focus-visible` (a scroll under the pointer can lose a mouse click)
-   (Tested, `e2e/accessibility.spec.mjs`, in three engines).
+   no `focusin` on the host, which stays focused. A sandboxed frame reports
+   its focused field itself (section 13, mechanism 9). It skips a focus
+   that does not match `:focus-visible` (a scroll under the pointer can lose
+   a mouse click) (Tested, `e2e/accessibility.spec.mjs`, in three engines,
+   and `e2e/mobile.spec.mjs`).
 
 Authoring rule (Tested): `js/scripts/check.mjs` reports `import` statements in
 job code as errors. That is a dependency policy, not a security control; code
@@ -470,8 +486,10 @@ did not mount and the test failed; with the fixed file served to Chromium
   a production Jenkins before 2.591, is tested on a real Jenkins for the eval
   runtimes (section 12); it is the looser case. Since 2.591 Jenkins enforces
   by default (Fact: Jenkins handbook, "Configuring Content Security Policy",
-  read 2026-12-10). No line that does is in the test matrix: the browser
-  suite enforces through development mode, on 2.541.1 and 2.580.3.
+  read 2026-12-10). On 2.541.1 and 2.580.3 the browser suite enforces through
+  development mode. On 2.592 it runs the war in production mode with the
+  `.hpi` installed through Deploy Plugin and changes no CSP setting (since
+  2026-12-22), as an administrator of the next LTS line will.
 
 ## 5. Validation (Tested)
 
@@ -482,6 +500,43 @@ did not mount and the test failed; with the fixed file served to Chromium
   value: the form and `buildWithParameters` answer 400 with the reason, the
   `build` step fails with it, and `QueueGuard` (a `QueueDecisionHandler`)
   refuses to queue a hand-built invalid `ParametersAction`.
+- Build with Parameters and an `input` step's Proceed ask the controller
+  before the page goes away (owner's list 2026-12, item C2; role review
+  AUTHOR-1): `POST /build-ui/check` with the job, the parameter and the
+  value answers the errors, at most 20, and the page shows them under the
+  form and moves focus there. There is one validator, the controller's
+  `Schema`; a copy of it in the browser would drift. The check informs and
+  never decides. No answer within 3 s, any other status, or an answer of
+  another shape lets the submit go, and so does a second press on the same
+  value, so a wrong check locks nobody out. The submit is then checked as
+  if the question had not been asked.
+  - It asks for what the submit asks for: Item/Build on the job, and for an
+    `input` step the step's own rule (`preSubmissionCheck`: who may answer
+    it). The Input Step plugin is not a dependency, so `ValueCheck` calls
+    three of its public methods by name; `ValueCheckTest` fails if a
+    version renames one, and a Jenkins with that version submits as before.
+    Rejected: an optional dependency, which makes Jenkins refuse to load
+    build-ui next to an older Input Step plugin.
+  - It takes no schema from the caller, only the stored definition, and
+    does no `x-git-ref` lookup, so it costs less than the submit it
+    precedes and has no limit of its own (Tested, `ValueCheckTest`).
+  - The host holds the submit in the capture phase and submits again with
+    the same button when nothing is wrong, so core's crumb, its form JSON
+    and, on 2.580, its in-page Build dialog work as without it (Tested,
+    `e2e/check.spec.mjs`). Abort, leaving the page or closing the dialog
+    while the question runs drops the submit it was for.
+  - A form with another address (Rebuild's page) is not asked about.
+    Neither is a value over 256 KiB, nor a form drawn without a job, as in
+    the dialog of 2.541's *New job page* experiment: the submit goes on
+    alone. The host submits again from a new task, because `requestSubmit`
+    does nothing while the first `submit` event is still being fired
+    (Tested, `e2e/check.spec.mjs`; CI found it in that dialog, where Build
+    started nothing).
+  - Not built: `ui.validate(value)` for modules. Once released, a `ui`
+    field stays for good (section 11), and no form needs it yet: the author
+    sees the same errors live in the preview (section 15), the person sees
+    them on Build. Adding it later breaks nothing. Revisit when a form
+    wants to place an error next to its own field before Build.
 - The 400 has two shapes (Tested). A request whose `Accept` header names
   `text/html` is a browser: `InvalidValueException` forwards it to core's
   `error` view under the job, or under the run for an `input` step, as
@@ -677,6 +732,125 @@ did not mount and the test failed; with the fixed file served to Chromium
 - A 32 KiB value in the `buildWithParameters` query string did not start a
   build; in the POST body it did (Measured). docs/reference.md says to use the body.
 
+### Choices, conditions and choices from a query (2026-12-22)
+
+The needs people ask for most (role review: MARKET-1, PRODUCT-5, AUTHOR-6)
+took a JavaScript module: labels apart from values, options that depend on
+another field, options read from a server, and a field that is required only
+sometimes. Four things in the schema cover them, designed together so that
+the subset grows as little as possible:
+
+| Need | In the schema | Who checks it |
+|---|---|---|
+| Labels | `"oneOf": [{"const": "eu-1", "title": "Europe (Dublin)"}]`, standard JSON Schema | Controller |
+| Options that depend on another field | `x-show-if` on a choice: `{"const": "eu-1", "x-show-if": {"environment": "production"}}` | Controller |
+| Required if another field has a value | `required`, and `x-show-if` on the property | Controller |
+| Options from a provider or data source | `x-enum-from` | Nobody; the form offers them |
+
+`x-enum-from` is the only new keyword of ours. The reasons:
+
+- **`oneOf` means a list of choices and nothing else.** Each entry has a
+  `const` and may have a `title`. Any other content fails when the job is
+  configured, so nobody writes general `oneOf` schemas and believes them
+  enforced. Two entries with one `const` fail too: in standard JSON Schema
+  such a value matches twice and is never valid.
+- **`x-show-if` has one meaning in both places.** A field, or a choice, is
+  there only while the properties next to it have the values it names. The
+  form has drawn fields that way since the first version, but the
+  controller did not read the keyword, so a property that was both required
+  and hidden could never be submitted: the form drops a hidden value and the
+  controller refused the value for lacking it. Now `required` asks for such
+  a property only while its condition holds. That is "required if" without
+  a keyword for it, and the form and the controller cannot disagree,
+  because one condition decides both.
+- **A choice whose condition fails is refused**, on every path. A hidden
+  *property* that a caller sends anyway is still accepted when its own
+  schema allows it, as before: a downstream job that always sends every
+  field keeps working, and the Pipeline reads the field it branches on.
+- Conditions are equality with a string, number, boolean or null, or with
+  one of a list of them, on properties of the same object. A condition on a
+  missing property fails. All conditions of one `x-show-if` must hold.
+
+Rejected:
+
+- `x-enum-if`, a map from a sibling's values to option lists. It is shorter
+  for long plain lists, but it is a second way to write a condition, needs a
+  second place for labels, and repeats an option that two environments
+  share. With `x-show-if` on the choice, one line per choice holds the
+  value, its label and its condition.
+- `if`, `then`, `else` and `allOf`, the standard way to say both. An `if`
+  that tests a missing property is true in standard JSON Schema, so
+  `{"properties": {"env": {"const": "prod"}}}` also holds for a value
+  without `env`, which authors do not expect; a condition per environment
+  takes three levels of nesting; and `schema-form` would have to work out
+  which field to draw from general schemas. The refusal names `x-show-if`.
+- `x-required-if`: it would repeat the condition of the `x-show-if` beside
+  it. A field that is always shown and only sometimes required is not
+  covered: hide it while it is optional, or check it in the Pipeline.
+  Revisit when someone needs it both visible and optional.
+- `dependentRequired` tests that a property is present, and a select or a
+  checkbox always sends its property.
+- Several values from a query (`x-enum-from` on `items`). Revisit when
+  someone asks: the typed way out would need a list editor.
+
+Malformed keywords fail when the job is configured, and the checker reports
+them: a condition or a `{placeholder}` that names no property next to it, a
+condition on a value the other property can never have (a typo in an
+environment's name would otherwise hide a field for good), a keyword in a
+place where nothing reads it, and an `x-` name one or two letters away from
+one of ours.
+
+**`x-enum-from`** names a provider or a configured data source, its
+arguments, and where in the answer the choices are:
+
+```json
+"version": { "type": "string", "x-enum-from": {
+  "query": "versions", "args": { "service": "{service}" },
+  "items": "/versions", "value": "/name", "label": "/title" } }
+```
+
+`{service}` in a string argument is the value of the property next to it.
+`items`, `value` and `label` are JSON Pointers, as in a data source's
+settings. The form asks through `ui.query` only, with the viewer's
+permissions. The controller checks the keyword's shape and the property's
+other rules (`type`, `pattern`, `maxLength`), and does not ask the source
+whether the value is in the list. It could only do so at submit time, for a
+timer or a `build` step as an identity that is not the viewer's, and an
+answer that changed or failed in between would refuse builds nobody can
+explain. So the form always offers to type a value: hiding that would
+suggest a check that does not exist. `x-git-ref` is the exception where the
+controller asks, because the job itself has the repository and its
+credentials.
+
+A string with `x-git-ref` gets the same list from `gitRefs` with no other
+keyword. This is sound because the controller already checks the value
+against the repository on every path, and the person who fills in the form
+needs Item/Build for both. Where the list cannot be read (no checkout yet,
+no Git plugin, a Git server that does not answer) the form falls back to
+the text field it drew before, with the reason.
+
+What the form does when another field changes:
+
+- A static choice that no longer fits is taken out of the value, the select
+  shows "Choose…", and a line under it (`role="status"`) says what was
+  cleared. It does not pick the first choice of the new list, as the module
+  recipe did: a deploy target nobody chose is worse than one more click.
+- A value from a query whose arguments used the changed field is cleared at
+  once, before the new answer arrives. Nobody checks that value on the
+  controller, so a quick click on Build would have sent the old service's
+  version for the new service.
+- A value that an answer does not list, such as the default, stays and is
+  marked "(not in the list)", as in `examples/release.Jenkinsfile`: lists
+  are often cut, and the select never shows one value and sends another.
+
+Both validators run the vectors in
+`src/test/resources/io/jenkins/plugins/buildui/json/schema-vectors.json`
+(schemas, values and expected messages, and schemas that must be refused):
+`SchemaTest` for the controller, `js/test/schema-vectors.test.mjs` for the
+checker and the preview. `schema-form` imports the condition and choice
+functions from the preview's validator, so the form and the preview share
+the code and not only the rule.
+
 ## 6. Measurements
 
 Jenkins 2.541.1 in development mode (`mvn hpi:run`) enforces this policy on
@@ -838,14 +1012,14 @@ JenkinsRule tests, 8 browser tests).
   that, report-only too), so the sandbox still would not stop code sending
   data out; it would also need a second policy for `alpine3` and `vue3`,
   which need eval. Revisit when browsers can block WebRTC in a frame.
-- Live theme changes in a sandboxed frame: the host copies the theme once,
-  when the frame loads.
-- A release: the workflow and `CHANGELOG.md` exist, and a local rehearsal of
-  its steps built `build-ui.hpi` 0.1.0. `CI` and `security` pass on `main`;
-  release-please opens the 0.1.0 pull request, and merging it tags the
-  release and starts the `release` workflow; neither has run yet. CONTRIBUTING »
+- A release. The `build` job of `release.yml` ran as a rehearsal on a branch
+  (run 51132402319, 2026-12-22): it built `build-ui.hpi` 0.1.0 and installed
+  it on clean 2.541.1 and 2.580.3 controllers. The `publish` job, which needs
+  a tag, and release-please's pull request have not run. CONTRIBUTING »
   Release lists the steps before the first one.
-- Safari and mobile browsers: not tested.
+- Safari and real phones and tablets: not tested. `e2e/mobile.spec.mjs` runs
+  on Playwright's emulated Pixel 7, iPhone 15 and iPad, which have the screen
+  and the touch events but not Safari, the on-screen keyboard or iOS's zoom.
 - `formFrom` with an SCM other than Git, or over SSH: the tests use local
   Git repositories and one over HTTP with a password (section 14).
 - The Git Parameter comparison and the integration tests over SSH, and the
@@ -869,13 +1043,13 @@ What each part promises:
 
 Baseline: the minimum Jenkins version rises when the update center stops
 serving plugins for it (about a year back), or when a needed API is newer.
-Java follows the baseline. CI always tests the minimum line and the current
-LTS line. Every raise goes in `CHANGELOG.md`.
+Java follows the baseline. CI always tests the minimum line, the current
+LTS line and the next one. Every raise goes in `CHANGELOG.md`.
 
 Size budgets (gzip): host 32 KB, sandbox boot script 8 KB, `preact11-htm3`
 8 KB, `schema-form` 12 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 72 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 6.1, 2.5, 6.7, 7.6, 23.4, 19.5 and 67.0 KB
+taken in the commit that raises it. Today: 10.3, 3.3, 6.7, 10.7, 23.4, 19.5 and 67.0 KB
 (Preact 11.3.0, Vue 3.5.47 and Alpine 3.17.6).
 
 The host's and the boot script's budgets are a guard against a library
@@ -1043,11 +1217,39 @@ covers the browser side: Chromium, Firefox and WebKit on Jenkins 2.541.1 and
 7. The frame sends `setValue` (a JSON string; the host writes the textarea),
    `query` (the host runs the same `ui.query` fetch with the viewer's session
    and answers on the port), `height` (from a `ResizeObserver`; the host sets
-   the iframe height, at most 10 000 px), `mounted` and `error`. An error, or
-   no `mounted` within 30 s, shows the usual error and JSON textarea.
+   the iframe height, at most 10 000 px), `started`, `focus`, `mounted` and
+   `error`. An error, or no `mounted` within 30 s, shows the usual message
+   and JSON textarea. The frame's text goes only into the message's closed
+   details, because the frame's code must not speak for Jenkins on the page.
+   When no `started` came 2 s after `load`, the host asks for the boot
+   script itself, without credentials as the frame does, and an answer that
+   is not the script ends the wait with the URL and the status in the
+   details (DEVOPS-7; Tested, `e2e/messages.spec.mjs`).
 8. The theme is every custom property computed on the form's root element
    plus its `color`, `font-family`, `font-size`, `line-height` and
-   `color-scheme`; the frame sets them on its `<html>`.
+   `color-scheme`; the frame sets them on its `<html>`. The host sends it
+   again when `data-theme` on the page's `<html>` changes, which is what the
+   Theme Manager plugin's picker does on an open page, and when
+   `prefers-color-scheme` does, for a theme that follows the system. The
+   frame removes what the new theme does not define (Tested,
+   `e2e/sandbox.spec.mjs`).
+9. When a field in the frame takes keyboard focus, the boot script sends its
+   top and bottom, and the host scrolls it clear of the sticky Build bar and
+   header, measured twice as on the page (section 2, rule 9). Before, tabbing through 40 fields at 1280x720
+   in Chromium left 12 covered. The frame is not trusted with this: the host
+   scrolls only to a place inside the frame, only while the frame has the
+   page's focus, and only as far as the bar or the header covers that
+   place. It looks a second time after 50 ms, because the frame's
+   message can overtake the news that the frame has focus (Measured: by
+   4 ms, in 4 of 40 page loads, Chromium). It never moves focus (Tested, `e2e/sandbox.spec.mjs`, honest
+   and hostile, and `e2e/mobile.spec.mjs`). What is left, code that shifts the page over its own frame
+   while the user works in it, the browser gives a frame anyway: in
+   Chromium `scrollIntoView()` in a sandboxed `srcdoc` frame scrolled the
+   page around it, with focus outside the frame and no user input (Measured,
+   Playwright's Chromium 1243, 2026-12-22). Not used:
+   `navigator.userActivation` as a further condition. It would end the help
+   for whoever reads for some seconds before the next Tab in a browser that
+   does not count Tab as activation.
 
 ### Measured (Chromium, Playwright 1.56.1, Jenkins 2.541.1, 2026-10-23)
 
@@ -1155,14 +1357,6 @@ in `script-src` instead of `'self'`, and the same markup as `srcdoc`.
   test passes in all three engines, so their computed styles list custom
   properties.
 - Every frame costs a request to the protected endpoint and one per script.
-- A field that takes focus inside the frame can end under Jenkins's sticky
-  Build bar. `scroll-margin-block` in `jenkins-look.css` keeps a focused
-  field clear of the bar for a form in the page and has no effect across the
-  frame: tabbing through 40 fields at 1280x720 in Chromium (Playwright
-  1.65.2, 2026-12-10) left 12 of them covered in the frame, with the rule
-  and without it, and none in the page with it. A fix needs the frame to
-  tell the page where focus is, which is a change to `boot.js` and
-  `host.js`.
 
 ## 14. Forms from the repository and single-file forms (Tested)
 
@@ -1407,15 +1601,15 @@ JenkinsRule on Jenkins 2.541.1, Git plugin 5.10.1, scm-api 728, git 2.43.0,
   trusted change request read its own tip.
 - A change to whom the source trusts shows up when the 10-second entry
   expires, as a push does.
-- The suite tests Rebuild through `RebuildLike`, a test action that makes
-  the plugin's two calls on a page of a build, not with the plugin: Rebuild
-  needs matrix-project, whose junit plugin (1425, from BOM 7002) needs
-  Jenkins 2.541.3, and the baseline is 2.541.1. Tested once by hand, not
-  in a suite (2026-12-10, Rebuild 338 on Jenkins 2.541.3, JenkinsRule): for
-  a build started through `buildWithParameters`, `rebuild/parameterized`
-  showed the folder's form with the old value, `rebuild/configSubmit`
-  started a build with a valid value and answered 400 with the schema's
-  reason for an invalid one. A build whose value was made in code as a
+- On 2.580 and newer the suite tests with the Rebuild plugin (344, since
+  2026-12-22), in Java and once in each browser. On 2.541.1 the Java tests use
+  `RebuildLike`, a test action that makes the plugin's two calls on a page of
+  a build, and the browser test is skipped: Rebuild needs matrix-project,
+  whose junit plugin (1425, from BOM 7002) needs Jenkins 2.541.3. For a build
+  started through `buildWithParameters`, `rebuild/parameterized` shows the
+  folder's form with the old value, and `rebuild/configSubmit` starts a build
+  with a valid value and answers 400 with the schema's reason for an invalid
+  one. By hand (2026-12-10, Rebuild 338 on Jenkins 2.541.3): a build whose value was made in code as a
   plain `StringParameterValue` got Rebuild's own text field instead of
   the form: Rebuild picks its page by the value's class, so an inline
   form gets the same (read in its source, not run).
@@ -1423,8 +1617,9 @@ JenkinsRule on Jenkins 2.541.1, Git plugin 5.10.1, scm-api 728, git 2.43.0,
 ## 15. Local preview and module types (Tested)
 
 The RFC asks for local preview and editor checking. `js/test/preview.test.mjs`
-(10 Node tests), `js/preview/preview.spec.mjs` (3 Chromium tests, no Jenkins)
-and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
+and `js/test/typecheck.test.mjs` (Node) and the specs in `js/preview/`
+(Playwright, no Jenkins) cover this section. CI runs the specs in Chromium,
+Firefox and WebKit.
 
 ### Mechanism
 
@@ -1437,7 +1632,19 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
 - It reads Jenkinsfiles and `formFrom` folders through the checker's exported
   functions (`tokenize`, `findCalls`, `splitHtml`, `readFormFolder`,
   `parseJson`, `checkSchema`), and joins the parts as `FormCode.of` does. The
-  checker and the preview keep one copy of each rule.
+  checker, the preview and `typecheck` keep one copy of each rule.
+- `splitHtml` is a second copy of `SingleFileHtml.java`, so one file of cases
+  (`src/test/resources/.../SingleFileHtmlTest/cases.json`: input, and the
+  three parts or the exact error) is read by `SingleFileHtmlTest` and by
+  `check.test.mjs`. The two disagreed before: on which of two mistakes comes
+  first, on characters that Java's `trim` and `\s` and JavaScript's count
+  differently (a no-break space, a control character), on a `$` that Java
+  matches before a line's end, and on `</ſcript` (U+017F) and `</scrıpt`,
+  which Java took for the end of a script and a browser does not. The last
+  two were the controller's mistakes. A throwaway fuzz run on 2026-12-22 fed
+  both sides 400,000 random inputs of tags, quotes, comments and such
+  characters, twice: 23,505 of the first 400,000 differed from the old Java,
+  none from the new.
 - `js/preview/schema.mjs` ports `Schema.validate` with the same keyword
   order, JSON Pointers and messages. The JSON limits come from the checker's
   `parseJson`. Differences: JavaScript regular expressions with no time
@@ -1469,16 +1676,24 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
   of the warning. A sandboxed form makes its JSON inside the frame, so the
   page never sees its argument and shows no such line.
 - `host.js` catches what a form throws while it loads and hands the Error to
-  `console.error` only, so the page script wraps that too. It reads the line
-  of the module from the stack (the frame of `/build-ui/<key>.mjs`) and posts
-  it to the server, which adds the line of the Jenkinsfile on which the
-  module's string starts, as the checker does for a syntax error, and prints
-  `Jenkinsfile:<line>`. The server gives a Jenkinsfile line only when the
-  string's lines are the module's: no backslash at a line's end, as many
-  line breaks in the source as in the value, and no line terminator that
-  only JavaScript counts (a lone `\r`, U+2028, U+2029). Otherwise it names
-  the module's line. The controller serves the module as written, without
+  `console.error` only, so the page script wraps that too. It reads the
+  module's line and column from the stack (the frame of
+  `/build-ui/<key>.mjs`) and posts them to the server, which prints
+  `Jenkinsfile:<line>`. The controller serves the module as written, without
   trimming (`FormCode.of`), so the browser counts the same lines on Jenkins.
+- A place in a module becomes a place in the Jenkinsfile through one
+  function, `sourceOffset`: the tokenizer notes where each escape made the
+  string shorter than its source. `check` (syntax errors), `typecheck` and
+  the preview's thrown errors use it, so `\n` inside quotes and a backslash
+  at a line's end no longer shift them. Before, `check` counted lines in the
+  module and named the wrong Jenkinsfile line for those.
+- `client.css` defines the `:root` variables of Jenkins 2.541.1 that
+  `jenkins-look.css`, the runtimes, the examples and the docs use, and under
+  `data-theme="dark"`, the attribute the Dark Theme plugin sets, that
+  plugin's values (652). A Node test fails when one of those files uses a
+  variable the preview lacks. Without them a form fell back to the light
+  values of `jenkins-look.css` while the page followed a dark system: white
+  text on a white field.
 - The server listens on loopback only and answers 403 to a Host header other
   than `127.0.0.1`, `localhost` or `[::1]` with its port. A loopback bind alone
   does not stop DNS rebinding.
@@ -1495,9 +1710,26 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
   another repository. `MountFor<id, Value>` maps a runtime id to its
   `runtime` type. `ui.query` has one overload per shipped provider, and the
   catch-all overload refuses those ids, so their arguments stay checked.
+  For a wrong argument TypeScript explains both overloads; `typecheck`
+  prints the first one's reason only.
 - `pnpm typecheck` runs the TypeScript 6.0.3 compiler API with `checkJs` and
   `strict: false`. TypeScript 6 defaults to strict; with it all four example
   modules failed (implicit `any` parameters, `useState([])` typed `never[]`).
+- A module in a Jenkinsfile or a `form.html` has no file for TypeScript to
+  read, so `typecheck` gives the compiler a virtual one next to the real
+  file, named `<file>#<n>.mjs`, which holds the text the checker extracted.
+  It puts `/** @type {import("...").MountFor<"<runtime>">} */` in front of
+  the default export, or of the function or variable that export names,
+  unless the module types it itself, and maps each error back. A module
+  whose text Groovy makes (a variable, a method call, a GString) gets a
+  warning, and a run that checked no module exits 1, so a green CI step
+  cannot hide that nothing was read.
+- The types follow the forms people write: the examples and the recipes of
+  the docs must pass (`typecheck.test.mjs`). For that, `enum`, `const`,
+  `default` and `examples` in `JsonSchema` are `any`, since a union with
+  `boolean` refused `schema.properties[x].enum.map(...)`, and the object an
+  Alpine `data` factory returns has `this` of type `any`, because Alpine adds
+  its own members to it.
 
 ### Measured (2026-10-27, Node 24.22.1, Chromium from Playwright 1.56.1)
 
@@ -1508,18 +1740,30 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
 - Under the preview's CSP, `new Function()` in a module threw, the page
   listed `script-src blocked eval`, and the server logged the report.
 
+### Measured (2026-12-22, Chromium, Jenkins 2.541.1)
+
+- One `schema-form` parameter and `examples/reference.Jenkinsfile`, on a
+  local Jenkins and in the preview, light and with the Dark Theme plugin's
+  stylesheet: font size, colour, background, border, radius, padding, height
+  and weight of the input, select, textarea, fieldset and label are equal.
+  Before the variables, text was 15 px against 14 px. The column stays
+  narrower (691 px against 780 px in a 1200 px window). The same variables
+  in Jenkins 2.580.3 differ in border width and colour, alert backgrounds
+  and the table radius.
+- `typecheck` on the 14 modules of the examples and the docs took 2.3 s.
+
 ### Limits
 
-- The preview loads no Jenkins stylesheet and shows `uiParameter` forms only;
+- The preview loads no stylesheet of Jenkins itself, so its classes
+  (`jenkins-table`) have no style, and shows `uiParameter` forms only;
   `ui.job` is `preview`.
 - The value check takes the data file's `gitRefs` answers for the job's
   repository: a ref missing from a fixture that lists only some refs is
-  refused here and accepted on Jenkins. Its `pattern` can disagree with
+  refused here and accepted on Jenkins, and the message says so. Its `pattern` can disagree with
   Java's on syntax that only one of them accepts.
-- No test compares the preview's split with `SingleFileHtml` on the same
-  input. Both follow the rules in section 14, and the checker tests pin the
-  JavaScript side.
-- Only Chromium ran the browser tests.
+- `typecheck` reads no markup, no `html` template attributes and no Alpine
+  expressions, and takes `ui.value` for `any` unless the module names a
+  value type.
 
 ## 16. gitRefs, Git Parameter parity and other plugins (Tested)
 
@@ -1761,7 +2005,8 @@ quickly and shows them live, for example a cluster's state on a deploy form.
 | Who may read | Anyone with Overall/Read, which the query endpoint already checks. With *Visible to* (`visibleTo`, also on an ArgoCD server) set to the full name of a folder or job: only people with Item/Read on it (below) | Without the field a source is as visible as Jenkins itself, and on a role-based controller nothing else is: the day an admin adds a source for one team's form, every user could read that team's data. The settings page says who can query, and the projection is how an admin keeps fields out |
 | Projection | `items`: a JSON Pointer to a list; `fields`: lines of `name = /json/pointer`, where a `*` segment takes every element of an array. Without `items`, an answer that is an array is the list (a pointer cannot name the answer itself: `/` is the key ""), and any other answer gives one object (Tested: `HttpDataSourceTest`). Without `fields` the whole answer goes back | Keeps fields such as a pod's environment out of the browser. Nothing is evaluated |
 | ID clashes | A provider's ID beats a configured source's, and the settings page flags the clash. Of two sources with one ID, or two ArgoCD servers with one name, the first answers. The settings page refuses to save such a pair (`FormException`, before anything is set) and shows the error under the ID or name of a saved pair; a setter cannot refuse, so Configuration as Code and a file on disk get one WARNING per list when they are set or loaded (Tested: `DataSourcesTest`, `ArgoCdAppProviderTest`) | A source can never take over `jenkinsRuns` |
-| Settings that cannot work | The settings page shows an error under the field and saves anyway, and Configuration as Code checks nothing. After Jenkins has loaded its jobs (`@Initializer(after = JOB_LOADED)`, not fatal), `BuildUiConfiguration` logs one WARNING per source or server with an invalid URL template or body, a credential ID that is missing, or a *Visible to* that names no folder or job. A message names the problem and the credential ID, never the URL or the body. Patterns, fields and the kind of the credential are not checked, and a save or a reload of the YAML logs nothing (Tested: `SettingsAtStartTest`, which fails when the check runs before the jobs are loaded) | A refused apply at boot keeps Jenkins from starting, so a source that cannot work is logged, not refused. The check waits for the jobs because *Visible to* names one of them |
+| Settings that cannot work | The settings page shows an error under the field and saves anyway, and Configuration as Code checks nothing. After Jenkins has loaded its jobs (`@Initializer(after = JOB_LOADED)`, not fatal), `BuildUiConfiguration` logs one WARNING per source or server whose settings make every query fail: no ID or a provider's, an invalid URL template, body, pattern or pointer, a credential that is missing or that the source cannot send (since 2026-12-22 also the ID, the patterns, the pointers and the kind of the credential: with Configuration as Code nobody sees the page's checks), or a *Visible to* that names no folder or job. A message names the problem and the credential ID, never the URL or the body. A save or a reload of the YAML logs nothing (Tested: `SettingsAtStartTest`, which fails when the check runs before the jobs are loaded) | A refused apply at boot keeps Jenkins from starting, so a source that cannot work is logged, not refused. The check waits for the jobs because *Visible to* names one of them |
+| Test button (C14, 2026-12-22) | `f:validateButton` on each source and ArgoCD server: a `POST`, Overall/Administer, one request, past the cache, the shared call and the failure memory, nothing logged. It shows status, time and the projected answer (20 entries or lines, 2000 characters, escaped), or the message a form gets with the causes the log gets, scrubbed the same way. It tests the values on the page, not the saved source. Placeholders get values from *Test arguments* (`name = value` lines, as in the two fields above it) and an ArgoCD server from *Test application*; neither is stored, because a sample is not part of the source and would end up in every JCasC export. A missing value is an error that names it, never a made-up sample (Tested: `TestButtonTest`, `js/e2e/settings.spec.mjs`) | The security role asked in 2026-12 for a test of the saved source by ID. Rejected: a save opens the source to everyone with Overall/Read at once, so the first look at which fields leave Jenkins would come after they were readable, and an edit of a working source could be tested only by breaking it for its forms. What that condition protects holds: the credential is a stored one named by its ID, and an administrator can already save any URL and query it (and run Groovy), so the button reaches nothing new. The rule that no provider takes a URL from the browser is about `/build-ui/query`, which everyone with Overall/Read can call |
 | Shared plumbing | `HttpJson` (`GET` or `POST` with an optional JSON body and client certificate, a 15 s bound on the whole exchange, a 2 MiB cap, no redirects, Jenkins's proxy settings) and `AnswerCache` (time-limited, at most 1000 entries) serve `argoCdApp` and configured sources. Both stay package-private | One tested copy of the risky code. Not public API until another plugin needs it |
 | Live data | `ui.watch(id, args, onAnswer, { every })` calls `onAnswer(answer, null)` or `onAnswer(undefined, error)` now and then every `every` ms (default 10 s, at least 5 s). It waits while the page is hidden, doubles the wait after each failure up to 5 minutes, and stops when its returned function runs or the form goes away. It is built on `ui.query`, in `host.js` and in the sandbox frame | Polling through Jenkins keeps the permission check and the cache, so many viewers cost the upstream one call per cache period. Server push (SSE, WebSocket) would hold a request thread per viewer |
 | Discovery | `ui.query('dataSources')` answers `{ providers, argoCdServers }`: the IDs a form can query and the names of the ArgoCD servers | A form shows live data where it is configured and stays quiet elsewhere |
@@ -1878,7 +2123,11 @@ A real Kubernetes API server was not tried.
   `cacheSeconds: 0`.
 - The 20 s wait and the limit of 50 waiting requests protect request
   threads, not the other server: a form can still ask for many different
-  arguments.
+  arguments, hundreds a second, unless the administrator sets *Calls per
+  minute* ("Calls to other servers" below).
+- The 1000 entries of the answer cache are shared by all sources. A form
+  that walks arguments pushes other sources' answers out, which then cost a
+  call again. *Calls per minute* on the walked source bounds that too.
 - Patterns are Java regular expressions the admin writes. Values are
   capped at 200 characters before matching.
 
@@ -2047,8 +2296,9 @@ configured source make:
   message can quote the URL, so each URL in that text loses its user part
   (`GitRefsProvider.withoutUserInfo`) and its query; all text is one line
   (Tested: `SharedCallsTest`, `DataSourcesTest`).
-- An answer about one request is no outage: ArgoCD's 404 for an
-  application and a source's 4xx (other than 401, 403, 407 and 429) go to
+- An answer about one request is no outage: ArgoCD's 404 or 403 for an
+  application (asked without a project, it answers 403 for one that does not
+  exist too; Fact: `getAppEnforceRBAC` in Argo CD 2.14.0 and 3.2.0) and a source's 4xx (other than 401, 403, 407 and 429) go to
   the browser and to FINE, and count as an answer of the server (Tested:
   `ArgoCdAppProviderTest`, `DataSourcesTest`). Limit: a source that
   answers 5xx for one argument and 200 for others can log a WARNING and an
@@ -2059,6 +2309,39 @@ configured source make:
 - `/build-ui/query` itself answers at most 100 queries at a time, half of
   the pool, for a provider of another plugin that waits without a limit
   of its own (Tested: `QueryLimitTest`).
+
+- *Calls per minute* (`callsPerMinute`) on a data source and an ArgoCD
+  server, 0 by default, which is no limit (C8, built 2026-12-22). What was
+  left without it: every argument value is a key of its own, so single
+  flight, the cache and the failure memory hold back a form that repeats a
+  question and not one that walks names. Measured with one page in one
+  browser whose form keeps 50 queries going, Jenkins 2.541.1, Chromium,
+  10 s each (`js/lab/upstream-load.mjs`):
+
+  | Upstream answers | Calls without a limit | With a limit of 60 |
+  |---|---|---|
+  | at once | 5521 (550 a second) | 60, then 503 |
+  | after 200 ms | 300 | not measured apart: the first run had used up the minute |
+
+  A second run on a busier machine made 3114 calls to the fast upstream.
+  Another source answered 200 while the first was at its limit. One page never came near 25 waiting requests, because the browser opens
+  six connections, so the limits on waiting requests turned nobody away.
+  Only new calls count: an answer from the cache, a joined call and a
+  remembered failure are free. Each source has its own count, so one at its
+  limit does not touch another. One signed-in user gets at most half, as
+  with the places for waiting requests, or a loop on one person's page would
+  turn everyone else away. Over the limit a query gets 503 with a sentence
+  that names the source and the limit; nothing was asked, so it is not
+  remembered or logged as a failure, and `ui.watch` asks again later. The
+  count is a sliding minute in `SharedCalls`. Rejected: a limit that is on
+  by default. The right number is the upstream's, and a dashboard of 40
+  cards that refresh every 10 s makes 240 calls a minute in good faith.
+  Rejected: at most N calls in flight per source (the review's proposal):
+  the browser holds one page to six already, and a fast upstream gets its
+  550 a second from those. Tested:
+  `SharedCallsTest.aLimitPerMinuteStopsAFormThatWalksArgumentsAndNobodyElse`,
+  `DataSourcesTest.aSourceWithALimitPerMinuteTurnsAwayAFormThatLoopsAndLeavesOtherSourcesAlone`,
+  `ArgoCdAppProviderTest.aLimitPerMinuteHoldsForAServerToo`.
 
 Rejected: one limit on all queries (the first version, for one evening).
 It counted cached answers and `jenkinsRuns`, so forms that waited on one

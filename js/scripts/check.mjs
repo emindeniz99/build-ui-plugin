@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { build } from 'esbuild';
-import { validate } from '../preview/schema.mjs';
+import { equal, matchesType, validate } from '../preview/schema.mjs';
 
 export const contract = JSON.parse(readFileSync(
   new URL('../../src/main/resources/io/jenkins/plugins/buildui/contract.json', import.meta.url), 'utf8'));
@@ -174,12 +174,22 @@ const SLASHY_AFTER = new Set(['return', 'case', 'in', 'assert']);
 const SIMPLE_ESCAPES = { b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', '\\': '\\', "'": "'", '"': '"', $: '$' };
 const OPERATORS = new Set(['+', '.', '?', '*', '-', '[', '|', '&']);
 const CONTINUES = new Set([',', ':', '=', '+', '-', '*', '/', '%', '.', '?', '|', '&', '<', '>', '!', '~', '^']);
-const lineOf = (src, offset) => src.slice(0, offset).split('\n').length;
-const columnOf = (src, offset) => offset - src.lastIndexOf('\n', offset - 1);
+export const lineOf = (src, offset) => src.slice(0, offset).split('\n').length;
+export const columnOf = (src, offset) => offset - src.lastIndexOf('\n', offset - 1);
 /** The offset in the source of character `at` of a string token's value; each escape makes the value shorter than its source. */
-const sourceOffset = (token, at) => {
+export const sourceOffset = (token, at) => {
   const [index, offset] = token.shifts.findLast(([i]) => i <= at) ?? [0, token.contentStart];
   return offset + at - index;
+};
+/** The offset of a line and column of a module's text, both from 1. JavaScript also ends a line at a lone \r, U+2028 and U+2029. */
+export const offsetAt = (text, line, column) => {
+  const starts = [0, ...Array.from(text.matchAll(/\r\n|[\n\r\u2028\u2029]/g), (m) => m.index + m[0].length)];
+  return starts[line - 1] + column - 1;
+};
+/** How messages name a call: uiParameter 'DEPLOY', uiPanel 'Smoke test'. */
+export const labelOf = (call) => {
+  const name = call.args.name?.value || call.args.title?.value;
+  return name ? `${call.name} '${name}'` : call.name;
 };
 
 // ---- checks -------------------------------------------------------------
@@ -187,7 +197,7 @@ const sourceOffset = (token, at) => {
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 // Keywords an author reaches for to say "required when"; the list of supported keywords alone does not say what to do instead.
-const CONDITIONAL = ['if', 'then', 'else', 'oneOf', 'anyOf', 'allOf', 'not', 'dependentRequired'];
+const CONDITIONAL = ['if', 'then', 'else', 'anyOf', 'allOf', 'not', 'dependentRequired'];
 
 // What the list of supported keywords says. title and description come first among the annotations: schema-form
 // draws them as a field's label and help, and an author who does not know them gets raw property names.
@@ -210,12 +220,14 @@ function keywordDistance(a, b) {
 // The supported keyword or annotation an unknown one was most likely meant to be, or undefined: the nearest ignoring
 // case, within 1 edit for up to five characters and 2 for longer; validation keywords win a tie. Schema.suggest is
 // the same rule, so both tools guess alike.
+// An x- keyword is compared with this plugin's own only: any other x- name is the author's.
 export function suggestKeyword(keyword) {
   const key = keyword.toLowerCase();
+  const known = key.startsWith('x-') ? contract.schemaExtensions : [...contract.schemaValidations, ...contract.schemaAnnotations];
   let best;
   const bound = key.length <= 5 ? 1 : 2;
   let bestDistance = bound + 1;
-  for (const candidate of [...contract.schemaValidations, ...contract.schemaAnnotations]) {
+  for (const candidate of known) {
     // The distance is at least the difference in length; skipping such a candidate keeps a very long key
     // from building a table per candidate.
     if (Math.abs(key.length - candidate.length) > bound) continue;
@@ -225,9 +237,93 @@ export function suggestKeyword(keyword) {
   return best;
 }
 
+const SHOW_IF_SHAPE = 'x-show-if must be an object such as {"environment": "production"} or {"environment": ["staging", "production"]}';
+const ENUM_FROM_SHAPE = 'x-enum-from must be an object with "query", such as {"query": "versions", "args": {"service": "{service}"}, "value": "/name"}';
+const isScalar = (v) => v === null || ['string', 'number', 'boolean'].includes(typeof v);
+
+/** Whether a property with this schema can have the value, going by its type and its list of choices only. */
+function canHave(schema, value) {
+  if (!isObject(schema)) return true;
+  const types = [].concat(schema.type ?? []);
+  if (types.length && types.every((t) => contract.schemaTypes.includes(t)) && !matchesType(types, value)) return false;
+  if (Array.isArray(schema.enum) && !schema.enum.some((e) => equal(e, value))) return false;
+  if ('const' in schema && !equal(schema.const, value)) return false;
+  return !Array.isArray(schema.oneOf) || schema.oneOf.some((choice) => isObject(choice) && equal(choice.const, value));
+}
+
+/** What is wrong with an x-show-if on the property `name` of `properties`, or on one of its choices; null when nothing is. */
+function showIfError(rule, properties, name) {
+  if (!isObject(rule) || Object.keys(rule).length === 0
+      || Object.values(rule).some((want) => (Array.isArray(want) ? want.length === 0 || !want.every(isScalar) : !isScalar(want)))) return SHOW_IF_SHAPE;
+  for (const [key, want] of Object.entries(rule)) {
+    if (key === name || !Object.hasOwn(properties, key)) return `x-show-if names '${key}', which is not another property next to it`;
+    const never = [].concat(want).find((w) => !canHave(properties[key], w));
+    if (never !== undefined) return `x-show-if waits for ${JSON.stringify(never)}, a value that '${key}' cannot have`;
+  }
+  return null;
+}
+
+/** What is wrong with the x-enum-from of the property `name`, or null. */
+function enumFromError(schema, properties, name) {
+  const from = schema['x-enum-from'];
+  if (!isObject(from) || typeof from.query !== 'string' || from.query === '') return ENUM_FROM_SHAPE;
+  const other = Object.keys(from).find((key) => !['query', 'args', 'items', 'value', 'label'].includes(key));
+  if (other) return `x-enum-from has no '${other}'; it takes query, args, items, value and label`;
+  for (const key of ['items', 'value', 'label']) {
+    if (key in from && !(typeof from[key] === 'string' && (from[key] === '' || from[key].startsWith('/')))) {
+      return `${key} of x-enum-from must be a JSON Pointer such as "/name"`;
+    }
+  }
+  const args = from.args ?? {};
+  if (!isObject(args) || Object.values(args).some((v) => v === null || !isScalar(v))) return 'args of x-enum-from must be an object of strings, numbers and booleans';
+  for (const arg of Object.values(args).filter((v) => typeof v === 'string')) {
+    for (const [, key] of arg.matchAll(/\{([^{}]*)\}/g)) {
+      if (key === name || !Object.hasOwn(properties, key)) return `args of x-enum-from name '{${key}}', which is not another property next to it`;
+      if (['array', 'object'].includes(properties[key]?.type)) return `args of x-enum-from name '{${key}}', which is an array or an object`;
+    }
+    if (/[{}]/.test(arg.replace(/\{[^{}]*\}/g, ''))) return 'args of x-enum-from have a brace that is not part of a {property}';
+  }
+  if (!['string', 'integer', 'number'].includes(schema.type)) return 'x-enum-from needs "type": "string", "integer" or "number" next to it';
+  const both = ['enum', 'const', 'oneOf'].find((key) => key in schema);
+  return both ? `x-enum-from and ${both} both give the choices; keep one` : null;
+}
+
+const SHOW_IF_PLACE = 'x-show-if belongs on a property, or on a choice in its oneOf';
+
+/** Checks the entries of a oneOf. `beside` is undefined where a condition has no properties next to it to look at. */
+function checkChoices({ oneOf, type }, at, reportAt, path, beside) {
+  oneOf.forEach((choice, i) => {
+    // Only the value at fault has a key to point at; a choice itself is an entry of an array.
+    const report = (message, key) => reportAt('error', `schema at ${at}/oneOf/${i}: ${message}`, key ? [...path, null, key] : path);
+    if (!isObject(choice) || !('const' in choice)) {
+      report('a choice in oneOf must be an object with "const"; the subset has no other use of oneOf');
+      return;
+    }
+    const other = Object.keys(choice).find((key) => !['const', 'title', '$comment'].includes(key) && !key.startsWith('x-'));
+    if (other) report(`a choice in oneOf takes const, title and x-show-if, not '${other}'`, other);
+    if ('title' in choice && typeof choice.title !== 'string') report('title must be a string', 'title');
+    if (!canHave({ type }, choice.const)) report(`the choice ${JSON.stringify(choice.const)} does not have the type of its field`, 'const');
+    if (oneOf.slice(0, i).some((earlier) => isObject(earlier) && equal(earlier.const, choice.const))) {
+      report(`oneOf lists ${JSON.stringify(choice.const)} twice; give one choice a list of values in x-show-if instead`, 'const');
+    }
+    for (const key of Object.keys(choice)) {
+      if (extensionTypo(key)) report(`keyword '${key}' is not supported (did you mean '${extensionTypo(key)}'?)`, key);
+    }
+    if ('x-show-if' in choice) {
+      const problem = beside ? showIfError(choice['x-show-if'], beside.properties, beside.name) : SHOW_IF_PLACE;
+      if (problem) report(problem, 'x-show-if');
+    }
+  });
+}
+
+/** The keyword of this plugin that an unknown x- name most likely misspells, or undefined. */
+const extensionTypo = (key) => (key.startsWith('x-') && !contract.schemaExtensions.includes(key) ? suggestKeyword(key) : undefined);
+
 // Mirrors Schema.check in the controller, which rejects these when the job is configured.
 // reportAt(level, message, path) also gets the keys from the root to the keyword at fault, for keyOffsets().
-export function checkSchema(schema, at, reportAt, path = []) {
+// `beside` is { properties, name, items } for the property `name` of `properties`, or for its items: what x-show-if and
+// x-enum-from may name.
+export function checkSchema(schema, at, reportAt, path = [], beside = undefined) {
   if (typeof schema === 'boolean') return;
   const where = `schema${at ? ' at ' + at : ''}`;
   if (!isObject(schema)) {
@@ -247,6 +343,15 @@ export function checkSchema(schema, at, reportAt, path = []) {
         report('error', `${where}: x-git-repository needs x-git-ref next to it`);
       }
     }
+    if (key === 'x-show-if') {
+      const problem = beside && !beside.items ? showIfError(value, beside.properties, beside.name) : SHOW_IF_PLACE;
+      if (problem) report('error', `${where}: ${problem}`);
+    }
+    if (key === 'x-enum-from') {
+      const problem = beside && !beside.items ? enumFromError(schema, beside.properties, beside.name) : 'x-enum-from belongs on a property';
+      if (problem) report('error', `${where}: ${problem}`);
+    }
+    if (extensionTypo(key)) report('error', `${where}: keyword '${key}' is not supported (did you mean '${extensionTypo(key)}'?)`);
     if (contract.schemaAnnotations.includes(key) || key.startsWith('x-')) continue;
     if (!contract.schemaValidations.includes(key)) {
       // A likely typo gets its fix instead of the list of keywords, which hid it (Schema.compile words it alike).
@@ -256,8 +361,8 @@ export function checkSchema(schema, at, reportAt, path = []) {
         continue;
       }
       report('error', `${where}: keyword '${key}' is not supported; ${SUPPORTED}`
-        + (CONDITIONAL.includes(key) ? '. The subset has no conditional keyword: leave the dependent property out of the value until it is valid,'
-          + ' so that required refuses the value, or check it in the Pipeline' : ''));
+        + (CONDITIONAL.includes(key) ? '. For a condition put x-show-if on a property: it is shown, and required if required names it,'
+          + ' only while the properties next to it have the values you give. On a choice in oneOf, x-show-if allows the choice only then' : ''));
       continue;
     }
     if (key === 'type') {
@@ -266,13 +371,19 @@ export function checkSchema(schema, at, reportAt, path = []) {
       }
     } else if (key === 'enum') {
       if (!Array.isArray(value) || value.length === 0) report('error', `${where}: enum must be a non-empty array`);
+    } else if (key === 'oneOf') {
+      if (!Array.isArray(value) || value.length === 0) report('error', `${where}: oneOf must be a non-empty array of choices, each {"const": value, "title": "label"}`);
+      else if ('enum' in schema) report('error', `${where}: enum and oneOf both list the choices; keep one`);
+      else checkChoices(schema, at, reportAt, here, beside);
     } else if (key === 'required') {
       if (!Array.isArray(value) || value.some((n) => typeof n !== 'string')) report('error', `${where}: required must be an array of names`);
     } else if (key === 'properties') {
       if (!isObject(value)) report('error', `${where}: properties must be an object`);
-      else for (const [name, sub] of Object.entries(value)) checkSchema(sub, `${at}/properties/${name}`, reportAt, [...here, name]);
+      else for (const [name, sub] of Object.entries(value)) {
+        checkSchema(sub, `${at}/properties/${name}`, reportAt, [...here, name], { properties: value, name });
+      }
     } else if (key === 'items' || key === 'additionalProperties') {
-      checkSchema(value, `${at}/${key}`, reportAt, here);
+      checkSchema(value, `${at}/${key}`, reportAt, here, key === 'items' && beside ? { ...beside, items: true } : undefined);
     } else if (key === 'pattern') {
       if (typeof value !== 'string') report('error', `${where}: pattern must be a string`);
       else if (value.length > contract.maxPatternLength) report('error', `${where}: pattern is longer than ${contract.maxPatternLength}`);
@@ -408,6 +519,7 @@ function checkDefault(schema, value, name, report) {
 const NEVER_SETS = 'the module never mentions setValue, so the form always submits the default;'
   + ' call ui.setValue(next) when the user changes a field. If a helper calls it, ignore this warning';
 
+/** Reports what esbuild finds in a module; reportAt gets the message and the offset of a syntax error in the module's text. */
 async function checkModule(text, report, reportAt) {
   const imports = [];
   let result;
@@ -427,7 +539,9 @@ async function checkModule(text, report, reportAt) {
     });
   } catch (e) {
     for (const err of e.errors || [e]) {
-      if (err.location) reportAt('error', err.location.line, err.location.column + 1, `module: ${err.text}`);
+      const at = err.location;
+      // esbuild counts a column in bytes of UTF-8.
+      if (at) reportAt(`module: ${err.text}`, offsetAt(text, at.line, Buffer.from(at.lineText).subarray(0, at.column).toString().length + 1));
       else report('error', `module: ${err.text || err.message}`);
     }
     return;
@@ -442,8 +556,11 @@ async function checkModule(text, report, reportAt) {
 }
 
 const HANDLER = /^on[a-z]+$/i;
-const SRC = /(?:^|[\s/])src(?:\s*=|[\s/]|$)/i;
-const MODULE_TYPE = /(?:^|[\s/])type\s*=\s*(?:"\s*module\s*"|'\s*module\s*'|module(?=[\s/]|$))/i;
+// What \s means to the controller's Java; JavaScript's \s takes a no-break space and more.
+const WS = String.raw`[ \t\n\v\f\r]`;
+const SEPARATOR = String.raw`[ \t\n\v\f\r/]`;
+const SRC = new RegExp(`(?:^|${SEPARATOR})src(?:${WS}*=|${SEPARATOR}|$)`, 'i');
+const MODULE_TYPE = new RegExp(`(?:^|${SEPARATOR})type${WS}*=${WS}*(?:"${WS}*module${WS}*"|'${WS}*module${WS}*'|module(?=${SEPARATOR}|$))`, 'i');
 // Elements whose content HTML reads as text up to their end tag, while inside SVG or MathML the
 // same content is markup. The handler check reads it as markup and refuses a tag or comment that
 // hides the end tag, so both readings see the same tags. Mirrors SingleFileHtml.java.
@@ -451,6 +568,8 @@ const TEXT_ELEMENTS = ['textarea', 'title', 'noscript', 'iframe', 'noembed', 'no
 
 const isSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\f' || c === '\r';
 const isLetter = (c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+/** Whether the controller takes a text for missing (Util.fixEmptyAndTrim): Java's trim removes U+0000 to U+0020 only. */
+export const blank = (s) => s == null || /^[\0- ]*$/.test(s);
 const asciiLower = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 const hiddenEnd = (what, name) => `${what} has </${name} inside a tag or comment; a browser ends the <${name}> there`
   + ' and reads what follows as markup, so move it out of the tag or comment';
@@ -514,29 +633,37 @@ function tag(html, at, start) {
 }
 
 /**
- * The on*= attributes of the start tags a browser reads in html, and the name
- * of a text element whose end tag a tag or comment hides ({ handlers, hidden }).
- * HTML ends a text element at the first </name followed by a space, '/' or
- * '>'; each name's search only moves forward, so the scan stays linear.
+ * What the controller refuses in the markup that is left, as messages in its
+ * order: on*= attributes of the start tags a browser reads, a CDATA section,
+ * and a text element whose end tag a tag or comment hides. HTML ends a text
+ * element at the first </name followed by a space, '/' or '>'; each name's
+ * search only moves forward, so the scan stays linear.
  */
-function scanHandlers(html, textElements) {
-  const ends = new Map(); // name -> { end, searched, open }
-  const handlers = [];
+function markupErrors(html, what) {
+  const ends = new Map(TEXT_ELEMENTS.map((name) => [name, { end: -1, searched: 0, open: false }]));
+  const errors = [];
+  let cdata = false;
   let i = 0;
   while (i < html.length) {
     const lt = html.indexOf('<', i);
     if (lt < 0) break;
     const c = construct(html, lt);
+    // HTML ends this "comment" at the first '>'; SVG and MathML read text up to "]]>", so what
+    // follows could be markup this check never sees.
+    if (c.cdata && !cdata) {
+      cdata = true;
+      errors.push(`${what} has a <![CDATA[ section; a browser reads it as a comment in HTML and as text inside <svg> and <math>,`
+        + ' so write the text without it');
+    }
     const end = c.end < 0 ? html.length : c.end;
     for (const [name, e] of ends) {
       if (!e.open) continue;
       if (e.end <= lt) e.open = false;
-      else if (e.end < end) return { handlers, hidden: name };
+      else if (e.end < end) return [...errors, hiddenEnd(what, name)];
     }
-    if (c.handler) handlers.push(c.handler);
-    if (c.startTag && textElements.includes(c.startTag)) {
-      const e = ends.get(c.startTag) ?? { end: -1, searched: 0, open: false };
-      ends.set(c.startTag, e);
+    if (c.handler) errors.push(`${what} uses the inline handler ${c.handler}=; Jenkins's CSP blocks it, attach the handler in the module`);
+    const e = ends.get(c.startTag);
+    if (e) {
       if (e.end < end && e.searched < html.length) {
         e.end = -1;
         for (let j = Math.max(end, e.searched); (j = html.indexOf('</', j)) >= 0; j += 2) {
@@ -552,7 +679,7 @@ function scanHandlers(html, textElements) {
     }
     i = end;
   }
-  return { handlers, hidden: null };
+  return errors;
 }
 
 /**
@@ -561,23 +688,20 @@ function scanHandlers(html, textElements) {
  * rest stays html. A script ends at the first </script and a style at the first
  * </style, as in HTML. Comments and tags are read as the HTML tokenizer reads
  * them, and the html that is left is checked for inline handlers. Returns
- * { module, moduleStart, html, css, errors }.
+ * { module, moduleStart, html, css, errors }; the controller stops at the first error.
  */
 export function splitHtml(html, what) {
-  const scriptErrors = [];
-  const handlerErrors = [];
+  const errors = [];
   let module = null;
   let moduleStart = -1;
   const css = [];
   let rest = '';
-  let cdata = false;
   let i = 0;
   while (i < html.length) {
     const lt = html.indexOf('<', i);
     if (lt < 0) { rest += html.slice(i); break; }
     rest += html.slice(i, lt);
     const c = construct(html, lt);
-    if (c.cdata) cdata = true;
     // The text ends inside a tag; the browser drops it.
     if (c.end < 0) { rest += html.slice(lt); break; }
     const name = c.startTag;
@@ -585,7 +709,7 @@ export function splitHtml(html, what) {
     // rest ends with a '<' read as text exactly when one stands right before this tag
     // (reading rest itself would flatten the string on every element).
     if (html[lt - 1] === '<') {
-      scriptErrors.push(`${what} has a '<' right before <${name}>; taking the element out would join it`
+      errors.push(`${what} has a '<' right before <${name}>; taking the element out would join it`
         + ' to the text after the element, so write it as &lt;');
     }
     const gt = c.end - 1;
@@ -593,42 +717,31 @@ export function splitHtml(html, what) {
     const closeRe = new RegExp(`</${name}`, 'ig');
     closeRe.lastIndex = gt + 1;
     const close = closeRe.exec(html)?.index ?? -1;
-    if (close < 0) { scriptErrors.push(`${what} has a <${name}> without </${name}>`); break; }
+    if (close < 0) { errors.push(`${what} has a <${name}> without </${name}>`); break; }
     const content = html.slice(gt + 1, close);
     const closeEnd = html.indexOf('>', close);
     i = closeEnd < 0 ? html.length : closeEnd + 1;
     if (name === 'style') { css.push(content); continue; }
     const attributes = startTag.slice('<script'.length, -1);
     if (SRC.test(attributes)) {
-      scriptErrors.push(`${what} has a <script src=...>; a form loads no other code, put the code in the module script`);
+      errors.push(`${what} has a <script src=...>; a form loads no other code, put the code in the module script`);
     } else if (!MODULE_TYPE.test(attributes)) {
-      scriptErrors.push(`${what} has a <script> without type="module"; Jenkins's CSP blocks inline scripts,`
+      errors.push(`${what} has a <script> without type="module"; Jenkins's CSP blocks inline scripts,`
         + ' so write the form\'s code as one <script type="module"> that exports default function mount');
     } else if (module !== null) {
-      scriptErrors.push(`${what} has more than one <script type="module">; a form has one module`);
+      errors.push(`${what} has more than one <script type="module">; a form has one module`);
     } else {
       module = content;
       moduleStart = gt + 1;
     }
   }
-  // HTML ends this "comment" at the first '>'; SVG and MathML read text up to "]]>", so what
-  // follows could be markup the handler check below never sees.
-  if (cdata) {
-    scriptErrors.push(`${what} has a <![CDATA[ section; a browser reads it as a comment in HTML and as text inside <svg> and <math>,`
-      + ' so write the text without it');
-  }
-  const scan = scanHandlers(rest, TEXT_ELEMENTS);
-  for (const name of scan.handlers) {
-    handlerErrors.push(`${what} uses the inline handler ${name}=; Jenkins's CSP blocks it, attach the handler in the module`);
-  }
-  if (scan.hidden) handlerErrors.push(hiddenEnd(what, scan.hidden));
-  const blank = (s) => s === null || s.trim() === '';
+  errors.push(...markupErrors(rest, what));
   return {
     module: blank(module) ? null : module,
     moduleStart,
     html: blank(rest) ? null : rest,
     css: css.length && !blank(css.join('\n')) ? css.join('\n') : null,
-    errors: [...scriptErrors, ...handlerErrors],
+    errors,
   };
 }
 
@@ -703,7 +816,7 @@ export function readFormFolder(root, rel) {
       errors.push({ file, message: `larger than ${limit / 1024} KiB; the controller refuses it` });
       text = null;
     }
-    files[file] = text === null || text.trim() === '' ? null : text;
+    files[file] = blank(text) ? null : text;
   }
   return { files, errors };
 }
@@ -734,14 +847,15 @@ async function checkFolder(root, rel, runtime, report) {
     if (parts.module !== null && mjs !== null) {
       report('error', `${rel}/form.html has a <script type="module"> and the form has form.mjs too; keep one of them`);
     }
-    if (parts.module !== null) htmlModule = { text: parts.module, line: lineOf(html, parts.moduleStart) };
+    if (parts.module !== null) htmlModule = { text: parts.module, start: parts.moduleStart };
   }
-  const moduleFile = mjs !== null ? { file: 'form.mjs', text: mjs, line: 1 } : htmlModule && { file: 'form.html', ...htmlModule };
+  const moduleFile = mjs !== null ? { file: 'form.mjs', text: mjs, start: 0 } : htmlModule && { file: 'form.html', ...htmlModule };
   const implied = !moduleFile && markup === null && schemaText !== null && runtime !== 'schema-form';
   if (implied) runtime = 'schema-form';
   if (moduleFile) {
-    await checkModule(moduleFile.text, at(moduleFile.file), (level, line, column, message) =>
-      report(level, `${rel}/${moduleFile.file}:${moduleFile.line + line - 1}:${column}: ${message}`));
+    const source = folder.files[moduleFile.file];
+    await checkModule(moduleFile.text, at(moduleFile.file), (message, offset) => report('error',
+      `${rel}/${moduleFile.file}:${lineOf(source, moduleFile.start + offset)}:${columnOf(source, moduleFile.start + offset)}: ${message}`));
   } else if (runtime !== 'schema-form') {
     report('error', `${rel} has no form.mjs and no <script type="module"> in form.html; ${NO_MODULE}`);
   }
@@ -795,7 +909,7 @@ export async function checkSource(src, { root } = {}) {
   const declares = calls.some((call) => 'repositories' in call.args);
   for (const call of calls) {
     const callLine = lineOf(src, call.start);
-    const label = `${call.name}${call.args.name?.value ? ` '${call.args.name.value}'` : call.args.title?.value ? ` '${call.args.title.value}'` : ''}`;
+    const label = labelOf(call);
     const report = (level, message, offset = call.start) =>
       problems.push({ level, line: lineOf(src, offset), column: columnOf(src, offset), message: `${label}: ${message}` });
     const field = (key) => {
@@ -884,7 +998,7 @@ export async function checkSource(src, { root } = {}) {
       markup = parts.html !== null;
       for (const message of parts.errors) report('error', message, htmlToken.start);
       if (parts.module !== null) {
-        htmlModule = { text: parts.module, base: lineOf(src, htmlToken.contentStart) + lineOf(htmlToken.value, parts.moduleStart) - 1 };
+        htmlModule = { text: parts.module, start: parts.moduleStart };
         if ('module' in call.args) report('error', 'html has a <script type="module"> and the form has module too; keep one of them', htmlToken.start);
       }
     }
@@ -915,12 +1029,11 @@ export async function checkSource(src, { root } = {}) {
       runtime = 'schema-form';
     }
     if (moduleToken) {
-      const base = lineOf(src, moduleToken.contentStart);
       await checkModule(moduleToken.value, (level, message) => report(level, message, moduleToken.start),
-        (level, line, column, message) => problems.push({ level, line: base + line - 1, column, message: `${label}: ${message}` }));
+        (message, offset) => report('error', message, sourceOffset(moduleToken, offset)));
     } else if (htmlModule) {
       await checkModule(htmlModule.text, (level, message) => report(level, message, htmlToken.start),
-        (level, line, column, message) => problems.push({ level, line: htmlModule.base + line - 1, column, message: `${label}: ${message}` }));
+        (message, offset) => report('error', message, sourceOffset(htmlToken, htmlModule.start + offset)));
     } else if (!('module' in call.args) && !formFrom && runtime !== 'schema-form' && call.name === 'uiParameter') {
       report('error', `module is required: ${NO_MODULE}`);
     }
@@ -948,7 +1061,7 @@ export async function checkSource(src, { root } = {}) {
 }
 
 const USAGE = `usage: pnpm --dir js check <Jenkinsfile> [more Jenkinsfiles]
-       node js/scripts/check.mjs <Jenkinsfile> [more Jenkinsfiles]
+       node build-ui-tools/js/scripts/check.mjs <Jenkinsfile> [more Jenkinsfiles]
 
 Checks every uiParameter and uiPanel call of each file and prints what Jenkins
 or the browser would refuse, with Jenkinsfile line numbers.

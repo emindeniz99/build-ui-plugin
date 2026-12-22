@@ -94,6 +94,8 @@ public class HttpDataSource implements Describable<HttpDataSource> {
     private String items;
     private String fields;
     private int cacheSeconds = 10;
+    /** 0, also in settings saved before it existed: no limit. */
+    private int callsPerMinute;
     /** Volatile: a rename of the item rewrites it while queries run. */
     private volatile String visibleTo;
 
@@ -190,6 +192,16 @@ public class HttpDataSource implements Describable<HttpDataSource> {
         this.cacheSeconds = Math.max(0, Math.min(3600, cacheSeconds));
     }
 
+    /** The most calls Jenkins makes to this source in one minute, for all forms together; 0 for no limit. See {@link SharedCalls}. */
+    public int getCallsPerMinute() {
+        return callsPerMinute;
+    }
+
+    @DataBoundSetter
+    public void setCallsPerMinute(int callsPerMinute) {
+        this.callsPerMinute = Math.max(0, callsPerMinute);
+    }
+
     /** The full name of a folder or job whose readers may query; null for everyone with Overall/Read. See {@link VisibleTo}. */
     public String getVisibleTo() {
         return visibleTo;
@@ -207,7 +219,11 @@ public class HttpDataSource implements Describable<HttpDataSource> {
      */
     List<String> problems() {
         List<String> out = new ArrayList<>();
-        String problem = templateProblem(url);
+        String problem = id.isEmpty() ? "it has no ID" : isProvider(id) ? "its ID is a data provider's, and the provider answers instead" : null;
+        if (problem != null) {
+            out.add(problem);
+        }
+        problem = templateProblem(url);
         if (problem != null) {
             out.add("its URL template is invalid (" + problem + ")");
         }
@@ -217,12 +233,28 @@ public class HttpDataSource implements Describable<HttpDataSource> {
         }
         if (credentialsId != null && credential(credentialsId) == null) {
             out.add("its credential '" + credentialsId + "' is missing");
+        } else {
+            orProblem(out, () -> auth("this source"));
         }
+        orProblem(out, () -> patternLines(patterns, slots(url, body), "this source"));
+        orProblem(out, () -> projection("this source"));
         problem = VisibleTo.problem(visibleTo);
         if (problem != null) {
             out.add(problem);
         }
         return out;
+    }
+
+    private static void orProblem(List<String> problems, Runnable check) {
+        try {
+            check.run();
+        } catch (IllegalArgumentException e) {
+            problems.add(e.getMessage());
+        }
+    }
+
+    private static boolean isProvider(String id) {
+        return ExtensionList.lookup(DataProvider.class).stream().anyMatch(p -> p.getId().equals(id));
     }
 
     DataProvider provider() {
@@ -242,42 +274,77 @@ public class HttpDataSource implements Describable<HttpDataSource> {
     JsonNode query(JsonNode args) {
         String who = "data source '" + id + "'";
         Filled filled = fill(args, who);
-        Map<String, String> wanted = fieldLines(fields, who);
-        if (items != null && !items.startsWith("/")) {
-            throw new IllegalArgumentException(who + " has a list pointer that does not start with /");
-        }
+        Map<String, String> wanted = projection(who);
         // Everything that changes the answer is in the key, so an edit in the settings never serves old answers.
         String key = id + "\n" + getMethod() + "\n" + filled.uri() + "\n" + filled.body() + "\n" + credentialsId + "\n" + header + "\n" + items + "\n" + fields;
         JsonNode cached = CACHE.get(key, cacheSeconds * 1000L);
         if (cached != null) {
             return cached;
         }
-        return HttpJson.CALLS.get(key, "asking " + who, () -> {
+        return HttpJson.CALLS.get(key, "asking " + who, callsPerMinute, () -> {
             // Someone else's call may have finished between the look above and this call.
             JsonNode meanwhile = CACHE.get(key, cacheSeconds * 1000L);
-            return meanwhile != null ? meanwhile : ask(key, filled, wanted, who);
+            if (meanwhile != null) {
+                return meanwhile;
+            }
+            // Runs on a pool thread, as SYSTEM.
+            JsonNode result = ask(filled, auth(who), wanted, who).answer();
+            if (cacheSeconds > 0) {
+                CACHE.put(key, result);
+            }
+            return result;
         });
     }
 
-    /** Runs on a pool thread, as SYSTEM. */
-    private JsonNode ask(String key, Filled filled, Map<String, String> wanted, String who) {
-        Auth auth = auth(who);
+    /** The pointers of the fields by name, once they and the list's pointer are known to be usable. */
+    private Map<String, String> projection(String who) {
+        Map<String, String> wanted = fieldLines(fields, who);
+        if (items != null && !items.startsWith("/")) {
+            throw new IllegalArgumentException(who + " has a list pointer that does not start with /");
+        }
+        return wanted;
+    }
+
+    /**
+     * For the Test button: what a form would get, from a call of its own. It
+     * goes past the cache, the shared call and the remembered failure, so the
+     * administrator sees what the server says now, and an outcome never
+     * reaches a form or the log.
+     */
+    FormValidation test(String arguments) {
+        String who = "this source";
+        return TestButton.check(() -> {
+            Set<String> missing = slots(url, body);
+            ObjectNode args = JsonNodeFactory.instance.objectNode();
+            lines(arguments, "test arguments", "name = value", who).forEach((name, value) -> {
+                missing.remove(name);
+                args.put(name, value);
+            });
+            // Every other mistake gets the message a form would get. This one is about the test, not about the source.
+            if (!missing.isEmpty() && templateProblem(url) == null) {
+                throw new IllegalArgumentException("give " + String.join(", ", missing)
+                        + " a value under Test arguments, one name = value per line");
+            }
+            Filled filled = fill(args, who);
+            Map<String, String> wanted = projection(who);
+            Auth auth = auth(who);
+            return () -> ask(filled, auth, wanted, who);
+        });
+    }
+
+    private TestButton.Got ask(Filled filled, Auth auth, Map<String, String> wanted, String who) {
         HttpJson.Answer answer = HttpJson.send(getMethod().name(), filled.uri(), filled.body(), auth.headers(), auth.tls(), who);
         if (answer.status() == 401 || answer.status() == 403) {
             throw new IllegalArgumentException(who + " refused the credential (HTTP " + answer.status() + ")");
         }
         if (answer.status() < 200 || answer.status() > 299) {
-            String message = who + " answered HTTP " + answer.status();
+            String message = who + " answered " + HttpJson.status(answer);
             // Most 4xx answers are about these arguments, such as a name the source does not have: it works.
             throw answer.status() / 100 == 4 && answer.status() != 407 && answer.status() != 429
                     ? new SharedCalls.Declined(message)
                     : new IllegalArgumentException(message);
         }
-        JsonNode result = project(HttpJson.json(answer, who), items, wanted, who);
-        if (cacheSeconds > 0) {
-            CACHE.put(key, result);
-        }
-        return result;
+        return new TestButton.Got(answer.status(), project(HttpJson.json(answer, who), items, wanted, who));
     }
 
     /** The URL, and the body a POST sends (null for GET). */
@@ -695,10 +762,8 @@ public class HttpDataSource implements Describable<HttpDataSource> {
             if (!ID.matcher(id).matches()) {
                 return FormValidation.error("Start with a letter; then letters, digits, - and _");
             }
-            for (DataProvider provider : ExtensionList.lookup(DataProvider.class)) {
-                if (provider.getId().equals(id)) {
-                    return FormValidation.error("'" + id + "' is a data provider's ID. The provider answers, never this source");
-                }
+            if (isProvider(id)) {
+                return FormValidation.error("'" + id + "' is a data provider's ID. The provider answers, never this source");
             }
             // The saved settings: Configuration as Code can hold two sources with one ID. The page refuses to save them.
             String twice = BuildUiConfiguration.twiceSource(id);
@@ -741,7 +806,7 @@ public class HttpDataSource implements Describable<HttpDataSource> {
         public FormValidation doCheckFields(@QueryParameter String value) {
             Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             if (Util.fixEmptyAndTrim(value) == null) {
-                return FormValidation.warning("Without fields, the whole answer reaches anyone with Overall/Read");
+                return FormValidation.warning("Without fields, the whole answer reaches everyone who can query this source");
             }
             return check(() -> fieldLines(value.trim(), "this source"));
         }
@@ -773,6 +838,28 @@ public class HttpDataSource implements Describable<HttpDataSource> {
         public FormValidation doCheckVisibleTo(@QueryParameter String value) {
             Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             return VisibleTo.check(value);
+        }
+
+        /**
+         * The Test button. It takes the values of the page and not the saved
+         * source: a save opens a source to everyone with Overall/Read at once,
+         * and the administrator should see which fields leave Jenkins before
+         * that. The credential is one of the stored ones, by its ID.
+         */
+        @POST
+        public FormValidation doTest(@QueryParameter String url, @QueryParameter String method, @QueryParameter String body,
+                @QueryParameter String credentialsId, @QueryParameter String header, @QueryParameter String patterns,
+                @QueryParameter String items, @QueryParameter String fields, @QueryParameter String testArguments) {
+            Jenkins.get().checkPermission(Jenkins.ADMINISTER);
+            HttpDataSource source = new HttpDataSource("", url);
+            source.setMethod(Method.POST.name().equals(method) ? Method.POST : Method.GET);
+            source.setBody(body);
+            source.setCredentialsId(credentialsId);
+            source.setHeader(header);
+            source.setPatterns(patterns);
+            source.setItems(items);
+            source.setFields(fields);
+            return source.test(testArguments);
         }
 
         @POST

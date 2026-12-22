@@ -1,11 +1,18 @@
 // Runtime "schema-form": the declarative tier. It needs no job module; it draws
 // the form from the parameter's JSON Schema and implements mount() itself.
 //
-// Widgets: enum -> select, boolean -> checkbox, number/integer -> number input,
-// string -> text input (x-widget: "textarea" for multi-line), array of enum ->
-// checkbox group, object -> fieldset. A property with
+// Widgets: enum or oneOf -> select, boolean -> checkbox, number/integer -> number
+// input, string -> text input (x-widget: "textarea" for multi-line), array of enum
+// or oneOf -> checkbox group, object -> fieldset, x-enum-from or x-git-ref ->
+// select filled by ui.query, with a text input as the way out. A property with
 // "x-show-if": { "otherField": true } (or a list of allowed values) is shown only
-// while its sibling matches, and its value is dropped while hidden.
+// while its sibling matches, and its value is dropped while hidden. On a choice of
+// oneOf the same keyword offers the choice only then. The controller reads the
+// keyword the same way (allowedChoices and holds are the preview's port of it).
+// A value that another field's change made wrong is taken out and a line under
+// the field says so; the form never picks a replacement. That goes for a choice
+// that is no longer offered, and for a value whose x-enum-from arguments changed:
+// nobody checks that one later, so it must not outlive the answer it came from.
 // The value submitted is the value shown, from the first render on: a missing
 // boolean is an unchecked box, so it becomes false, and hidden properties in the
 // initial value are dropped too.
@@ -21,53 +28,234 @@
 // inputs live in a shadow root, outside the build form, and the controller
 // checks the value.
 import { h, render } from 'preact';
-import { useId, useState } from 'preact/hooks';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import htm from 'htm';
+import { allowedChoices, equal, holds } from '../preview/schema.mjs';
 
 const html = htm.bind(h);
 
-function visible(schema, siblings) {
-  const rule = schema['x-show-if'];
-  if (!rule) return true;
-  return Object.entries(rule).every(([key, want]) =>
-    Array.isArray(want) ? want.includes(siblings?.[key]) : siblings?.[key] === want);
+const text = (value) => (typeof value === 'string' ? value : JSON.stringify(value));
+const titleOf = (properties, name) => properties[name]?.title || name;
+const labelled = ({ const: value, title }) => ({ value, label: title || text(value) });
+
+// Every choice a schema lists, or undefined when it lists none; with siblings, only those allowed next to them.
+function choicesOf(schema, siblings) {
+  if (schema?.oneOf) return (siblings ? allowedChoices(schema.oneOf, siblings) : schema.oneOf).map(labelled);
+  return schema?.enum?.map((value) => ({ value, label: text(value) }));
 }
 
-// The object as the form shows it: missing booleans false, hidden properties
-// dropped, nested objects that exist settled the same way.
-function settle(schema, value) {
+// Where a field's choices come from: its x-enum-from, or gitRefs for a string whose x-git-ref the controller checks.
+function sourceOf(schema) {
+  if (schema['x-enum-from']) return schema['x-enum-from'];
+  const kind = schema['x-git-ref'];
+  if (!kind || schema.type !== 'string' || choicesOf(schema)) return undefined;
+  const repository = schema['x-git-repository'];
+  // Newest version first for tags; 1000 is the most gitRefs lists.
+  return { query: 'gitRefs', refs: kind === 'branch' ? ['branches'] : kind === 'tag' ? ['tags'] : ['branches', 'tags'],
+    args: { limit: 1000, ...(kind === 'tag' && { sort: 'version-desc' }), ...(repository && { repository }) } };
+}
+
+// The names in the {placeholders} of a source's arguments.
+const dependsOn = (source) => Object.values(source?.args ?? {})
+  .flatMap((arg) => (typeof arg === 'string' ? [...arg.matchAll(/\{([^{}]*)\}/g)].map((m) => m[1]) : []));
+
+// The object as the form shows it: missing booleans false, hidden properties and
+// values that are not a choice (any more) dropped, nested objects that exist
+// settled the same way. notes gets a sentence per field that lost a value.
+function settle(schema, value, notes = {}) {
   const out = { ...value };
   const entries = Object.entries(schema.properties || {});
-  for (const [k, s] of entries) if (s.type === 'boolean' && out[k] === undefined) out[k] = false;
-  for (const [k, s] of entries) {
-    if (!visible(s, out)) delete out[k];
-    else if (s.type === 'object' && out[k] && typeof out[k] === 'object') out[k] = settle(s, out[k]);
+  for (const [k, s] of entries) if (s.type === 'boolean' && !s.oneOf && out[k] === undefined) out[k] = false;
+  // Dropping a value can hide a field or a choice further up, so until nothing changes.
+  for (let again = true; again;) {
+    again = false;
+    for (const [k, s] of entries) {
+      if (!Object.hasOwn(out, k)) continue;
+      const lost = [];
+      const offered = (choices, v) => choices.some((c) => equal(c.value, v)) || (lost.push(v), false);
+      const list = Array.isArray(out[k]) && choicesOf(s.items, out);
+      const choices = choicesOf(s, out);
+      if (!holds(s['x-show-if'], out)) delete out[k];
+      else if (choices && !offered(choices, out[k])) delete out[k];
+      else if (list) out[k] = out[k].filter((v) => offered(list, v));
+      else {
+        if (s.type === 'object' && out[k] && typeof out[k] === 'object') out[k] = settle(s, out[k]);
+        continue;
+      }
+      again ||= !Object.hasOwn(out, k) || lost.length > 0;
+      if (lost.length) {
+        const all = choicesOf(list ? s.items : s);
+        const names = lost.map((v) => `\u201c${all.find((c) => equal(c.value, v))?.label ?? text(v)}\u201d`).join(', ');
+        notes[k] = lost.length > 1 ? `${names} are not among these choices, so they were cleared.` : `${names} is not one of these choices, so it was cleared.`;
+      }
+    }
   }
   return out;
 }
 
 // Keeps the text being typed ("0.0" on the way to "0.05") while it still means the
 // current value; Number("0.0") is 0, and writing 0 back would erase the ".0".
-function NumberInput({ id, schema, value, onChange, need }) {
+function NumberInput({ id, schema, value, onChange, need, control }) {
   const [text, setText] = useState(value ?? '');
   const shown = text !== '' && Number(text) === value ? text : (value ?? '');
-  return html`<input id=${id} type="number" step=${schema.type === 'integer' ? 1 : 'any'} value=${shown} ...${need}
+  return html`<input id=${id} ref=${control} type="number" step=${schema.type === 'integer' ? 1 : 'any'} value=${shown} ...${need}
     onInput=${(e) => { const t = e.currentTarget.value; setText(t); onChange(t === '' ? undefined : Number(t)); }} />`;
 }
 
-function Field({ name, schema, value, onChange, required }) {
+// A select over { value, label } choices. unset is what it says while there is no value; a value that is not
+// among the choices stays, marked with `missing`, so the select never shows one value and sends another.
+function Select({ id, control, choices, value, onChange, unset, missing = '', need, describe, busy }) {
+  const own = useRef();
+  const select = control ?? own;
+  const wasUnset = useRef(false);
+  wasUnset.current ||= value === undefined;
+  // Once there, the empty option stays, so the options do not move under the person and a field can go back to none.
+  const first = wasUnset.current ? 1 : 0;
+  const all = value === undefined || choices.some((c) => equal(c.value, value)) ? choices : [{ value, label: text(value) + missing }, ...choices];
+  const index = value === undefined ? 0 : first + all.findIndex((c) => equal(c.value, value));
+  // New options leave the browser's own idea of what is selected. Write it only when it differs.
+  useLayoutEffect(() => { if (select.current.selectedIndex !== index) select.current.selectedIndex = index; });
+  return html`<select id=${id} ref=${select} ...${need} aria-describedby=${describe} aria-busy=${busy ? 'true' : undefined}
+    onChange=${(e) => onChange(all[e.currentTarget.selectedIndex - first]?.value)}>
+    ${first === 1 && html`<option value="">${unset}</option>`}
+    ${all.map((c) => html`<option value=${text(c.value)}>${c.label}</option>`)}
+  </select>`;
+}
+
+const emptyText = (required) => (required ? 'Choose\u2026' : '(none)');
+
+// What a list of choices says when none is allowed: which field to fill in first, if one is empty.
+function nothingYet(oneOf = [], siblings, properties) {
+  const first = oneOf.flatMap((c) => Object.keys(c['x-show-if'] ?? {})).find((name) => siblings[name] === undefined);
+  return first ? `Choose ${titleOf(properties, first)} first` : 'Nothing to choose';
+}
+
+const at = (doc, pointer = '') => pointer.split('/').slice(1)
+  .reduce((node, key) => node?.[key.replaceAll('~1', '/').replaceAll('~0', '~')], doc);
+
+// Two repositories, or a branch and a tag, can list one value twice.
+function once(choices) {
+  const seen = new Set();
+  return choices.filter((c) => !seen.has(c.value) && seen.add(c.value));
+}
+
+// The choices in an answer, or an Error that tells the author what the answer lacks.
+function readChoices(source, schema, answer) {
+  if (source.refs) {
+    const choices = source.refs.flatMap((list) => (answer[list] ?? []).map(({ name }) =>
+      ({ value: name, label: list === 'tags' && source.refs.length > 1 ? `${name} (tag)` : name })));
+    const total = source.refs.reduce((sum, list) => sum + (answer.total?.[list] ?? 0), 0);
+    return { choices: once(choices), cut: total > choices.length && `The list shows ${choices.length} of ${total}.` };
+  }
+  const list = at(answer, source.items);
+  if (!Array.isArray(list)) throw new Error(`the answer of ${source.query} has no list at "${source.items ?? ''}"`);
+  const choices = [];
+  for (const entry of list) {
+    const found = at(entry, source.value);
+    const value = schema.type === 'string' ? found : Number(found);
+    if (found === null || !['string', 'number', 'boolean'].includes(typeof found) || Number.isNaN(value)) {
+      throw new Error(`an entry in the answer of ${source.query} has no ${schema.type} at "${source.value ?? ''}"`);
+    }
+    const label = at(entry, source.label ?? source.value);
+    choices.push({ value: schema.type === 'string' ? String(value) : value, label: String(label ?? found) });
+  }
+  return { choices: once(choices), cut: list.length >= Number(source.args?.limit) && `The list shows the first ${list.length}.` };
+}
+
+// A field whose choices come from ui.query. The controller does not check the value against them (x-git-ref is
+// its own check), and a list can be cut, empty or fail, so a value can always be typed.
+function QueryField({ ui, id, schema, source, value, onChange, required, need, describe, siblings, properties, label }) {
+  const [state, setState] = useState({});
+  const [typing, setTyping] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [filter, setFilter] = useState('');
+  const control = useRef();
+  const refocus = useRef(false);
+  const asked = useRef(false);
+  const waitFor = dependsOn(source).find((name) => ['', null, undefined].includes(siblings[name]));
+  const args = Object.fromEntries(Object.entries(source.args ?? {}).map(([name, arg]) =>
+    [name, typeof arg === 'string' ? arg.replace(/\{([^{}]*)\}/g, (_, key) => String(siblings[key])) : arg]));
+  if (['gitRefs', 'jenkinsRuns'].includes(source.query)) args.job ??= ui.job;
+  const question = waitFor ? null : JSON.stringify([source.query, args, attempt]);
+  useEffect(() => {
+    if (question === null) return undefined;
+    const abort = new AbortController();
+    const settled = (next) => { if (!abort.signal.aborted) setState({ question, ...next }); };
+    // The first question goes out at once; later ones wait for the typing in another field to pause.
+    const timer = setTimeout(async () => {
+      try {
+        settled(readChoices(source, schema, await ui.query(source.query, args, { signal: abort.signal })));
+      } catch (e) {
+        settled({ error: e.message });
+      }
+    }, asked.current ? 300 : 0);
+    asked.current = true;
+    return () => { clearTimeout(timer); abort.abort(); };
+  }, [question]);
+
+  const loading = question !== null && state.question !== question;
+  const { choices = [], error, cut } = loading || waitFor ? {} : state;
+  const empty = !loading && !waitFor && !error && choices.length === 0;
+  const manual = typing || !!error || empty;
+  // A button that swapped the control takes the focus with it, unless the person has moved on.
+  useLayoutEffect(() => {
+    if (!refocus.current) return;
+    if (refocus.current === 'now' || document.activeElement === document.body) control.current.focus();
+    refocus.current = loading ? 'if lost' : false;
+  }, [manual, loading, typing]);
+  const swap = (next) => { refocus.current = 'now'; next(); };
+
+  const filtered = choices.length > 20;
+  const wanted = filtered ? filter.trim().toLowerCase() : '';
+  const shown = wanted ? choices.filter((c) => c.label.toLowerCase().includes(wanted) || equal(c.value, value)) : choices;
+  const status = loading ? 'Loading the choices\u2026'
+    : error ? `The choices could not be loaded, so type a value. ${error}`
+    : empty ? 'The list is empty, so type a value.'
+    : cut && !typing ? `${cut} Type a value that is not in it.`
+    : wanted && !typing ? `${shown.length} of ${choices.length} match the filter.` : '';
+  const describedBy = `${id}-status ${describe}`;
+  const field = manual
+    ? schema.type === 'string'
+      ? html`<input id=${id} ref=${control} ...${need} aria-describedby=${describedBy} value=${value ?? ''} spellcheck="false"
+          onInput=${(e) => onChange(e.currentTarget.value || undefined)} />`
+      : html`<${NumberInput} id=${id} control=${control} schema=${schema} value=${value} onChange=${onChange}
+          need=${{ ...need, 'aria-describedby': describedBy }} />`
+    : html`<${Select} id=${id} control=${control} choices=${shown} value=${value} onChange=${onChange} need=${need}
+        describe=${describedBy} busy=${loading} missing=${loading || waitFor ? '' : ' (not in the list)'}
+        unset=${waitFor ? `Choose ${titleOf(properties, waitFor)} first` : loading ? 'Loading\u2026' : emptyText(required)} />`;
+  return html`${!manual && filtered && html`<input type="search" aria-label=${`Filter ${label}`} placeholder="Filter"
+      value=${filter} onInput=${(e) => setFilter(e.currentTarget.value)} />`}
+    ${field}
+    <small id=${`${id}-status`} class="help" role="status">${status}</small>
+    <span>
+      ${error && html`<button type="button" aria-label=${`Try again to load ${label}`} onClick=${() => swap(() => setAttempt(attempt + 1))}>Try again</button>`}
+      ${!error && !empty && !waitFor && html`<button type="button" aria-label=${typing ? `Choose from the list for ${label}` : `Type a value for ${label}`}
+        onClick=${() => swap(() => setTyping(!typing))}>${typing ? 'Choose from the list' : 'Type a value'}</button>`}
+    </span>`;
+}
+
+function Field({ ui, name, schema, value, onChange, required, siblings, properties, note }) {
   // The input's own aria-required says "required" to a screen reader, so the label's word is for the eye only.
   const label = [schema.title || name, required && html`<span aria-hidden="true"> (required)</span>`];
   const legend = [schema.title || name, required && ' (required)'];
   const need = required ? { required: true, 'aria-required': 'true' } : {};
-  const help = schema.description && html`<small class="help">${schema.description}</small>`;
   // Unique per field: nested objects may repeat a key, and a label must name its own input.
   const id = useId();
-  if (schema.enum) {
+  const source = sourceOf(schema);
+  const choices = choicesOf(schema, siblings);
+  const items = schema.type === 'array' && choicesOf(schema.items, siblings);
+  // A live region has to be there before its text, so every field that can lose a value has one.
+  const said = html`<small id=${`${id}-note`} class="help" role="status">${note}</small>`;
+  const help = [(source || choices || items) && said, schema.description && html`<small class="help">${schema.description}</small>`];
+  if (source) {
     return html`<label for=${id}>${label}</label>
-      <select id=${id} ...${need} value=${value ?? ''} onChange=${(e) => onChange(schema.enum[e.currentTarget.selectedIndex])}>
-        ${schema.enum.map((option) => html`<option value=${String(option)}>${String(option)}</option>`)}
-      </select>${help}`;
+      <${QueryField} ui=${ui} id=${id} schema=${schema} source=${source} value=${value} onChange=${onChange} required=${required} need=${need}
+        describe=${`${id}-note`} siblings=${siblings} properties=${properties} label=${schema.title || name} />${help}`;
+  }
+  if (choices) {
+    return html`<label for=${id}>${label}</label>
+      <${Select} id=${id} choices=${choices} value=${value} onChange=${onChange} need=${need} describe=${`${id}-note`}
+        unset=${choices.length ? emptyText(required) : nothingYet(schema.oneOf, siblings, properties)} />${help}`;
   }
   if (schema.type === 'boolean') {
     return html`<label><input id=${id} type="checkbox" checked=${!!value}
@@ -77,19 +265,18 @@ function Field({ name, schema, value, onChange, required }) {
     return html`<label for=${id}>${label}</label>
       <${NumberInput} id=${id} schema=${schema} value=${value} onChange=${onChange} need=${need} />${help}`;
   }
-  if (schema.type === 'array' && schema.items?.enum) {
+  if (items) {
     const selected = Array.isArray(value) ? value : [];
+    const has = (list, c) => list.some((v) => equal(v, c.value));
     return html`<fieldset id=${id}><legend>${legend}</legend>
-      ${schema.items.enum.map((option) => html`<label class="choice"><input type="checkbox" value=${String(option)}
-        checked=${selected.includes(option)}
-        onChange=${(e) => onChange(e.currentTarget.checked
-          ? schema.items.enum.filter((o) => o === option || selected.includes(o))
-          : selected.filter((o) => o !== option))} /> ${String(option)}</label>`)}
+      ${items.map((c) => html`<label class="choice" key=${text(c.value)}><input type="checkbox" value=${text(c.value)} checked=${has(selected, c)}
+        onChange=${(e) => onChange(items.filter((o) => (o === c ? e.currentTarget.checked : has(selected, o))).map((o) => o.value))} /> ${c.label}</label>`)}
+      ${items.length === 0 && html`<span>${nothingYet(schema.items.oneOf, siblings, properties)}</span>`}
       ${help}</fieldset>`;
   }
   if (schema.type === 'object') {
     return html`<fieldset id=${id}><legend>${legend}</legend>
-      <${ObjectFields} schema=${schema} value=${value || {}}
+      <${ObjectFields} ui=${ui} schema=${schema} value=${value || {}}
         onChange=${(next) => onChange(!required && Object.keys(next).length === 0 ? undefined : next)} />${help}</fieldset>`;
   }
   const Tag = schema['x-widget'] === 'textarea' ? 'textarea' : 'input';
@@ -100,25 +287,45 @@ function Field({ name, schema, value, onChange, required }) {
       onInput=${(e) => { const t = e.currentTarget.value; onChange(t === '' && required ? undefined : t); }} />${help}`;
 }
 
-function ObjectFields({ schema, value: given, onChange }) {
+function ObjectFields({ ui, schema, value: given, onChange }) {
+  const properties = schema.properties || {};
+  const entries = Object.entries(properties);
+  const [notes, setNotes] = useState(() => { const first = {}; settle(schema, given, first); return first; });
   const value = settle(schema, given);
   const update = (key, next) => {
-    const copy = { ...value, [key]: next };
+    // A note stays until its own field changes: the person may be looking elsewhere when it appears.
+    const said = { ...notes, [key]: undefined };
+    let copy = { ...value, [key]: next };
     if (next === undefined) delete copy[key];
-    onChange(settle(schema, copy));
+    for (let again = true; again;) {
+      again = false;
+      copy = settle(schema, copy, said);
+      for (const [k, s] of entries) {
+        const cause = k !== key && copy[k] !== undefined && dependsOn(s['x-enum-from']).find((name) => !equal(copy[name], value[name]));
+        if (cause) {
+          said[k] = `\u201c${text(copy[k])}\u201d was cleared because ${titleOf(properties, cause)} changed.`;
+          delete copy[k];
+          again = true;
+        }
+      }
+    }
+    for (const [k, s] of entries) if (!holds(s['x-show-if'], copy)) delete said[k];
+    setNotes(said);
+    onChange(copy);
   };
-  return Object.entries(schema.properties || {})
-    .filter(([, s]) => visible(s, value))
+  return entries
+    .filter(([, s]) => holds(s['x-show-if'], value))
     .map(([key, s]) => html`<div class="field" key=${key}>
-      <${Field} name=${key} schema=${s} value=${value[key]} required=${Array.isArray(schema.required) && schema.required.includes(key)}
-        onChange=${(next) => update(key, next)} /></div>`);
+      <${Field} ui=${ui} name=${key} schema=${s} value=${s.type === 'object' ? given?.[key] : value[key]}
+        required=${Array.isArray(schema.required) && schema.required.includes(key)} siblings=${value} properties=${properties}
+        note=${notes[key]} onChange=${(next) => update(key, next)} /></div>`);
 }
 
-function Form({ ui }) {
-  const [value, setValue] = useState(ui.value);
+function Form({ ui, given }) {
+  const [value, setValue] = useState(given);
   const change = (next) => { setValue(next); ui.setValue(next); };
   return html`<div class="schema-form">
-    <${ObjectFields} schema=${ui.schema} value=${value} onChange=${change} /></div>`;
+    <${ObjectFields} ui=${ui} schema=${ui.schema} value=${value} onChange=${change} /></div>`;
 }
 
 const sheet = new CSSStyleSheet();
@@ -127,6 +334,8 @@ sheet.replaceSync(`
   .field { display: grid; gap: .25rem; }
   fieldset { display: grid; gap: .25rem; }
   .choice { display: flex; align-items: center; }
+  /* Out of the grid, so it leaves no gap, and not display: none, which would keep a live region from speaking. */
+  [role=status]:empty { position: absolute; }
   /* Jenkins 2.541 --text-color-secondary is under 4.5:1 on its background; see host.js. */
   .help { color: color-mix(in oklch, var(--text-color-secondary, #666) 60%, var(--text-color, #000)); }
 `);
@@ -137,8 +346,10 @@ export function mount({ root, ui }) {
   }
   const shadow = root.getRootNode();
   if (shadow instanceof ShadowRoot) shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet];
-  const initial = settle(ui.schema, ui.value);
-  if (JSON.stringify(initial) !== JSON.stringify(ui.value)) ui.setValue(initial);
-  render(html`<${Form} ui=${ui} />`, root);
+  // As it came, so that the form can say what it had to leave out; ui.value changes with setValue.
+  const given = ui.value;
+  const initial = settle(ui.schema, given);
+  if (JSON.stringify(initial) !== JSON.stringify(given)) ui.setValue(initial);
+  render(html`<${Form} ui=${ui} given=${given} />`, root);
   return () => render(null, root);
 }

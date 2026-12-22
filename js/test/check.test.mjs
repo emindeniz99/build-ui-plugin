@@ -139,8 +139,8 @@ test('the list of supported keywords names title and description, which label a 
 
 test('a conditional keyword gets the way around it, not only the list of supported keywords', async () => {
   // "Required when" is the commonest reason to want a schema; the keyword list alone left the author to find the workaround.
-  const hint = /; supported: type, enum, .*exclusiveMaximum; annotations: title and description .*, format\. The subset has no conditional keyword: leave the dependent property out of the value until it is valid, so that required refuses the value, or check it in the Pipeline$/;
-  for (const key of ['if', 'then', 'else', 'oneOf', 'anyOf', 'allOf', 'not', 'dependentRequired']) {
+  const hint = /; supported: type, enum, .*exclusiveMaximum; annotations: title and description .*, format\. For a condition put x-show-if on a property: it is shown, and required if required names it, only while the properties next to it have the values you give\. On a choice in oneOf, x-show-if allows the choice only then$/;
+  for (const key of ['if', 'then', 'else', 'anyOf', 'allOf', 'not', 'dependentRequired']) {
     const p = errors(await checkSource(`uiParameter(name: 'C', runtime: 'schema-form', schema: '{"type":"object","${key}":{}}')`));
     assert.equal(p.length, 1, key);
     assert.match(p[0].message, new RegExp(`^uiParameter 'C': schema: keyword '${key}' is not supported`));
@@ -489,6 +489,19 @@ export default function mount({ root, ui }) { root.onchange = () => ui.setValue(
   assert.match(p[0].message, /^uiParameter 'C': module: /);
 });
 
+test('a syntax error in a module is reported at its own line and column in the Jenkinsfile', async () => {
+  // The line was counted in the module and the column taken from it: 3:1 for the first call, whose error is on line 1.
+  const src = String.raw`uiParameter(name: 'A', module: 'export default function mount({ ui }) {\n  ui.setValue(1\n}')
+uiParameter(name: 'B', module: '''export default function mount({ ui }) { ui.setValue(1 @}''')
+uiParameter(name: 'C', html: '''<p title="\\">x</p>\
+<script type="module">/* é𝒳 */ export default ({ ui }) => ui.setValue("\'" @)</script>''')
+`;
+  const problems = errors(await checkSource(src));
+  assert.deepEqual(problems.map((p) => [p.message.slice(0, 15), p.line, src.split('\n')[p.line - 1].slice(p.column - 1)[0]]), [
+    ["uiParameter 'A'", 1, '}'], ["uiParameter 'B'", 2, '@'], ["uiParameter 'C'", 4, '@'],
+  ]);
+});
+
 test('single-file html refuses what would not run: classic and src scripts, two modules, handlers, module twice', async () => {
   const messages = async (src) => errors(await checkSource(src)).map((x) => x.message.replace(/^uiParameter '\w': /, '').split(';')[0]);
   assert.deepEqual(await messages(`uiParameter(name: 'A', html: '<script>go()</script>')`),
@@ -516,6 +529,16 @@ export default function mount({ root, ui }) { root.firstChild.textContent = ui.v
     ["uiPanel 'B': html has a <script type=\"module\"> and the form has module too"]);
   assert.deepEqual(await messages(`uiPanel(title: 'C', html: '<script type="module">export default () => { nope( }</script>')`).then((m) => m.map((x) => x.split(':').slice(0, 2).join(':'))),
     ["uiPanel 'C': module"]);
+});
+
+test('splitHtml splits and refuses the shared cases as SingleFileHtml.java does', () => {
+  // SingleFileHtmlTest.java reads the same file. The controller stops at the first error, so that one is compared.
+  const cases = JSON.parse(readFileSync(new URL('../../src/test/resources/io/jenkins/plugins/buildui/SingleFileHtmlTest/cases.json', import.meta.url), 'utf8'));
+  assert.ok(cases.length > 40);
+  for (const { name, input, ...expected } of cases) {
+    const { module, html, css, errors } = splitHtml(input, 'html');
+    assert.deepEqual(errors.length ? { error: errors[0] } : { module, html, css }, expected, name);
+  }
 });
 
 test('splitHtml matches the controller: styles join in order, comments keep their scripts', () => {

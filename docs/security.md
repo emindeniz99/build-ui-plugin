@@ -37,7 +37,11 @@ Who counts as an author:
   `FormFromTest.aChangeRequestFromAnUntrustedAuthorGetsTheFormOfTheTrustedRevisionLikeItsJenkinsfile`].
 - A form drawn by `schema-form` from a schema alone runs only the plugin's
   code. Its author decides which fields exist, not what JavaScript runs
-  [`FormApprovalTest.aFormWithoutCodeNeedsNoApproval`].
+  [`FormApprovalTest.aFormWithoutCodeNeedsNoApproval`]. The schema can name
+  providers and data sources to read choices from (`x-enum-from`,
+  `x-git-ref`). The form asks them when it opens, with the viewer's
+  permissions, and shows the answer to the viewer only; a chosen value reaches
+  the build when the viewer submits it.
 
 Serving the code from its own URL does not separate it from Jenkins. It runs
 on the Jenkins origin (`docs/design.md`, section 3).
@@ -61,8 +65,9 @@ simpler form instead, which the plugin draws from the schema with its own
 `schema-form` code, and a button that leads to the JSON field
 [`FormApprovalTest.whileCodeWaitsAFormWithASchemaIsDrawnFromItAndNoneOfTheCodeIsSent`].
 
-- Nobody approves a schema, and that simpler form shows its text before an
-  administrator has read anything. The text of a title, a description, an
+- Nobody approves a schema, and that simpler form shows its text, and asks
+  the providers it names for choices, before an administrator has read
+  anything. The text of a title, a description, an
   enum value or a property name goes into the page as text, never as markup
   [`js/e2e-secured/approval.spec.mjs`].
 
@@ -154,6 +159,15 @@ runs on the controller, on every path that creates a value
 | The `build` step of another Pipeline | The same check when the step converts the string. The calling build fails with the reason | `UiParameterTest.downstreamBuildStepConvertsAndValidatesTheStringValue` |
 | A value built in code (a plugin, a script, a timer using the default) | `QueueGuard` refuses to queue the build and logs the reason | `UiParameterTest.queueGuardRefusesAHandBuiltInvalidValue`, `SurfacesTest.anInvalidDefaultKeepsTheRestApiWorkingAndStillStartsNoBuild` |
 | A property with `x-git-ref`, and every value of a `formFrom` parameter | Checked against the repository. On a request, HTTP 400. For a queued build, `RefGuard` holds it in the queue, then lets it run or cancels it; while the repository does not answer it is held for up to 10 minutes and then cancelled, never started unchecked. An `input` step answered on a page that names no job is refused, because nothing could check the ref | `GitRefsProviderTest.xGitRefAcceptsARealTagAndRejectsAMissingOneOnSubmit`, `GitRefsProviderTest.xGitRefIsCheckedForBuildsThatDoNotComeFromAForm`, `RefGuardTest`, `GitRefsProviderTest.anInputStepAnsweredFromAPageThatNamesNoJobRefusesARefNothingCanCheck`, `FormFromTest.valuesAreValidatedAgainstTheCommittedSchemaAndAPushedSchemaChangesThatWithoutABuild` |
+
+The form also asks `POST /build-ui/check` before it submits, so that a
+person reads the errors while the form is still there. That is help, not a
+check to rely on: the submit runs the checks above whatever it answered.
+The endpoint asks for Item/Build on the job, or for whatever an `input` step
+asks of the person who answers it. It checks the value against the
+definition Jenkins holds, takes no schema from the caller, contacts no
+repository for `x-git-ref`, and starts and stores nothing [`ValueCheck`,
+`ValueCheckTest`].
 
 What the check covers [`json/Json`, `json/Schema`, `JsonTest`, `SchemaTest`]:
 
@@ -300,6 +314,11 @@ Where it stops:
   [`ArgoCdAppProviderTest.returnsASummaryOfTheApplicationAndSendsTheTokenOnlyToTheServer`,
   `DataSourcesTest.aNamedHeaderCarriesTheBareCredentialAndZeroSecondsSkipsTheCache`,
   `DataSourcesTest.aSecretHttpCannotCarryFailsWithoutReachingTheBrowser`].
+- **The Test button.** On the settings page it sends one request to the URL
+  on the page with a stored credential, before anything is saved. That
+  needs Overall/Administer and a `POST` with a crumb. An administrator can
+  save the same source and query it, so the button adds no reach
+  [`TestButtonTest.onlyAnAdministratorCanTestAndOnlyWithAPost`].
 - **Upstream URLs and secrets in errors.** A failed query names the source
   and the kind of failure
   [`DataSourcesTest.aRedirectIsNotFollowedAndARefusedCredentialIsNamedWithoutTheUrl`,
@@ -372,6 +391,6 @@ UI pages is enabled by default, and administrators can disable it"
 ("Configuring Content Security Policy", read 2026-12-10). On a controller
 where the policy is not enforced, form code can also load code and send data
 to other hosts. The plugin's browser tests run on Jenkins 2.541.1 and
-2.580.3, started in development mode, where Jenkins enforces the policy
-(`js/e2e/jenkins.mjs`, `.github/workflows/ci.yml`). A Jenkins line that
-enforces by default in production is not in the test matrix yet.
+2.580.3 in development mode, where Jenkins enforces the policy, and on 2.592
+in production mode with no setting changed, where it does so by default
+(`js/e2e/jenkins.mjs`, `.github/workflows/ci.yml`).

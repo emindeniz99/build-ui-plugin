@@ -83,6 +83,7 @@ URLs on the controller:
 | `/build-ui/<sha256>.mjs`, `.css`, `.html.txt` | Overall/Read | The code of a form, by the hash of its text. Cached by the browser as immutable [`BuildUiAction`] |
 | `/build-ui/query/<id>?args=<json>` | Overall/Read, then whatever the provider checks | The JSON answer of a data provider, never cached by the browser [`BuildUiAction`] |
 | `/build-ui/frame` | Overall/Read | The document of a sandboxed form's frame [`BuildUiAction`] |
+| `/build-ui/check` | Item/Build on the job; for an `input` step, whoever may answer it | POST only. What the job's own schema says of a value a form is about to submit. Changes nothing [`ValueCheck`, `ValueCheckTest`] |
 | `/build-ui-sandbox/boot.js`, `/build-ui-sandbox/runtimes/<id>.js` | anyone, no session | The plugin's own scripts for sandboxed forms, from a fixed list [`SandboxAction`] |
 | `/build-ui-sandbox/module/<token>.mjs` | anyone who holds the token | The code of one sandboxed form, once per token [`SandboxAction`, `SandboxTokens`] |
 | `/plugin/build-ui/...` | as for every plugin's static files | `host.js`, the runtime bundles and one stylesheet |
@@ -100,6 +101,11 @@ What a query to `/build-ui/query/<id>` answers [`BuildUiAction`,
 | 404 | `{"error": "gitRefs needs the Git plugin"}` | `gitRefs` without the Git plugin |
 | 500 | Jenkins's error page | A provider threw an error that is none of the above |
 | 503 | `{"error": "<sentence>"}` | Over a limit, or calls are paused. See "Limits" and "In an incident" |
+
+The settings page adds two URLs of its own, which only a `POST` by an
+administrator reaches: `test` under the descriptor of a data source and of an
+ArgoCD server. They send one request to the URL on the page with a stored
+credential [`TestButtonTest.onlyAnAdministratorCanTestAndOnlyWithAPost`].
 
 Where the plugin keeps things:
 
@@ -208,7 +214,8 @@ change or be removed in a later release.
 
 Each entry has a name, a URL, a *Secret text* credential with an ArgoCD API
 token, a glob of the application names forms may read (`*` when empty) and,
-optionally, *Visible to* (`visibleTo`). Forms read one application's status
+optionally, *Visible to* (`visibleTo`) and *Calls per minute*
+(`callsPerMinute`, below). Forms read one application's status
 with `ui.query('argoCdApp', ...)` [`ArgoCdServer`, `ArgoCdAppProvider`].
 
 - Who can read it: with *Visible to* empty, every user with Overall/Read,
@@ -236,7 +243,7 @@ them and logs a WARNING, and only the first of them answers
 
 ## Before you add a data source
 
-Four facts decide whether a source is safe to add [`HttpDataSource`,
+Five facts decide whether a source is safe to add [`HttpDataSource`,
 `HttpJson`, `DataSourcesTest`, `HttpDataSourceTest`].
 
 **Who can read its answers.** With *Visible to* empty, a query needs
@@ -309,6 +316,15 @@ give none. It is at most 200 characters, is percent-encoded in the URL and
 JSON-escaped in the body. A `POST` source runs whenever someone opens a form
 that queries it, so point it only at reads.
 
+**How often Jenkins asks.** Equal queries share one call per *Cache seconds*.
+Different arguments are different calls, and a form can walk through many:
+one page in a loop made 550 calls a second to a server that answers at once
+(measured 2026-12-22, `docs/design.md`, section 17). The limits below protect
+Jenkins from that, not the other server. Set *Calls per minute*
+(`callsPerMinute`) on a source, or an ArgoCD server, that must be protected.
+Count the arguments one form asks for and how often it refreshes, then
+double it: one person gets at most half [`SharedCalls`, `SharedCallsTest`].
+
 **What comes back (the projection).** *List* (`items`) is a JSON Pointer to
 the list in the answer. Leave it empty when the answer itself is a list.
 *Fields* names what each entry keeps, one `name = /json/pointer` per line.
@@ -324,19 +340,25 @@ So, before you save a source:
 2. Set *Visible to* when the data belongs to one team.
 3. Write each pattern as narrow as the API allows. A list of allowed
    values such as `staging|production` beats a character class.
-4. Always set *Fields*.
+4. Always set *Fields*, and press *Test* to see what is left of the answer.
 5. Do not grant Overall/Read to anonymous users on a controller that has a
    source with an empty *Visible to*.
 
 The settings page and JCasC accept a source that cannot work, for example
 one whose credential ID does not exist. Nothing is logged when you save it.
 At each start, once Jenkins has loaded its jobs, the log has one WARNING for
-each source and each ArgoCD server with an invalid URL template or body, a
-credential that is missing or a *Visible to* that names no folder or job
-([Logs](#logs)) [`SettingsAtStartTest`]. That check does not cover the
-patterns, the fields or the kind of the credential, and a reload of the
-YAML is not a start. The first query shows every such error (`the
-credential of data source '<id>' is missing`), so try a new source once. Open
+each source and each ArgoCD server whose settings make every query fail: no
+ID or a data provider's, an invalid URL template, body, pattern, list or
+field pointer, a credential that is missing or that this source cannot send,
+or a *Visible to* that names no folder or job ([Logs](#logs))
+[`SettingsAtStartTest`]. That check asks no server, and a reload of the YAML
+is not a start. Press *Test* before you save: it asks the server once
+with the values on the page and shows what a form would get, or what is wrong
+([Test a source before you save it](./data-providers.md#test-a-source-before-you-save-it))
+[`TestButtonTest`]. For a source that comes from Configuration as Code, open
+the settings page and press *Test* there.
+
+To see what a person gets, *Visible to* included, open
 `<jenkins>/build-ui/query/<id>?args=<url-encoded JSON>` in your browser, for
 example `.../build-ui/query/pods?args=%7B%22namespace%22%3A%22shop%22%7D`.
 `<jenkins>/build-ui/query/dataSources` lists the IDs you can query, so ask
@@ -413,6 +435,7 @@ Configured data sources and ArgoCD [`HttpJson`, `HttpDataSource`,
 | Redirects | not followed |
 | An argument value | 200 characters, must match its pattern within 50 ms |
 | Cache of a source | `cacheSeconds`: 10 by default, 0 to 3600 |
+| New calls to one source or ArgoCD server in a minute | `callsPerMinute` (*Calls per minute*): no limit by default. One signed-in user takes at most half. Over it a query gets HTTP 503 at once, with `Jenkins has reached its limit for asking data source '<id>': <n> calls a minute, at most <n/2> of them for one person. Try again in a minute.` Answers from the cache do not count, and other sources are not affected |
 | Cache of an ArgoCD answer | 10 s |
 | Each of the two answer caches | 1000 answers and 4 194 304 characters |
 
@@ -478,10 +501,10 @@ log recorder for that name at level `FINE` under *Manage Jenkins* »
 | `...SharedCalls` | WARNING | `<work> started to fail: <reason>; <class>: <message>; .... Its next failures are logged at FINE until it works again.` `<work>` is `listing refs of <URL without user or token>`, `asking data source '<id>'` or `asking ArgoCD server '<name>'`. `<reason>` is what the form shows, or `no answer after 20 s` (`60 s` for the check of a queued build). The chain of causes follows it, as in the FINE line below | A data source, an ArgoCD server or a Git remote failed and had worked before. Once per outage |
 | `...SharedCalls` | INFO | `<work> works again` | The first answer that comes at least 10 s after the last failure |
 | `...SharedCalls` | FINE | `<work> failed: <reason>; <class>: <message>; ...`, the chain of causes. A URL in it has no user name, password or query | Each failed call |
-| `...SharedCalls` | FINE | `<work> was told: <reason>` | The server answered about one request: HTTP 404 from ArgoCD, or 4xx from a data source other than 401, 403, 407 and 429. Not counted as a failure |
+| `...SharedCalls` | FINE | `<work> was told: <reason>` | The server answered about one request: HTTP 404 or 403 from ArgoCD, or 4xx from a data source other than 401, 403, 407 and 429. Not counted as a failure |
 | `...FormApproval` | INFO | `The code of form '<name>' of job '<job>' waits for approval under Manage Jenkins » In-process Script Approval` | A form's or panel's code went to the pending list. Once per version of the code, and again after a restart while it still waits. The code is never logged |
 | `...BuildUiConfiguration` | WARNING | `More than one data source has the ID '<id>'. Only the first of them answers, so give each its own.` The same for `ArgoCD server has the name` | Configuration as Code set such a list, or Jenkins loaded one from disk |
-| `...BuildUiConfiguration` | WARNING | `Data source '<id>' cannot work as it is saved: <problems>. Change it under Manage Jenkins » System » Build UI.` The same for `ArgoCD server '<name>'`. The problems are `its URL template is invalid (<why>)`, `its body is invalid (<why>)`, `its credential '<credential ID>' is missing` and `it is visible to '<name>', and no folder or job has that name`. The URL and the body are never logged | Once per source or server at each start, after Jenkins has loaded its jobs |
+| `...BuildUiConfiguration` | WARNING | `Data source '<id>' cannot work as it is saved: <problems>. Change it under Manage Jenkins » System » Build UI.` The same for `ArgoCD server '<name>'`. The problems are, for example, `its URL template is invalid (<why>)`, `its credential '<credential ID>' is missing`, `its ID is a data provider's, and the provider answers instead`, `this source has an invalid pattern for '<name>'` and `it is visible to '<name>', and no folder or job has that name`. The URL and the body are never logged | Once per source or server at each start, after Jenkins has loaded its jobs |
 | `...FormFrom` | WARNING, with stack trace | `Could not read formFrom '<path>' of <job>` | Reading a form folder failed for a reason the browser is not told |
 | `...FormFrom` | FINE | `Read formFrom '<path>' of <job> at <revision>` and the reason of an ordinary failure | Each uncached read |
 | `...FormFrom` | FINE | `formFrom '<path>' of <job> is still at <revision>` | A cache entry ran out and the branch head had not moved, so the files were not read |
@@ -562,7 +585,10 @@ While calls are paused [`SharedCalls`,
   with 400 and that sentence, and the build keeps waiting
   [`GitRefsProviderTest.anInputStepRefusesATagItCannotCheckWhileCallsArePaused`].
 - The pause covers every source, ArgoCD server and Git listing at once. To
-  stop one source only, remove it from the settings.
+  slow one source or server down, set its *Calls per minute*. To stop it,
+  remove it from the settings.
+- The *Test* button still asks, so you can see whether a server is back
+  before you end the pause.
 - The pause does not cover `formFrom`. Jenkins still reads form folders
   from the repository, within the limits under "Forms from the repository"
   [`FormFrom`].
@@ -591,12 +617,13 @@ work with this. Nobody has tested it.
 **Sandboxed forms.** The frame has no origin of its own and sends no
 cookie. It loads its scripts from `/build-ui-sandbox/` without a session.
 A proxy that answers those requests with a login page stops every
-sandboxed form: after 30 seconds the person sees an error and the JSON
-field. Let `/build-ui-sandbox/` through without a session. What it serves
+sandboxed form: after about 2 seconds the person sees a message and the JSON
+field, and the message's details name the URL that failed
+[`js/e2e/messages.spec.mjs`]. Let `/build-ui-sandbox/` through without a session. What it serves
 is listed under "What the plugin adds": the plugin's own scripts, and a
 form's code only to a request that holds a token, which works once and
-for 60 seconds. This too comes from reading the code. Nobody has tested it
-behind a proxy.
+for 60 seconds. The proxy's part comes from reading the code: the test
+fakes the refused request, and nobody has tried a real proxy.
 
 **More than one controller process behind one address.** The plugin keeps
 this state in the memory of one Jenkins process: the form code it serves by

@@ -13,7 +13,15 @@ const baseSheet = new CSSStyleSheet();
 // flow-root keeps the children's margins inside the host, so its height is the frame's height.
 baseSheet.replaceSync(`
   :host { display: flow-root; color: var(--text-color, inherit); font: inherit; }
-  .build-ui-error { color: color-mix(in oklch, var(--error-color, #c00) 65%, var(--text-color, #000)); white-space: pre-wrap; }
+  .build-ui-error {
+    box-sizing: border-box; max-width: 100%; margin-block: .75rem; padding: .9375rem;
+    border: var(--jenkins-border-width, 2px) solid var(--input-border, #c3c8d4); border-radius: var(--form-input-border-radius, .625rem);
+    font-size: var(--font-size-sm, .875rem); overflow-wrap: anywhere;
+  }
+  .build-ui-error strong { color: color-mix(in oklch, var(--error-color, #c00) 65%, var(--text-color, #000)); }
+  .build-ui-error details { margin-top: .5rem; }
+  .build-ui-error summary { width: fit-content; cursor: pointer; }
+  .build-ui-error pre { margin: .5rem 0 0; font-size: inherit; white-space: pre-wrap; }
 `);
 
 // Only host.js's sandboxed srcdoc frame has an opaque origin. Framed directly,
@@ -38,15 +46,17 @@ async function start(init, port) {
     if (data?.type === 'answer' && waiting.has(data.id)) {
       const { resolve, reject } = waiting.get(data.id);
       waiting.delete(data.id);
-      if (data.ok) resolve(data.body); else reject(new Error(data.error));
+      if (data.ok) resolve(data.body); else reject(new Error(data.error, { cause: data.cause }));
+    } else if (data?.type === 'theme') {
+      applyTheme(data.theme);
     } else if (data?.type === 'unmount' && !signal.aborted) {
       controller.abort();
       if (typeof cleanup === 'function') cleanup();
     }
   };
 
-  // font-size goes on body: Jenkins leaves the root at the browser's size, so rem means the same here as on the page.
-  for (const [name, v] of Object.entries(init.theme || {})) (name === 'font-size' ? document.body : document.documentElement).style.setProperty(name, v);
+  port.postMessage({ type: 'started' });
+  applyTheme(init.theme);
 
   const ui = {
     name: init.name,
@@ -60,10 +70,7 @@ async function start(init, port) {
       if (nextValue === undefined) {
         // As host.js does on the page. Without the throw the host kept the old value and said nothing.
         const message = 'ui.setValue(undefined): JSON has no undefined, so the value stays as it was. Pass null or {} instead.';
-        refused = document.createElement('div');
-        refused.className = 'build-ui-error';
-        refused.setAttribute('role', 'alert');
-        refused.textContent = `This form has an error, so its value did not change.\n${message}`;
+        refused = errorBox('This form has an error, so its value did not change.', 'Tell whoever maintains this job.', message);
         shadow.append(refused);
         throw new TypeError(message);
       }
@@ -83,10 +90,12 @@ async function start(init, port) {
     watch: (id, args, onAnswer, options) => watch(ui.query, signal, id, args, onAnswer, options),
   };
 
+  // Not every browser's own message names the file that did not load. An error of the module's own code stays as it is.
+  const load = (url) => import(url).catch((e) => { throw e instanceof TypeError && /\bmodule\b/.test(e.message) ? new Error(`could not load ${url}: ${e.message}`) : e; });
   try {
     const [runtime, job] = await Promise.all([
-      runtimeId === 'none' ? {} : import(new URL(`runtimes/${runtimeId}.js`, import.meta.url).href),
-      moduleURL ? import(moduleURL) : null,
+      runtimeId === 'none' ? {} : load(new URL(`runtimes/${runtimeId}.js`, import.meta.url).href),
+      moduleURL ? load(moduleURL) : null,
     ]);
     const host = document.createElement('div');
     document.body.append(host);
@@ -104,6 +113,13 @@ async function start(init, port) {
     root.className = 'build-ui-container';
     if (init.html) root.innerHTML = init.html;
     shadow.replaceChildren(root);
+    // The page's sticky Build bar covers the frame too, and only the page can scroll the field clear of it.
+    shadow.addEventListener('focusin', (e) => {
+      const t = e.composedPath()[0];
+      if (!t.matches(':focus-visible')) return;
+      const { top, bottom } = t.getBoundingClientRect();
+      port.postMessage({ type: 'focus', top, bottom });
+    });
     new ResizeObserver(() => port.postMessage({ type: 'height', height: host.getBoundingClientRect().height })).observe(host);
 
     const mount = job ? job.default : runtime.mount;
@@ -120,6 +136,35 @@ async function start(init, port) {
   } catch (error) {
     port.postMessage({ type: 'error', message: error && error.message ? error.message : String(error) });
   }
+}
+
+// The page's theme: its custom properties and text style. The names of the last one that this one lacks go.
+let themed = [];
+function applyTheme(theme = {}) {
+  // font-size goes on body: Jenkins leaves the root at the browser's size, so rem means the same here as on the page.
+  const styleOf = (name) => (name === 'font-size' ? document.body : document.documentElement).style;
+  for (const name of themed) if (!(name in theme)) styleOf(name).removeProperty(name);
+  themed = Object.keys(theme);
+  for (const name of themed) styleOf(name).setProperty(name, theme[name]);
+}
+
+// A copy of host.js's: what happened, what the person can do now, and the author's detail in a closed <details>.
+function errorBox(what, now, detail) {
+  const box = document.createElement('div');
+  box.className = 'build-ui-error';
+  const said = document.createElement('div');
+  said.setAttribute('role', 'alert');
+  const strong = document.createElement('strong');
+  strong.textContent = what;
+  said.append(strong, ` ${now}`);
+  const details = document.createElement('details');
+  const summary = document.createElement('summary');
+  summary.textContent = 'Technical details';
+  const pre = document.createElement('pre');
+  pre.textContent = detail;
+  details.append(summary, pre);
+  box.append(said, details);
+  return box;
 }
 
 // ui.watch, a copy of host.js's so the frame needs no extra file. e2e/watch.spec.mjs drives both.

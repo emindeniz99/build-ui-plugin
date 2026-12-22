@@ -67,8 +67,14 @@ export default function mount({ root, ui }) {
   const typecheck = node('build-ui-tools/js/scripts/typecheck.mjs', 'form.mjs', 'typo.mjs');
   // One error, in the file with the typo. Without build-ui.d.ts both files would fail on the import.
   assert.equal(typecheck.stdout, "typo.mjs:4:31: error: Property 'brnch' does not exist on type '{ branch: string; }'. Did you mean 'branch'?\n"
-    + '1 error(s) in 2 file(s)\n');
+    + '2 module(s) checked, 1 error(s)\n');
   assert.equal(typecheck.status, 1);
+  // A Jenkinsfile as it is, with no type written in it: the archive's own types apply.
+  const inline = node('build-ui-tools/js/scripts/typecheck.mjs', 'reference.Jenkinsfile');
+  assert.equal(inline.stdout, '1 module(s) checked, no errors\n');
+  writeFileSync(path.join(author, 'typo.Jenkinsfile'), readFileSync(path.join(author, 'reference.Jenkinsfile'), 'utf8').replace("ui.query('jenkinsRuns'", "ui.qery('jenkinsRuns'"));
+  assert.match(node('build-ui-tools/js/scripts/typecheck.mjs', 'typo.Jenkinsfile').stdout,
+    /^typo\.Jenkinsfile:\d+:\d+: error: uiParameter 'BUILD_CONFIG': Property 'qery' does not exist on type 'Ui<any>'\. Did you mean 'query'\?$/m);
 });
 
 test('preview from the archive serves the page and each file the page and the sandbox frame load', async () => {
