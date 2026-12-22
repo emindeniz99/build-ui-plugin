@@ -934,7 +934,8 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
     @CheckForNull
     private JsonNode queries() {
         FormCode c = viewCodeOrNull();
-        return c == null || c.schema() == null ? null : c.schema().queries();
+        Schema schema = c == null ? null : c.schema();
+        return schema == null ? null : schema.queries();
     }
 
     /** Whether the form drawn while this one waits has fields to type in where the approved one offers a provider's choices. */
@@ -946,7 +947,8 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
     @CheckForNull
     public String getSchemaWithoutQueries() {
         FormCode c = viewCodeOrNull();
-        return c == null || c.schema() == null ? null : isMissingChoices() ? c.schema().withoutQueries().toString() : c.schemaText();
+        Schema schema = c == null ? null : c.schema();
+        return schema == null ? null : schema.queries() != null ? schema.withoutQueries().toString() : c.schemaText();
     }
 
     /**

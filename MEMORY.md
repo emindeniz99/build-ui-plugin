@@ -10,31 +10,30 @@ Learnings entries; git history keeps them.
 Feature-complete for 0.1.0; not released (owner, 2026-12-09: no release
 yet). Owner answers of 2026-12-11: keep `requireApproval` off; keep
 `alpine3`/`vue3` as experimental; ship 0.1.0 on 2.541.1 from GitHub
-Releases, raise the baseline once when filing for jenkinsci; host.js has
-no real size limit any more (budget 32 KB as a guard only).
+Releases, raise the baseline once when filing for jenkinsci (hosting
+recommends 2.555.3 or newer); host.js has no real size limit any more
+(budget 32 KB as a guard only).
 
-2026-12-11: rounds 3, 4 and 5 are on main. Round 5 fixed every item the
-review and the first-user audit found: late `mount` after the JSON
-button, Abort while a form loads, the release example's "missing" ref,
-Back's "keeps what you entered", the refusal notice's scope, the C1
-message, Install from a GitHub Release with plugin minimum versions
-(checked against the manifest in CI), install notes in the Release body,
-Node 24 for the tools, Git listing errors in plain words, gitRefs without
-Git, "did you mean" for schema typos, help files, `<runtime>` missing.
+2026-12-22, round 7 (owner: do everything on the list): six areas built
+and reviewed. What was built, what was not and why, and what the reviews
+found: `docs/research/2026-12-22-round-7/README.md`.
 
 Open:
 - After 0.1.0 is published, drop the dated "not published yet on
   2026-12-11" sentences (README Status and Install, admin.md, tools.md,
   coming-from-active-choices.md); SECURITY.md "Supported versions" is the
-  owner's policy call. The release.yml install-notes step runs only at a
+  owner's policy call. The `publish` job of release.yml runs only at a
   tag: check the first Release's notes.
-- 2026-12-18, round 6 (three reviews of main, no blocker; findings and
-  what each led to: `docs/research/2026-12-18-review/README.md`). Left
-  from it: the preview reports errors for integer-like
-  property names before the others, which the controller does not (it
-  cannot be fixed after `JSON.parse`). A kept value's key holds the
-  form's submit path, so the same form under a `/view/...` URL has
-  another key.
+- Dependencies still inside the seven-day wait on 2026-12-22: pnpm 12.30.1
+  (free on 2026-12-24) and parent POM 6.2268.v7f93f89e0e95 (free on
+  2026-12-26). Held on purpose: TypeScript 7 (no compiler API) and Node 26
+  (the pin is Node 24).
+- CI pins 2.592 as the next LTS line. Replace it with 2.592.1 when that is
+  out (CONTRIBUTING, "Jenkins versions in CI").
+- The preview reports errors for integer-like property names before the
+  others, which the controller does not (it cannot be fixed after
+  `JSON.parse`). A kept value's key holds the form's submit path, so the
+  same form under a `/view/...` URL has another key.
 - A refusal is tied to one waiting input through the Jelly variable
   `e` that pipeline-input-step's `InputAction/index.jelly` sets for
   each input (version 568). If a later version renames it, the page
@@ -50,20 +49,6 @@ Open:
   CI). The e2e test opens the dialog with `window.dialog.wizard(...)`,
   the call core's opener makes; it does not click the app-bar button,
   which needs the per-user "New job page" experiment.
-- 2026-12-18: pnpm moved to 12.29.0 (install, test and vendor:check
-  passed locally). Dependabot's Maven run failed when Maven Central
-  answered 429; `.github/dependabot.yml` now has a `registries:` entry
-  for repo.jenkins-ci.org with `replaces-base: true`, and the Maven run
-  after it (2026-12-18) succeeded.
-- 2026-12-22, all updates past the seven-day wait taken. Still inside
-  it: pnpm 12.30.1 (free on 2026-12-24) and parent POM
-  6.2268.v7f93f89e0e95 (free on 2026-12-26). Held on purpose:
-  TypeScript 7 (no compiler API) and Node 26 (the pin is Node 24).
-- CI's step "Start Jenkins with the plugin" can fail before any test
-  runs when Maven Central answers 429 and the Maven cache lacks the
-  artifacts (seen on main on 2026-12-18, the 2.580 browser job, right
-  after the BOM changed). Re-running the failed job once passed (273
-  of 273). Nothing in the repository causes it.
 - `host.spec.mjs` "a value entered in the JSON field after 5 s comes back
   after a refused submit ... in a sandboxed frame" failed once in four
   local Chromium runs on a loaded machine (2026-12-18); watch it in CI.
@@ -79,19 +64,18 @@ Open:
   do the same in a new test. Waiting for the answer's URL does not
   work: Build posts to the address of its own form, so the URL already
   matches, and the WebKit test failed again that way on main.
-- 2026-12-18: the late-`mount` (page) and Abort-while-loading e2e tests
-  failed in Chromium with their host.js fixes reverted (late mount: 2
-  queries, expected none; Abort: no POST to /submit in 10 s); Firefox and
-  WebKit were not run without the fixes. Drop this line next round.
 
-CI builds 2.541.1 (Java 17) and 2.580.3 (Java 21 and 25), runs the
-browser suite in three engines and the secured suite in Chromium.
-release-please fails until the owner allows Actions to create pull
-requests. The JS tooling needs Node 24 (exact patch in `.tool-versions`)
-and pnpm 12.29.0. In the cloud session Maven needs a proxy entry in
-`~/.m2/settings.xml`, and Playwright browsers cannot be downloaded, so
-browser tests run only in CI (dispatch `ci.yml` on a branch). Repository
-settings only the owner can change are listed in CONTRIBUTING » Release.
+CI builds 2.541.1 (Java 17), 2.580.3 (Java 21 and 25) and 2.592 (Java 21,
+CSP enforced), runs the browser suite in three engines and the secured
+suite in Chromium, and installs the .hpi on clean controllers.
+`release.yml` started at a branch is a dry run; started at a tag it
+publishes. release-please fails until the owner allows Actions to create
+pull requests. The JS tooling needs Node 24 (exact patch in
+`.tool-versions`) and pnpm 12.29.0. In the cloud session Maven needs a
+proxy entry in `~/.m2/settings.xml`, and only the preinstalled Chromium
+runs there: Firefox and WebKit run only in CI (dispatch `ci.yml` on a
+branch). Repository settings only the owner can change are listed in
+CONTRIBUTING » Release.
 
 ## Decisions
 
@@ -154,17 +138,21 @@ settings only the owner can change are listed in CONTRIBUTING » Release.
 - 2026-12-11: Git listing errors say a plain reason built from exception classes (never JGit/JDK text); an unresolved credentialsId is listed without a credential, as checkout does, and named only on failure; the "started to fail" WARNING carries the causes for every server kind
 - 2026-12-11: schema typo rule shared by Schema.suggest and check.mjs: ignore case, swapped letters one edit, ≤1 edit up to 5 characters, ≤2 longer, no guess for conditional keywords; the controller names up to 10 unknown keywords at once
 - 2026-12-11: Install is the GitHub Release (`build-ui.hpi` + `.sha256`, Deploy Plugin); README and admin.md list plugin minimum versions, checked against the built manifest in CI on the 2.541 job; release.yml puts `.github/release-notes.md` above the Release body
+- 2026-12-22: a queued build whose repository does not answer waits (asked again every 30 s, cancelled after 10 min) instead of being cancelled at once; `NoAnswerException` means wait, a plain `IllegalArgumentException` means no; new definitive reasons go into `GitRefsProvider.ANSWERS` (design.md 5)
+- 2026-12-22: repositories a job does not check out are declared in the Jenkinsfile (`repositories` on uiParameter, at most 20), not by an admin; the browser sends the name only, and the credential is looked up as the job's builds would (design.md 16)
+- 2026-12-22: `x-enum-from` values are not checked by the controller: a list that changed or failed would refuse builds nobody can explain. `x-git-ref` values are (design.md 5)
+- 2026-12-22: the value check before Build is advice: no answer in 3 s, any failure or a second press submits, and QueueGuard/RefGuard decide. No `ui.validate(value)`: a `ui` field is API for good and no form needs it yet (design.md 5)
+- 2026-12-22: the Test button tests the values on the page with a stored credential, not the saved source, so an admin can test before saving; `callsPerMinute` is off by default (design.md 17)
+- 2026-12-22: CI tests with the real Rebuild plugin on 2.580 and 2.592 through the Maven profile `rebuild-plugin`; `RebuildLike` stands in on 2.541.1 only
+- 2026-12-22: with approval on, `x-enum-from` queries are part of the approved text and wait for it, also for a form without code: they run with the viewer's permissions. `x-git-ref` does not wait: it lists the job's own repositories and the controller checks the ref (docs/security.md)
+- 2026-12-22: Enter in a form field does not start the build (documented in using-a-form.md); the owner may decide otherwise
 
 ## Learnings
 
-- 2026-12-03: credentials 1511's CertificateCredentialsImpl constructor refuses a wrong password ("KeyStore is not valid.") but accepts a store with certificates only; HttpDataSource refuses such a store itself
 - 2026-12-09: `/build-ui/frame` framed by URL, or copied into a srcdoc without `sandbox`, ran boot.js on Jenkins's origin and took html from the parent (report-only CSP stops nothing). boot.js now starts only when `self.origin === 'null'`; e2e `sandbox.spec.mjs` failed both ways before the fix
 - 2026-12-09: JDK exception messages quote what they refuse: `HttpRequest.Builder.header` the value (a token saved with a trailing line break), `URI.create` the URL with its user info. An error bound for the browser is rebuilt without the message or the cause
 - 2026-12-09: Jenkins's proxy settings page assigns a new `ProxyConfiguration` to `Jenkins.proxy` (ProxyConfigurationManager.configure), so a changed object means changed settings
-- 2026-12-09: Chromium 158/159 and WebKit 27.2 send STUN packets from a sandboxed srcdoc frame under enforced CSP; Chromium reports CSP's `webrtc 'block'` as unrecognized. Firefox 159 sends nothing to a loopback STUN server even without CSP, so the probe's /no-csp control is what makes a 0 readable (js/lab/webrtc-probe.mjs)
 - 2026-12-09: `git merge -F -` does not read stdin; write the message to a file. `git commit --only` refuses new files; stage them with git add
-- 2026-12-09: the container's Node 22 cannot run the package scripts (devEngines asks for 24 or 26); that Node from nodejs.org, checked against SHASUMS256.txt, plus `npm i -g --prefix <dir> pnpm@12.26.0` run them
-- 2026-12-10: Rebuild cannot be a test dependency at 2.541.1: it needs matrix-project, whose junit plugin 1425 (BOM 7002) needs Jenkins 2.541.3, and `validate-hpi` fails. `RebuildLike` makes its two calls; a one-off run with the plugin works with `-Djenkins.version=2.541.3`. Rebuild picks its page by the value's class, so a plain `StringParameterValue` gets its own text field
 - 2026-12-10: `mvn -o compile spotbugs:check` runs SpotBugs alone in two minutes; it flags a `@CheckForNull` record accessor that is tested and then called again
 - 2026-12-10: `hpi:run` starts Jenkins as a child process inside its home, so `CASC_JENKINS_CONFIG` and `-DJENKINS_HOME` need full paths; with `-DJENKINS_HOME=target/x` Jenkins ran in `target/x/target/x` with no plugins and security off. Jenkins 2.541.1 answers a login POST without the login page's crumb with a redirect to `loginError`, so the secured suite signs in on the page and uses that browser's session for its API calls. Playwright reports no request for the sandbox frame's `boot.js`, only for the module
 - 2026-12-10: the gitRefs listing cache is static and lives 30 s, so two JenkinsRule tests in one class that list the same repository for jobs of the same name share it: the second test finds its tag without a call. Give each test its own job name
@@ -173,9 +161,19 @@ settings only the owner can change are listed in CONTRIBUTING » Release.
 - 2026-12-11: in host.js, a listener registered with the form's `signal` goes when the JSON button gives up the form (`toJson` calls unmount); the sessionStorage listener had to leave the signal, guarded by `el.isConnected`
 - 2026-12-11: CI browser jobs can fail in the 10-minute `playwright install --with-deps` step (slow apt) before any test runs; rerun the failed jobs. In JenkinsRule, remove a DataProvider by `instanceof` in `ExtensionList.lookup(DataProvider.class)`; `lookupSingleton` gave an instance `remove()` did not find
 - 2026-12-11: security.yml (gitleaks, zizmor) runs only on main and pull requests: dispatch it on a branch before pushing main. gitleaks generic-api-key matched a plugin version suffix (`.vdc613f1d8012`) in a test; false positives go in `.gitleaksignore` by fingerprint
+- 2026-12-22: a schema keyword change lands in Schema.java, contract.json, check.mjs, preview/schema.mjs, build-ui.d.ts and `schema-vectors.json` together; a change of the single-file split in SingleFileHtml.java, `splitHtml` and `SingleFileHtmlTest/cases.json`
+- 2026-12-22: `ui.value` is live: read it before the first `ui.setValue` in mount
+- 2026-12-22: `Queue.getItem(id)` returns a LeftItem for 5 minutes after the item left, and `BlockedItem.getCauseOfBlockage()` answers from memory, so a test that asks it may not reach RefGuard. RefGuard records a refusal before `queue.cancel`, because an upstream build may read the job page at once
+- 2026-12-22: Jenkins records no repository for a branch job until a build runs `checkout scm`; until then `x-git-ref` lets values through
+- 2026-12-22: Stapler binds an emptied number field to 0, and answers a GET on a `@POST` descriptor method with 404. ArgoCD answers 403, not 404, for a missing application asked without its project
+- 2026-12-22: the first Build press on an invalid value only shows the errors; a test that wants the refusal presses twice. `form.requestSubmit()` does nothing while a `submit` event is being fired; call it from a new task
+- 2026-12-22: a sandbox frame's message can arrive before the page's `activeElement` is the frame (4 of 40 loads in Chromium, about 4 ms). Playwright cannot intercept such a frame's first request; `messages.spec.mjs` rewrites the script URL instead. axe reports false contrast errors for a frame in the dark theme
+- 2026-12-22: the Build bar moves on scroll on an iPhone 15 screen, not on a Pixel 7; to test host.js's own scroll in Chromium use `focus({ preventScroll: true })`. WebKit opens a closed select on space, so keyboard tests type a label's first word only
+- 2026-12-22: gitleaks in CI scans every branch, so a finding may belong to another branch; its fingerprint in `.gitleaksignore` holds the commit SHA, so a squash or rebase would bring it back
+- 2026-12-22: `js/preview/client.css` holds the theme variables of Jenkins 2.541.1 and Dark Theme 652: refresh them when the baseline moves. `host.test.mjs` extracts functions from host.js, so a new global needs a stand-in there
+- 2026-12-22: code a queue check reaches must not block its thread: use `QueueWait.once` and `arrived`, and never catch `QueueWait.Pending`. A check runs again from the start for each answer. Four threads run all checks, so a slow step in one delays other jobs' builds
+- 2026-12-22: an approval stays in the Jenkins home, so an approval test needs text that is new per run. V8 gives no position for "Unexpected token". Jelly drops blanks next to its tags; write `<j:out value=" "/>`
 
 ## Done
 
-- 2026-12-10: role review landed (role-review note); locally on 2.541.1: `mvn verify` 299 Java tests (1 skipped), SpotBugs clean after one fix, 84 Node tests; browser suites left to CI
-- 2026-12-11: round 4 merged (work/r4-submit, work/r4-schema-docs, work/r4-f4-c7): each new test failed first in CI; CI green on each branch and on the merge; locally on 2.541.1 `mvn verify` and 89 Node tests; host.js at its 6.0 KB budget
-- 2026-12-11: round 5 merged (work/r5-host, r5-java, r5-errors, r5-docs): CI green on each branch; unit tests failed first, the late-mount page e2e and Abort e2e were not seen failing; host.js 6.1 KB
+- 2026-12-22: round 7 merged (six areas, three reviews); see its report for the tests and CI runs

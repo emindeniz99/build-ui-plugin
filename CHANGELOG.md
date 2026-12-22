@@ -116,7 +116,8 @@ history.
   and show the errors under the form, while the page and the value are still
   there. No answer within 3 s, a failed check or a second press on the same
   value lets the submit go; the controller then decides as always. The check
-  looks up no Git refs.
+  looks up no Git refs. Once the value changes, the page says that the reasons
+  are from before.
 - A form, a panel or a query that fails says what happened and what the person
   can do, with the technical text under "Technical details". `ui.query`
   rejects with that sentence as `message` and the technical line in `cause`.
@@ -247,7 +248,8 @@ history.
   it is not cancelled; it waits in the queue as "Waiting to check its
   parameters" and is checked again a few seconds later. A build whose
   repository does not answer waits too, with that reason: Jenkins asks again
-  every 30 s and cancels the build after 10 minutes without an answer. Setting
+  every 30 s and cancels the build after 10 minutes without an answer.
+  Waiting builds hold no thread each. Setting
   `io.jenkins.plugins.buildui.SharedCalls.maxWaiting` to 0 pauses the calls
   forms make to other servers. A build someone starts during the pause, or
   while a limit is reached, is not refused for an `x-git-ref` value nobody
@@ -340,7 +342,7 @@ history.
   whether you meant the nearest known id.
 - Types for form modules (`js/types/build-ui.d.ts`) for editors, and
   `pnpm --dir js typecheck <files>`, which also checks a module inside a
-  Jenkinsfile or a `form.html`.
+  Jenkinsfile or a `form.html` and reports a missing default export.
 - The checker, the preview and the type check run in the repository that
   holds your Jenkinsfile. From the first release on, a Release carries
   `build-ui-tools.tar.gz` with its SHA-256: unpack it, run `npm ci`, and run
@@ -392,6 +394,9 @@ history.
   object is drawn from the schema by `schema-form`, with a button that leads
   to the JSON field, and any other form shows its JSON field. Configuration
   as Code: `unclassified.buildUi.requireApproval`.
+- The queries of a schema (`x-enum-from`) wait for approval too, because they
+  run with the viewer's permissions. Until then those fields take a typed
+  value, and the notice says so.
 - Opening a form approves nothing, also for an admin on a Jenkins where
   script-security approves what admins save.
 
