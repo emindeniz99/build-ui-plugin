@@ -43,10 +43,17 @@
     <!-- The repository name follows the update center's <artifactId>-plugin rule;
          hosting on the update center would move it to jenkinsci/build-ui-plugin. -->
     <gitHubRepo>emindeniz99/build-ui-plugin</gitHubRepo>
-    <!-- CI overrides all three to test the current LTS line as well. -->
+    <!-- CI overrides all three to test the newer lines as well. -->
     <jenkins.baseline>2.541</jenkins.baseline>
     <jenkins.version>${jenkins.baseline}.1</jenkins.version>
     <bom.version>7002.v028a_3607ddc8</bom.version>
+    <!-- Checks the plugin parent leaves off and the jenkinsci hosting checker asks for. The first fails the
+         build when a library would end up in the .hpi, where its licence and updates become this project's. -->
+    <hpi.strictBundledArtifacts>true</hpi.strictBundledArtifacts>
+    <ban-commons-lang-2.skip>false</ban-commons-lang-2.skip>
+    <ban-deprecated-stapler.skip>false</ban-deprecated-stapler.skip>
+    <ban-junit4-imports.skip>false</ban-junit4-imports.skip>
+    <banObsoleteDependencyOverrides.skip>false</banObsoleteDependencyOverrides.skip>
   </properties>
 
   <dependencyManagement>
@@ -191,4 +198,25 @@
       <url>https://repo.jenkins-ci.org/public/</url>
     </pluginRepository>
   </pluginRepositories>
+
+  <profiles>
+    <profile>
+      <!-- Rebuild brings matrix-project and its junit plugin, which needs Jenkins 2.541.3, above the minimum of
+           2.541.1. So only a build that names another line with -Djenkins.baseline tests with the plugin;
+           RebuildLike stands in for it on the minimum line. Drop the profile when the minimum passes 2.541.3. -->
+      <id>rebuild-plugin</id>
+      <activation>
+        <property>
+          <name>jenkins.baseline</name>
+        </property>
+      </activation>
+      <dependencies>
+        <dependency>
+          <groupId>com.sonyericsson.hudson.plugins.rebuild</groupId>
+          <artifactId>rebuild</artifactId>
+          <scope>test</scope>
+        </dependency>
+      </dependencies>
+    </profile>
+  </profiles>
 </project>

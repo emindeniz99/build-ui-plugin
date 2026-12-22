@@ -377,6 +377,6 @@ UI pages is enabled by default, and administrators can disable it"
 ("Configuring Content Security Policy", read 2026-12-10). On a controller
 where the policy is not enforced, form code can also load code and send data
 to other hosts. The plugin's browser tests run on Jenkins 2.541.1 and
-2.580.3, started in development mode, where Jenkins enforces the policy
-(`js/e2e/jenkins.mjs`, `.github/workflows/ci.yml`). A Jenkins line that
-enforces by default in production is not in the test matrix yet.
+2.580.3 in development mode, where Jenkins enforces the policy, and on 2.592
+in production mode with no setting changed, where it does so by default
+(`js/e2e/jenkins.mjs`, `.github/workflows/ci.yml`).

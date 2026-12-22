@@ -266,6 +266,9 @@ Lifecycle rules:
    Build bar (`#bottom-sticker`). Firefox and WebKit can leave it under the
    bar, `scroll-margin-block` or not, so the host scrolls it clear on
    `focusin`, before the browser's own scroll, which then finds it in view.
+   It measures the bar again after its scroll: on a phone the form starts
+   below the window, and the bar then sticks 34 px higher than it sat
+   (Measured 2026-12-22 on an emulated iPhone 15, Jenkins 2.541.1).
    It listens on the shadow root, because focus that moves inside it fires
    no `focusin` on the host, which stays focused. It skips a sandboxed
    frame (one tall element) and a focus that does not match
@@ -470,8 +473,10 @@ did not mount and the test failed; with the fixed file served to Chromium
   a production Jenkins before 2.591, is tested on a real Jenkins for the eval
   runtimes (section 12); it is the looser case. Since 2.591 Jenkins enforces
   by default (Fact: Jenkins handbook, "Configuring Content Security Policy",
-  read 2026-12-10). No line that does is in the test matrix: the browser
-  suite enforces through development mode, on 2.541.1 and 2.580.3.
+  read 2026-12-10). On 2.541.1 and 2.580.3 the browser suite enforces through
+  development mode. On 2.592 it runs the war in production mode with the
+  `.hpi` installed through Deploy Plugin and changes no CSP setting (since
+  2026-12-22), as an administrator of the next LTS line will.
 
 ## 5. Validation (Tested)
 
@@ -840,12 +845,14 @@ JenkinsRule tests, 8 browser tests).
   which need eval. Revisit when browsers can block WebRTC in a frame.
 - Live theme changes in a sandboxed frame: the host copies the theme once,
   when the frame loads.
-- A release: the workflow and `CHANGELOG.md` exist, and a local rehearsal of
-  its steps built `build-ui.hpi` 0.1.0. `CI` and `security` pass on `main`;
-  release-please opens the 0.1.0 pull request, and merging it tags the
-  release and starts the `release` workflow; neither has run yet. CONTRIBUTING »
+- A release. The `build` job of `release.yml` ran as a rehearsal on a branch
+  (run 51132402319, 2026-12-22): it built `build-ui.hpi` 0.1.0 and installed
+  it on clean 2.541.1 and 2.580.3 controllers. The `publish` job, which needs
+  a tag, and release-please's pull request have not run. CONTRIBUTING »
   Release lists the steps before the first one.
-- Safari and mobile browsers: not tested.
+- Safari and real phones and tablets: not tested. `e2e/mobile.spec.mjs` runs
+  on Playwright's emulated Pixel 7, iPhone 15 and iPad, which have the screen
+  and the touch events but not Safari, the on-screen keyboard or iOS's zoom.
 - `formFrom` with an SCM other than Git, or over SSH: the tests use local
   Git repositories and one over HTTP with a password (section 14).
 - The Git Parameter comparison and the integration tests over SSH, and the
@@ -869,8 +876,8 @@ What each part promises:
 
 Baseline: the minimum Jenkins version rises when the update center stops
 serving plugins for it (about a year back), or when a needed API is newer.
-Java follows the baseline. CI always tests the minimum line and the current
-LTS line. Every raise goes in `CHANGELOG.md`.
+Java follows the baseline. CI always tests the minimum line, the current
+LTS line and the next one. Every raise goes in `CHANGELOG.md`.
 
 Size budgets (gzip): host 32 KB, sandbox boot script 8 KB, `preact11-htm3`
 8 KB, `schema-form` 12 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 72 KB.
@@ -1407,15 +1414,15 @@ JenkinsRule on Jenkins 2.541.1, Git plugin 5.10.1, scm-api 728, git 2.43.0,
   trusted change request read its own tip.
 - A change to whom the source trusts shows up when the 10-second entry
   expires, as a push does.
-- The suite tests Rebuild through `RebuildLike`, a test action that makes
-  the plugin's two calls on a page of a build, not with the plugin: Rebuild
-  needs matrix-project, whose junit plugin (1425, from BOM 7002) needs
-  Jenkins 2.541.3, and the baseline is 2.541.1. Tested once by hand, not
-  in a suite (2026-12-10, Rebuild 338 on Jenkins 2.541.3, JenkinsRule): for
-  a build started through `buildWithParameters`, `rebuild/parameterized`
-  showed the folder's form with the old value, `rebuild/configSubmit`
-  started a build with a valid value and answered 400 with the schema's
-  reason for an invalid one. A build whose value was made in code as a
+- On 2.580 and newer the suite tests with the Rebuild plugin (344, since
+  2026-12-22), in Java and once in each browser. On 2.541.1 the Java tests use
+  `RebuildLike`, a test action that makes the plugin's two calls on a page of
+  a build, and the browser test is skipped: Rebuild needs matrix-project,
+  whose junit plugin (1425, from BOM 7002) needs Jenkins 2.541.3. For a build
+  started through `buildWithParameters`, `rebuild/parameterized` shows the
+  folder's form with the old value, and `rebuild/configSubmit` starts a build
+  with a valid value and answers 400 with the schema's reason for an invalid
+  one. By hand (2026-12-10, Rebuild 338 on Jenkins 2.541.3): a build whose value was made in code as a
   plain `StringParameterValue` got Rebuild's own text field instead of
   the form: Rebuild picks its page by the value's class, so an inline
   form gets the same (read in its source, not run).

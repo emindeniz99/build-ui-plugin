@@ -610,7 +610,7 @@ workspace files and artifacts are not served from the Jenkins origin.
 
 CI starts Jenkins 2.541.1 and 2.580.3 in development mode, which enforces
 the policy. A production Jenkins enforces it by default from weekly 2.591
-on, and no CI job runs such a line, so that case is not tested.
+on; CI runs the browser tests on 2.592 in production mode for that case.
 
 Jenkins's stylesheet does not reach into a form's shadow root, so the plugin
 adds its own `jenkins-look.css` there first. It gives plain inputs, selects,

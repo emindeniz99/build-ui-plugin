@@ -222,8 +222,11 @@ async function mountOne(el) {
     const t = e.composedPath()[0];
     const bar = document.getElementById('bottom-sticker');
     if (!bar || t.tagName === 'IFRAME' || !t.matches(':focus-visible')) return;
-    const over = t.getBoundingClientRect().bottom + 16 - bar.getBoundingClientRect().top;
-    if (over > 0) scrollBy({ top: over, behavior: 'instant' });
+    // Twice: while the form is below the window's edge, as on a phone, the bar sits lower than where it then sticks.
+    for (let i = 0; i < 2; i++) {
+      const over = t.getBoundingClientRect().bottom + 16 - bar.getBoundingClientRect().top;
+      if (over > 0) scrollBy({ top: over, behavior: 'instant' });
+    }
   });
   let cleanup = null;
   const unmount = () => {
