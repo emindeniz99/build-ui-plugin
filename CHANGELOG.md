@@ -56,6 +56,7 @@ history.
   value is checked.
 - A select in `schema-form` without a value shows "Choose…" or "(none)", not
   its first choice.
+- `schema-form` ties a property's `description` to its field for screen readers.
 - An empty required text field in `schema-form` sends no key, so the
   controller refuses it as missing, whether the person cleared it or never
   typed in it. Before, a cleared field sent `""`, which `required` accepts.
@@ -117,7 +118,9 @@ history.
   there. No answer within 3 s, a failed check or a second press on the same
   value lets the submit go; the controller then decides as always. The check
   looks up no Git refs. Once the value changes, the page says that the reasons
-  are from before.
+  are from before. The answer names at most 20 errors.
+- A double click on Build starts one build: a form that has been sent takes no
+  further press until the page is left or 10 s have passed.
 - A form, a panel or a query that fails says what happened and what the person
   can do, with the technical text under "Technical details". `ui.query`
   rejects with that sentence as `message` and the technical line in `cause`.

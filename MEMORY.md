@@ -173,6 +173,7 @@ CONTRIBUTING » Release.
 - 2026-12-22: `js/preview/client.css` holds the theme variables of Jenkins 2.541.1 and Dark Theme 652: refresh them when the baseline moves. `host.test.mjs` extracts functions from host.js, so a new global needs a stand-in there
 - 2026-12-22: code a queue check reaches must not block its thread: use `QueueWait.once` and `arrived`, and never catch `QueueWait.Pending`. A check runs again from the start for each answer. Four threads run all checks, so a slow step in one delays other jobs' builds
 - 2026-12-22: an approval stays in the Jenkins home, so an approval test needs text that is new per run. V8 gives no position for "Unexpected token". Jelly drops blanks next to its tags; write `<j:out value=" "/>`
+- 2026-12-22: to run Jenkins 2.580.3 locally, pass CI's `-Djenkins.baseline`, `-Djenkins.version` and `-Dbom.version` to `hpi:run`, with a `JENKINS_HOME` of its own; with the default BOM, workflow-cps does not load
 
 ## Done
 

@@ -45,6 +45,8 @@ All of these were confirmed by a test or a reproduction and fixed.
 | A listener of another plugin could lose the build it started while a check was waiting | low to medium | cad729f |
 | A build cancelled during its check was listed as refused, and a check could stay in memory | low to medium | e8ecb74 |
 | Numeric choices offered `""` as 0 and `true` as 1; a long label made the page scroll sideways on a phone; the refusal notice stayed after a correction | medium | cceedb2, 49e430e, 34d833e |
+| Two clicks on Build 40 to 80 ms apart could start two builds | medium | 85660f8 |
+| A field's description was not tied to it for screen readers | medium | 77b3adf |
 | The cookbook's "Choices from a server" failed for an admin who followed admin.md | first user | 22c0e84, fa03196 |
 | A broken schema named no usable line | first user | 213ee4a, 55f6e96 |
 | The migration pages showed no ported job | first user | cfd6b60 |
@@ -72,6 +74,8 @@ running Jenkins 2.541.1.
   without a `limit` ends at 20 without a word.
 - The checker does not warn about an undeclared repository in a `formFrom`
   folder's schema. The preview and the controller refuse it.
+- When Jenkins takes more than 10 s to answer a submit, a second press on
+  Build can still send the form again.
 - Refusal reasons show JSON pointers and patterns (`/ticket: must match …`).
 - `formFrom` reads are one per job and folder with no cap: many jobs on one
   hung server hold a thread each until the SCM's own timeout.
