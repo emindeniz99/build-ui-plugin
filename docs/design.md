@@ -520,6 +520,12 @@ did not mount and the test failed; with the fixed file served to Chromium
     `e2e/check.spec.mjs`). Abort, leaving the page or closing the dialog
     while the question runs drops the submit it was for.
   - A form with another address (Rebuild's page) is not asked about.
+    Neither is a value over 256 KiB, nor a form drawn without a job, as in
+    the dialog of 2.541's *New job page* experiment: the submit goes on
+    alone. The host submits again from a new task, because `requestSubmit`
+    does nothing while the first `submit` event is still being fired
+    (Tested, `e2e/check.spec.mjs`; CI found it in that dialog, where Build
+    started nothing).
   - Not built: `ui.validate(value)` for modules. Once released, a `ui`
     field stays for good (section 11), and no form needs it yet: the author
     sees the same errors live in the preview (section 15), the person sees

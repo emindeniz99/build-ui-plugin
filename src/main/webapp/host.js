@@ -301,6 +301,8 @@ function guardSubmit(form) {
     state = 'checking';
     const at = given;
     const answers = await Promise.all(roots.map((el, i) => check(el, values[i], where)));
+    // A check that asks nothing answers while this submit event still runs, when requestSubmit does nothing.
+    await new Promise((resolve) => setTimeout(resolve));
     // Core's dialog, closed meanwhile, has taken the form out of the page.
     if (at !== given || !form.isConnected) return;
     roots.forEach((el) => el.buildUiRefused?.remove());

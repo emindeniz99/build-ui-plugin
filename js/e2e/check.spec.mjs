@@ -95,6 +95,27 @@ test('a check that fails in any way does not hold the submit', async ({ page, re
   }
 });
 
+test('a value that is not checked goes to the submit', async ({ page, request }) => {
+  await pipelineJob(request, 'check-none', job(param()));
+  await build(request, 'check-none');
+  let checks = 0;
+  page.on('request', (r) => { if (r.url().endsWith('/build-ui/check')) checks++; });
+  const open = async () => {
+    await page.goto('job/check-none/build?delay=0sec');
+    await expect(page.locator('.build-ui-root[data-mounted="true"]')).toBeVisible();
+  };
+  // Core's dialog of the "New job page" experiment draws the form without its job.
+  await open();
+  await page.locator('.build-ui-root').evaluate((el) => { el.dataset.job = ''; });
+  expect(await submitted(page, /\/job\/check-none\/build/), 'no job').toBeLessThan(400);
+  await waitForBuild(request, 'check-none', 2);
+  // Longer than the controller takes: the submit says so.
+  await open();
+  await page.locator('textarea.build-ui-value').evaluate((el) => { el.value = JSON.stringify({ name: 'x'.repeat(262_144) }); });
+  expect(await submitted(page, /\/job\/check-none\/build/), 'too long').toBe(400);
+  expect(checks).toBe(0);
+});
+
 test('Build pressed twice while the check runs starts one build', async ({ page, request }) => {
   await pipelineJob(request, 'check-twice', job(param()));
   await build(request, 'check-twice');
