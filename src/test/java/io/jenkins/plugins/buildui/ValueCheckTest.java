@@ -139,8 +139,8 @@ class ValueCheckTest {
             value.put("k" + i, i);
         }
         JSONArray errors = errors(check("builder", "job", "p", "parameter", "CFG", "value", value.toString()));
-        assertTrue(errors.size() > 1 && errors.size() <= ValueCheck.MAX_ERRORS + 1, errors.toString());
-        assertTrue(errors.getString(errors.size() - 1).endsWith("more"), errors.toString());
+        assertEquals(21, errors.size(), errors.toString());
+        assertEquals("and more", errors.getString(20));
     }
 
     /**

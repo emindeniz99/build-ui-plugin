@@ -764,3 +764,12 @@ test('a preview on a port that is in use says how to pick another', async () => 
     assert.match(second.stderr, new RegExp(`^preview: port ${port} is in use, perhaps by another preview; pass --port N, or --port 0 for a free one\n`));
   });
 });
+
+test('validate stops reading a value once it has the errors it reports, unless it is asked for all', () => {
+  let read = 0;
+  const value = new Proxy(new Array(10_000).fill(1), { get(target, key) { if (/^\d+$/.test(String(key))) read++; return target[key]; } });
+  assert.equal(validate({ items: { type: 'string' } }, value).length, 21);
+  assert.ok(read <= 21, `read ${read} items`);
+  // The checker weighs every error of a default.
+  assert.equal(validate({ items: { type: 'string' } }, value, Infinity).length, 10_000);
+});

@@ -176,10 +176,20 @@ public final class Schema {
         return root;
     }
 
-    /** Returns one message per violation, each prefixed with a JSON Pointer to the value, or to a missing required property. */
+    /** A person fixes a few at a time; a value can have a hundred thousand. */
+    static final int MAX_ERRORS = 20;
+
+    /**
+     * Returns one message per violation, each prefixed with a JSON Pointer to the value, or to a missing required
+     * property. After {@link #MAX_ERRORS} it stops reading the value and ends the list with "and more".
+     */
     public List<String> validate(JsonNode value) {
         List<String> errors = new ArrayList<>();
         validate(root, value, null, "", errors, new Budget(patterns, System.nanoTime() + PATTERN_BUDGET_NANOS));
+        if (errors.size() > MAX_ERRORS) {
+            errors.subList(MAX_ERRORS, errors.size()).clear();
+            errors.add("and more");
+        }
         return errors;
     }
 
@@ -621,7 +631,7 @@ public final class Schema {
             }
         }
         if (s.has("items")) {
-            for (int i = 0; i < v.size(); i++) {
+            for (int i = 0; i < v.size() && errors.size() <= MAX_ERRORS; i++) {
                 validate(s.get("items"), v.get(i), siblings, at + "/" + i, errors, budget);
             }
         }
@@ -637,6 +647,7 @@ public final class Schema {
         JsonNode props = s.path("properties");
         if (s.has("required")) {
             for (JsonNode name : s.get("required")) {
+                if (errors.size() > MAX_ERRORS) break;
                 // A property whose x-show-if fails is hidden, so nobody could have given it.
                 if (!v.has(name.asText()) && holds(props.path(name.asText()).get("x-show-if"), v)) {
                     // At the missing property's own pointer, named by its title where it has one: schema-form
@@ -648,7 +659,7 @@ public final class Schema {
             }
         }
         JsonNode extra = s.get("additionalProperties");
-        for (Iterator<Map.Entry<String, JsonNode>> it = v.properties().iterator(); it.hasNext(); ) {
+        for (Iterator<Map.Entry<String, JsonNode>> it = v.properties().iterator(); it.hasNext() && errors.size() <= MAX_ERRORS; ) {
             Map.Entry<String, JsonNode> e = it.next();
             String child = childPointer(at, e.getKey());
             if (props.has(e.getKey())) {

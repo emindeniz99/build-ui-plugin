@@ -523,8 +523,10 @@ did not mount and the test failed; with the fixed file served to Chromium
 - Build with Parameters and an `input` step's Proceed ask the controller
   before the page goes away (owner's list 2026-12, item C2; role review
   AUTHOR-1): `POST /build-ui/check` with the job, the parameter and the
-  value answers the errors, at most 20, and the page shows them under the
-  form and moves focus there. There is one validator, the controller's
+  value answers the errors, and the page shows them under the
+  form and moves focus there. The check of a value stops after 20 errors,
+  here and on the submit, and adds "and more": it wrote a text for every
+  wrong entry of a list before (Tested, `SchemaTest`). There is one validator, the controller's
   `Schema`; a copy of it in the browser would drift. The check informs and
   never decides. No answer within 3 s, any other status, or an answer of
   another shape lets the submit go, and so does a second press on the same
