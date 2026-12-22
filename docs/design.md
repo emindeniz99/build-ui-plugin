@@ -1049,7 +1049,7 @@ LTS line and the next one. Every raise goes in `CHANGELOG.md`.
 Size budgets (gzip): host 32 KB, sandbox boot script 8 KB, `preact11-htm3`
 8 KB, `schema-form` 12 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 72 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 10.2, 3.3, 6.7, 10.6, 23.4, 19.5 and 67.0 KB
+taken in the commit that raises it. Today: 10.3, 3.3, 6.7, 10.7, 23.4, 19.5 and 67.0 KB
 (Preact 11.3.0, Vue 3.5.47 and Alpine 3.17.6).
 
 The host's and the boot script's budgets are a guard against a library
