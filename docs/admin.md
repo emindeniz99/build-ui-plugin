@@ -234,7 +234,9 @@ with `ui.query('argoCdApp', ...)` [`ArgoCdServer`, `ArgoCdAppProvider`].
 
 Each entry lets forms read one HTTP JSON API with `ui.query('<id>', ...)`.
 *Visible to* (`visibleTo`) limits an entry to the people who can read one
-folder or job. Read the next section before you add one.
+folder or job. Read the next section before you add one. On the settings
+page *Method*, *Body*, *Argument patterns*, *Header*, *Cache seconds* and
+*Calls per minute* are under *Advanced*.
 
 Each source needs its own ID, and each ArgoCD server its own name. The
 settings page refuses to save two with one. Configuration as Code saves

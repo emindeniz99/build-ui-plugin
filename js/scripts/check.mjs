@@ -437,6 +437,12 @@ const JSON_MAX_CHARS = 256 * 1024;
 const JSON_MAX_DEPTH = 32;
 const JSON_MAX_ITEMS = 1000;
 
+// Where JSON.parse stopped, as its message ends. "Unexpected token" names no position, only the text around it.
+const JSON_POSITION = / (?:in JSON )?at position (\d+) \(line \d+ column \d+\)$/;
+/** For a message that gets the place in the file in front: the line and column inside the JSON would contradict it. */
+const withoutPosition = (message) => message.replace(JSON_POSITION, '');
+
+/** Calls report(level, message, undefined, offset) for each problem; the offset in `text` only where a syntax error has one. */
 export function parseJson(field, text, report) {
   if (text.length > JSON_MAX_CHARS) {
     report('error', `${field} is ${text.length} characters; the limit is ${JSON_MAX_CHARS}`);
@@ -446,7 +452,9 @@ export function parseJson(field, text, report) {
   try {
     value = JSON.parse(text);
   } catch (e) {
-    report('error', `${field} is not valid JSON: ${e.message}`);
+    const position = JSON_POSITION.exec(e.message);
+    report('error', `${field} is not valid JSON: ${e.message}`, undefined,
+      position ? Number(position[1]) : e.message.includes('end of JSON') ? text.trimEnd().length : undefined);
     return undefined;
   }
   // JSON.parse keeps the last of two equal keys and has no depth limit; scan the (valid) text for both.
@@ -834,7 +842,8 @@ async function checkFolder(root, rel, runtime, report) {
     report('warning', `formFrom folder '${rel}' is not under ${root}, so its files were not checked; Jenkins reads it from the branch head`);
     return;
   }
-  const at = (file) => (level, message) => report(level, `${rel}/${file}: ${message}`);
+  const at = (file) => (level, message, keyPath, offset) => report(level, offset === undefined ? `${rel}/${file}: ${message}`
+    : `${rel}/${file}:${lineOf(folder.files[file], offset)}:${columnOf(folder.files[file], offset)}: ${withoutPosition(message)}`);
   for (const { file, message } of folder.errors) at(file)('error', message);
   const { 'form.mjs': mjs, 'form.html': html, 'schema.json': schemaText, 'default.json': defaultText } = folder.files;
 
@@ -863,11 +872,10 @@ async function checkFolder(root, rel, runtime, report) {
   let schema;
   let schemaOk = schemaText !== null;
   if (schemaText !== null) {
-    const schemaAt = (level, message, keyPath) => {
+    const schemaAt = (level, message, keyPath, offset) => {
       if (level === 'error') schemaOk = false;
       // A keyword's own line and column in schema.json, as for a module error.
-      const key = keyPath && keyOffsets(schemaText).get(JSON.stringify(keyPath));
-      report(level, `${rel}/schema.json${key === undefined ? '' : `:${lineOf(schemaText, key)}:${columnOf(schemaText, key)}`}: ${message}`);
+      at('schema.json')(level, message, keyPath, offset ?? (keyPath && keyOffsets(schemaText).get(JSON.stringify(keyPath))));
     };
     schema = parseJson('schema.json', schemaText, schemaAt);
     if (schema !== undefined) checkSchema(schema, '', schemaAt);
@@ -876,7 +884,8 @@ async function checkFolder(root, rel, runtime, report) {
   if (schemaOk && (defaultText === null || defaultValue !== undefined)) {
     checkDefault(schema, defaultValue, 'default.json', defaultText === null ? (level, message) => report(level, `${rel}: ${message}`) : at('default.json'));
   }
-  if (runtime === 'schema-form' && schema?.type !== 'object') {
+  // A schema.json that is not JSON has its own error above; what its type is, nobody knows yet.
+  if (runtime === 'schema-form' && schema?.type !== 'object' && (schemaText === null || schema !== undefined)) {
     report('error', `${implied ? IMPLIED : ''}runtime 'schema-form' needs ${rel}/schema.json with "type": "object"`);
   }
 }
@@ -958,15 +967,14 @@ export async function checkSource(src, { root } = {}) {
     let schema;
     let schemaOk = Boolean(schemaToken);
     // Reports on JSON written in a Groovy string, where Groovy has already read each \\ as one backslash.
-    const jsonAt = (token) => (level, message) => report(level, message
-      + (token.badEscapes && message.includes('Bad escaped character') ? GROOVY_BACKSLASH : ''), token.start);
+    const jsonAt = (token) => (level, message, keyPath, offset) => report(level, (offset === undefined ? message : withoutPosition(message))
+      + (token.badEscapes && message.includes('Bad escaped character') ? GROOVY_BACKSLASH : ''),
+    offset === undefined ? token.start : sourceOffset(token, offset));
     if (schemaToken) {
-      const at = (level, message, keyPath) => {
+      const at = (level, message, keyPath, offset) => {
         if (level === 'error') schemaOk = false;
         // A keyword's own line and column, where the schema text holds it; else the start of the schema.
-        const key = keyPath && keyOffsets(schemaToken.value).get(JSON.stringify(keyPath));
-        if (key === undefined) jsonAt(schemaToken)(level, message);
-        else report(level, message, sourceOffset(schemaToken, key));
+        jsonAt(schemaToken)(level, message, keyPath, offset ?? (keyPath && keyOffsets(schemaToken.value).get(JSON.stringify(keyPath))));
       };
       schema = parseJson('schema', schemaToken.value, at);
       if (schema !== undefined) checkSchema(schema, '', at);

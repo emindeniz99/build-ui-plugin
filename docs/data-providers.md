@@ -299,6 +299,39 @@ that uses it opts in with `<useBeta>true</useBeta>`.
 
 ## Coming from Git Parameter
 
+A tag parameter needs no form code. This one:
+
+```text
+gitParameter(name: 'TAG', type: 'PT_TAG', tagFilter: 'v1.*',
+  sortMode: 'DESCENDING_SMART', defaultValue: 'v1.0.0')
+```
+
+becomes:
+
+```groovy
+uiParameter(
+  name: 'RELEASE',
+  schema: '''{
+    "type": "object",
+    "required": ["tag"],
+    "additionalProperties": false,
+    "properties": {
+      "tag": {"type": "string", "title": "Tag", "x-git-ref": "tag",
+        "x-enum-from": {"query": "gitRefs", "args": {"tags": "v1.*", "sort": "version-desc", "limit": 1000},
+          "items": "/tags", "value": "/name"}}
+    }
+  }''',
+  defaultJson: '{"tag": "v1.0.0"}')
+```
+
+`params.TAG` in the Pipeline becomes `readUiParameter('RELEASE').tag`.
+`x-git-ref` alone lists the tags too, up to 1000 and the newest version
+first; `x-enum-from` next to it adds the filter. Keep `limit`: without it the
+answer stops at 200 tags. The controller checks
+`x-git-ref` and not the filter, so it accepts any tag the repository has, also
+one that `v1.*` leaves out. Add a `pattern` to refuse those. The arguments in
+the table below work in `args` as they do in `ui.query`.
+
 `GitParameterParityTest` asks Git Parameter 462.463 and `gitRefs` for the
 refs of one job with the settings below, and compares both lists entry by
 entry, in order.

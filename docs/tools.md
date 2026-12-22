@@ -26,7 +26,8 @@ does not, you get a warning.
 
 The checker finds every `uiParameter` and `uiPanel` call and reports, with
 Jenkinsfile line numbers (for a schema mistake, the line and column of the
-keyword at fault): a field name Jenkins does not know (with the
+keyword at fault; for JSON that does not parse, the place where it stops being
+JSON): a field name Jenkins does not know (with the
 nearest one it does), a missing comma between two fields,
 module syntax errors, `import` statements, a missing
 `export default`, the single-file rules for a form's or a panel's `html`
