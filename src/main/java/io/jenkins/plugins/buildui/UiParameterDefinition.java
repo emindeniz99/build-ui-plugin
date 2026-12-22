@@ -94,7 +94,7 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
             DeclaredRepository.check(getRepositories());
         } catch (IllegalArgumentException e) {
             configError = e.getMessage();
-            LOGGER.warning(() -> "Parameter " + getName() + ": " + configError);
+            LOGGER.warning(() -> SharedCalls.oneLine("Parameter " + getName() + ": " + configError));
         }
         return this;
     }
@@ -676,7 +676,7 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
      * default fails with the reason instead of starting with something else.
      * Paths without a request (timers, the {@code build} step, {@code params} in
      * the build that defines the parameter) read it on their own thread, bounded
-     * by {@link FormFrom#TIMEOUT_MILLIS}. In jenkins-core 2.541.1 only the
+     * by {@link FormFrom#timeoutMillis}. In jenkins-core 2.541.1 only the
      * parameter classes, the CLI's {@code build} command and
      * {@code ParameterizedJobMixIn} (before it queues) call this; no queue class does.
      *
@@ -829,6 +829,7 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         copy.css = css;
         copy.sandbox = sandbox;
         copy.repositories = repositories;
+        copy.configError = configError;
         if (formFrom == null) {
             copy.setSchema(schema);
             copy.setDefaultJson(json);

@@ -2,11 +2,14 @@ package io.jenkins.plugins.buildui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.cloudbees.plugins.credentials.CredentialsScope;
 import com.cloudbees.plugins.credentials.SystemCredentialsProvider;
 import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl;
 import hudson.util.Secret;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.logging.Level;
 import org.jenkinsci.plugins.plaincredentials.impl.StringCredentialsImpl;
@@ -95,6 +98,25 @@ class SettingsAtStartTest {
                         log.getMessages());
                 assertFalse(String.join("\n", log.getMessages()).contains("hunter2"), "a password in a URL must not reach the log");
             });
+        }
+    }
+
+    @Test
+    void aSourceWhoseCheckBreaksDoesNotHideTheProblemsOfTheOthers() throws Throwable {
+        sessions.then(j -> {
+            HttpDataSource last = new HttpDataSource("last", "https://{env}.example.com/pods");
+            BuildUiConfiguration.get().setDataSources(List.of(new HttpDataSource("first", "https://api.example.com/first"), last));
+            // Edited by hand: a source without the element for its ID.
+            Path file = j.jenkins.getRootDir().toPath().resolve("io.jenkins.plugins.buildui.BuildUiConfiguration.xml");
+            String xml = Files.readString(file);
+            assertTrue(xml.contains("<id>first</id>"), xml);
+            Files.writeString(file, xml.replace("<id>first</id>", ""));
+        });
+        try (LogRecorder log = new LogRecorder().record(BuildUiConfiguration.class, Level.WARNING).capture(100)) {
+            sessions.then(j -> assertEquals(List.of(
+                    "Data source 'null' could not be checked as it is saved. Look at it under Manage Jenkins » System » Build UI.",
+                    "Data source 'last' cannot work as it is saved: its URL template is invalid (a placeholder may not be in the scheme,"
+                            + " host or port). Change it under Manage Jenkins » System » Build UI."), log.getMessages()));
         }
     }
 }

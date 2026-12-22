@@ -24,6 +24,19 @@ async function open(page, options) {
   return { preview, problems, logged };
 }
 
+test('the value panel shows a long one-line default whole', async ({ page }) => {
+  // Before the first change the value is the defaultJson as written, often one line, and its end hid behind a scroll bar.
+  await page.setViewportSize({ width: 360, height: 800 });
+  const { preview } = await open(page, { target: path.join(examples, 'reference.Jenkinsfile'), data: path.join(examples, 'preview-data.json') });
+  try {
+    const json = page.locator('.preview-value[data-for="BUILD_CONFIG"] .preview-json');
+    await expect(json).toContainText('"deploy"');
+    expect(await json.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+  } finally {
+    await preview.close();
+  }
+});
+
 const value = async (page, name) => JSON.parse(await page.locator(`.preview-value[data-for="${name}"] .preview-json`).textContent());
 
 test('reference.Jenkinsfile: the form mounts, reads fixtures, and the value and verdict follow the user', async ({ page }) => {

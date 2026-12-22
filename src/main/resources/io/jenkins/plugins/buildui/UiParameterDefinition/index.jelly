@@ -75,12 +75,17 @@
         </j:when>
         <j:otherwise>
           <div class="build-ui-pending jenkins-alert">
-            <strong>${%The code of this form waits for approval by an administrator.}</strong><j:whitespace> </j:whitespace>
+            <!-- Jelly drops the blanks around its tags, and two sentences ran together. -->
+            <strong>${%The code of this form waits for approval by an administrator.}</strong>
+            <j:out value=" "/>
             <j:choose>
               <j:when test="${simpler}">${%Until then you can use the simpler form below, drawn from the form's schema.}</j:when>
               <j:otherwise>${%You can still go on without the form: edit the value below, which is JSON.}</j:otherwise>
             </j:choose>
-            <j:if test="${simpler and it.missingChoices}"><j:whitespace> </j:whitespace>${%A field whose choices come from a server takes a typed value until then.}</j:if><j:whitespace> </j:whitespace>
+            <j:if test="${simpler and it.missingChoices}">
+              <j:out value=" "/>${%A field whose choices come from a server takes a typed value until then.}
+            </j:if>
+            <j:out value=" "/>
             <j:choose>
               <j:when test="${h.hasPermission(app.ADMINISTER)}"><a href="${rootURL}/manage/scriptApproval/">${%Review the code}</a></j:when>
               <j:otherwise>${%To get the full form, ask a Jenkins administrator to approve it under Manage Jenkins » In-process Script Approval.}</j:otherwise>

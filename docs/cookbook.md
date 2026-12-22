@@ -147,6 +147,9 @@ uiParameter(
 - `items` says where the list is in the answer, `value` and `label` where the
   two are in each entry. All three are JSON Pointers. Leave `value` out for a
   list of plain strings.
+- Ask the administrator whether the data source has *List* set. Then it
+  answers with the list alone, as `[{"name": "1.4.2", …}]`: leave `items` out,
+  and take `value` and `label` from the names in its *Fields*.
 - **The controller does not check that the value was in the list.** It checks
   the other keywords of the property. So the form always has a button to type
   a value, and it shows a text field when the list is empty or cannot be read.
@@ -223,9 +226,10 @@ uiParameter(
   defaultJson: '{"environment": "staging"}')
 ```
 
-When someone presses Build for production without a ticket, Jenkins answers
-HTTP 400 with `Invalid value for parameter 'DEPLOY': /ticket: Change ticket is
-required; /confirm: must be true`.
+When someone presses Build for production without a ticket, the page shows
+`/ticket: Change ticket is required` and `/confirm: must be true` under the
+form and sends nothing. A caller without the page, such as
+`buildWithParameters`, gets HTTP 400 with the same reasons.
 
 `"const": true` makes a box that has to be ticked. A field that stays visible
 while it is optional is not covered: hide it, as here, or check it in the
@@ -486,6 +490,10 @@ pipeline {
   }
 }
 ```
+
+A field the form left out, such as an empty optional text or a field that
+`x-show-if` hid, is `null` here. Write `deploy.message ?: ''` where the text
+"null" would do harm.
 
 A build started without a value gets `defaultJson`. When that default fails
 the schema, the step fails the build with a message that names the

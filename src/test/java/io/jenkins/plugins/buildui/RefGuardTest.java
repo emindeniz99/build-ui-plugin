@@ -8,6 +8,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import hudson.ExtensionList;
+import hudson.model.Cause;
+import hudson.model.CauseAction;
 import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.model.Job;
@@ -21,6 +25,11 @@ import hudson.plugins.git.BranchSpec;
 import hudson.plugins.git.GitSCM;
 import hudson.plugins.git.UserRemoteConfig;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -28,6 +37,9 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import org.htmlunit.HttpMethod;
@@ -219,8 +231,9 @@ class RefGuardTest {
             assertEquals("not in the queue", why(aborted), "aborting the Pipeline takes the build it waits for along");
             assertThrows(CancellationException.class, () -> first.get(30, TimeUnit.SECONDS));
             assertThrows(CancellationException.class, () -> second.get(30, TimeUnit.SECONDS));
-            // A page that still shows the item asks why it waits; that must not start checks nobody ends.
-            item.getCauseOfBlockage();
+            // Whoever still holds the item may ask why it waits; that must not start checks nobody ends.
+            // Asked directly: a BlockedItem answers its getCauseOfBlockage() from memory.
+            ExtensionList.lookupSingleton(RefGuard.class).canRun(item);
             waitFor(() -> RefGuard.held() == 0, "the checks of builds that left the queue stayed");
             assertEquals(List.of(), Refusals.of(cancelled), "whoever cancelled it knows why");
             answerAgain();
@@ -299,13 +312,207 @@ class RefGuardTest {
         });
     }
 
-    /** Null: the SCM fails. "missing": it has no such folder. Else the folder's schema.json. */
-    @TestExtension("aFormFolderThatCannotBeReadHoldsTheBuildTooAndAMissingOneCancelsIt")
-    public static final class FlakyReader implements FormFrom.Reader {
-        static volatile String answer;
+    @Test
+    void aBuildThatLeftTheQueueWhileItsCheckRanIsNotListedAsRefused() throws Throwable {
+        // Queue.getItem finds an item for 5 minutes after it left. The job's page then listed a build a person had
+        // cancelled as refused, and a new job that took a deleted one's name showed the deleted one's.
+        sessions.then(j -> {
+            FlakyReader.answer = "{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"integer\"}}}";
+            FlakyReader.asked = new Semaphore(0);
+            FlakyReader.hold = new CountDownLatch(1);
+            FreeStyleProject cancelled = folderJob(j, "gone-cancelled");
+            FreeStyleProject deleted = folderJob(j, "gone-deleted");
+            assertNotNull(cancelled.scheduleBuild2(0, value("{\"n\":\"wrong\"}")));
+            assertNotNull(deleted.scheduleBuild2(0, value("{\"n\":\"wrong\"}")));
+            assertTrue(FlakyReader.asked.tryAcquire(2, 30, TimeUnit.SECONDS), "both checks run");
+            Queue.withLock(() -> assertTrue(Queue.getInstance().cancel((Queue.Task) cancelled)));
+            deleted.delete();
+            FreeStyleProject heir = j.createFreeStyleProject("gone-deleted");
+
+            // Checked last, so its refusal says that the two before it are done.
+            FreeStyleProject still = folderJob(j, "gone-still");
+            FlakyReader.hold.countDown();
+            assertNotNull(still.scheduleBuild2(0, value("{\"n\":\"wrong\"}")));
+            waitFor(() -> !Refusals.of(still).isEmpty(), "a build that did not leave is refused as before");
+            Thread.sleep(500);
+            assertEquals(List.of(), Refusals.of(cancelled), "whoever cancelled it knows why");
+            assertEquals(List.of(), Refusals.of(heir), "the name's new job never had a build");
+        });
+    }
+
+    @Test
+    void everyValueOfAParameterIsCheckedWhenARequestSendsTwo() throws Throwable {
+        // A build reads the first of two values with one name, and the check read the last. The form's own check
+        // is skipped while calls are paused or at their limit, so then nothing refused the first.
+        sessions.then(j -> {
+            FreeStyleProject app = job(j, "twice-app", TAG_SCHEMA, server.url("app"));
+            int before = SharedCalls.maxWaiting;
+            SharedCalls.maxWaiting = 0;
+            try {
+                JenkinsRule.WebClient wc = j.createWebClient().withRedirectEnabled(false).withThrowExceptionOnFailingStatusCode(false);
+                WebRequest submit = new WebRequest(URI.create(j.getURL() + "job/twice-app/build?json=" + URLEncoder.encode("{\"parameter\":["
+                        + "{\"name\":\"CFG\",\"value\":\"{\\\"tag\\\":\\\"v9\\\"}\"},{\"name\":\"CFG\",\"value\":\"{\\\"tag\\\":\\\"v1.0\\\"}\"}]}",
+                        StandardCharsets.UTF_8)).toURL(), HttpMethod.POST);
+                assertTrue(wc.getPage(wc.addCrumb(submit)).getWebResponse().getStatusCode() < 400);
+            } finally {
+                SharedCalls.maxWaiting = before;
+            }
+            waitFor(() -> !Refusals.of(app).isEmpty() || app.getLastBuild() != null, "neither refused nor started");
+            assertNull(app.getLastBuild(), () -> "started with " + app.getLastBuild().getAction(ParametersAction.class).getParameter("CFG"));
+            assertEquals("CFG: /tag: 'v9' is not a tag of twice-app's repository", Refusals.of(app).get(0).getReason());
+        });
+    }
+
+    @Test
+    void buildsThatWaitForOneRepositoryHoldNoThreadEach() throws Throwable {
+        // 500 builds of one job on a read that hung took a controller from 40 to 542 threads, and the
+        // retry repeated that every 90 seconds.
+        sessions.then(j -> {
+            int builds = 150;
+            FlakyReader.answer = "{\"type\":\"object\",\"properties\":{\"n\":{\"type\":\"string\"}}}";
+            FlakyReader.asked = new Semaphore(0);
+            FlakyReader.hold = new CountDownLatch(1);
+            List<Socket> open = new CopyOnWriteArrayList<>();
+            try (ServerSocket hangs = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+                Thread acceptor = new Thread(() -> {
+                    try {
+                        while (true) {
+                            open.add(hangs.accept());
+                        }
+                    } catch (IOException e) {
+                        // closed by the test
+                    }
+                });
+                acceptor.setDaemon(true);
+                acceptor.start();
+                FreeStyleProject folder = folderJob(j, "many-folder");
+                FreeStyleProject refs = job(j, "many-refs", TAG_SCHEMA, "http://127.0.0.1:" + hangs.getLocalPort() + "/app.git");
+
+                ThreadMXBean threads = ManagementFactory.getThreadMXBean();
+                int before = threads.getThreadCount();
+                threads.resetPeakThreadCount();
+                for (int i = 0; i < builds; i++) {
+                    assertNotNull(folder.scheduleBuild2(0, value("{\"n\":" + i + "}")));
+                    assertNotNull(refs.scheduleBuild2(0, value("{\"tag\":\"v" + i + "\"}")));
+                }
+                waitFor(() -> RefGuard.held() >= 2 * builds, "every build is being checked");
+                assertTrue(FlakyReader.asked.tryAcquire(30, TimeUnit.SECONDS));
+                waitFor(() -> !open.isEmpty(), "the listing runs");
+                Thread.sleep(500);
+                assertEquals(0, FlakyReader.asked.availablePermits(), "one read serves them all");
+
+                // The answers wake them all at once.
+                RefGuard.giveUpMillis = 0;
+                FlakyReader.hold.countDown();
+                hangs.close();
+                for (Socket s : open) {
+                    s.close();
+                }
+                waitFor(() -> Queue.getInstance().isEmpty(), "every build is refused");
+                int more = threads.getPeakThreadCount() - before;
+                assertTrue(more < 40, more + " more threads for " + 2 * builds + " queued builds");
+                assertEquals("CFG: /n: expected string, got number", Refusals.of(folder).get(0).getReason());
+                assertTrue(Refusals.of(refs).get(0).getReason().contains("could not list refs of http://127.0.0.1:"), Refusals.of(refs).get(0).getReason());
+                assertNull(folder.getLastBuild());
+                assertNull(refs.getLastBuild());
+            }
+        });
+    }
+
+    @Test
+    void aReadThatTakesTooLongIsNoAnswerForAQueuedBuildEither() throws Throwable {
+        sessions.then(j -> {
+            FlakyReader.answer = "{\"type\":\"object\"}";
+            FlakyReader.hold = new CountDownLatch(1);
+            long timeout = FormFrom.timeoutMillis;
+            FormFrom.timeoutMillis = 1000;
+            try {
+                FreeStyleProject slow = folderJob(j, "slow-folder");
+                assertNotNull(slow.scheduleBuild2(0, value("{}")));
+                waitFor(() -> why(slow).contains("formFrom: reading 'forms/cfg' from the repository of slow-folder took longer than 1 s"), "the reason");
+                FlakyReader.hold.countDown();
+                waitFor(() -> slow.getLastBuild() != null, "the build did not start");
+                j.waitUntilNoActivity();
+            } finally {
+                FormFrom.timeoutMillis = timeout;
+            }
+        });
+    }
+
+    @Test
+    void anErrorInACheckEndsTheWaitWithAReason() throws Throwable {
+        // A class that is missing after a plugin update is an Error, no exception. The item stayed
+        // "Checking its parameters" until someone cancelled it.
+        sessions.then(j -> {
+            ExtensionList<DataProvider> providers = ExtensionList.lookup(DataProvider.class);
+            providers.remove(providers.get(GitRefsProvider.class));
+            FreeStyleProject app = job(j, "error-app", TAG_SCHEMA, server.url("app"));
+            QueueTaskFuture<FreeStyleBuild> build = app.scheduleBuild2(0, value("{\"tag\":\"v1.0\"}"));
+            assertThrows(CancellationException.class, () -> build.get(30, TimeUnit.SECONDS));
+            assertEquals("could not check against the repository (NoClassDefFoundError); the controller log has the details",
+                    Refusals.of(app).get(0).getReason());
+            assertNull(app.getLastBuild());
+        });
+    }
+
+    @Test
+    void aCauseThatThrowsDoesNotKeepARefusedBuildInTheQueue() throws Throwable {
+        sessions.then(j -> {
+            FreeStyleProject app = job(j, "cause-app", TAG_SCHEMA, server.url("app"));
+            QueueTaskFuture<FreeStyleBuild> build = app.scheduleBuild2(0, value("{\"tag\":\"v9\"}"), new CauseAction(new BrokenCause()));
+            assertThrows(CancellationException.class, () -> build.get(30, TimeUnit.SECONDS));
+            assertEquals("CFG: /tag: 'v9' is not a tag of cause-app's repository", Refusals.of(app).get(0).getReason());
+            assertNull(app.getLastBuild());
+        });
+    }
+
+    /** A cause of another plugin with a bug. */
+    private static final class BrokenCause extends Cause {
+        @Override
+        public String getShortDescription() {
+            throw new IllegalStateException("broken cause");
+        }
+    }
+
+    @TestExtension("anErrorInACheckEndsTheWaitWithAReason")
+    public static final class MissingClass extends DataProvider implements RefLookup {
+        @Override
+        public String getId() {
+            return "missing-class";
+        }
 
         @Override
-        public FormFrom.Files read(Job<?, ?> job, String path) throws IOException {
+        public JsonNode query(JsonNode args) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean hasRef(Job<?, ?> job, String name, String kind, String repository, List<DeclaredRepository> own) {
+            throw new NoClassDefFoundError("com/example/Gone");
+        }
+    }
+
+    private static FreeStyleProject folderJob(JenkinsRule j, String name) throws Exception {
+        FreeStyleProject job = j.createFreeStyleProject(name);
+        UiParameterDefinition d = new UiParameterDefinition("CFG");
+        d.setFormFrom("forms/cfg");
+        job.addProperty(new ParametersDefinitionProperty(d));
+        return job;
+    }
+
+    /** Null: the SCM fails. "missing": it has no such folder. Else the folder's schema.json, once {@code hold} opens. */
+    @TestExtension({"aFormFolderThatCannotBeReadHoldsTheBuildTooAndAMissingOneCancelsIt",
+        "aBuildThatLeftTheQueueWhileItsCheckRanIsNotListedAsRefused", "buildsThatWaitForOneRepositoryHoldNoThreadEach",
+        "aReadThatTakesTooLongIsNoAnswerForAQueuedBuildEither"})
+    public static final class FlakyReader implements FormFrom.Reader {
+        static volatile String answer;
+        static volatile Semaphore asked = new Semaphore(0);
+        static volatile CountDownLatch hold = new CountDownLatch(0);
+
+        @Override
+        public FormFrom.Files read(Job<?, ?> job, String path) throws IOException, InterruptedException {
+            asked.release();
+            assertTrue(hold.await(30, TimeUnit.SECONDS));
             if (answer == null) {
                 throw new IOException("connection reset by git.example.com");
             }

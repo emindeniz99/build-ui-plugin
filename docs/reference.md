@@ -432,7 +432,8 @@ Its `html` may hold the whole panel, split by the same rules as a
 single-file form.
 `ui.job` is the build's job; `ui.schema` is `null`, because a panel has no
 schema. When a panel's code fails, the page says "This panel could not
-load; its data is shown below." and shows `data` as indented JSON text.
+load.", why, and "Its data is shown below.", and shows `data` as indented JSON
+text.
 Each call stores its panel in the build's `build.xml`. The panels of one
 build hold at most 1 MiB together (titles, code and data); a call that would
 go over it fails the build, so a loop cannot fill the controller's disk.
@@ -642,7 +643,8 @@ match. A property that has no value matches nothing.
   name another.
 - `items`, `value` and `label`: JSON Pointers to the list in the answer, and to
   the value and the label in each entry. The defaults are the whole answer,
-  the whole entry, and the value.
+  the whole entry, and the value. A data source whose administrator set *List*
+  answers with the list itself, so it needs no `items`.
 
 When the property in an argument changes, the form clears the chosen value at
 once and reads the list again. The form always offers to type a value, and

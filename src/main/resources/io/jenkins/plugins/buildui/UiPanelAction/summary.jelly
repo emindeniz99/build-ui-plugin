@@ -38,6 +38,8 @@
         <j:otherwise>
           <div class="build-ui-pending jenkins-alert">
             <strong>${%The code of this panel waits for approval by an administrator.}</strong> ${%Its data is shown below.}
+            <!-- Jelly drops the blanks around its tags, and two sentences ran together. -->
+            <j:out value=" "/>
             <j:choose>
               <j:when test="${h.hasPermission(app.ADMINISTER)}"><a href="${rootURL}/manage/scriptApproval/">${%Review the code}</a></j:when>
               <j:otherwise>${%To see the panel, ask a Jenkins administrator to approve it under Manage Jenkins » In-process Script Approval.}</j:otherwise>

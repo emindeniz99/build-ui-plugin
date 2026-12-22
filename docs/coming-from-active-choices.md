@@ -35,6 +35,35 @@ a job with one parameter, for example `DEPLOY`, whose value is
 | Scripts kept in **Scriptler** | `formFrom` keeps the form's files in a folder of the job's repository ([Form reference: Forms in the repository](./reference.md#forms-in-the-repository-formfrom)) |
 | Read the choices in the Pipeline as `params.ENVIRONMENT`, `params.CLUSTER` | Parse `params.DEPLOY` once. [Cookbook: Read the value in the Pipeline](./cookbook.md#read-the-value-in-the-pipeline) |
 
+For example, take a job with three parameters: `ENVIRONMENT` as a select,
+`CLUSTER` as a reactive parameter whose script reads `ENVIRONMENT`, and
+`SERVICES` as check boxes. One parameter replaces them, and the controller
+refuses a cluster of the other environment:
+
+```groovy
+uiParameter(
+  name: 'DEPLOY',
+  schema: '''{
+    "type": "object",
+    "required": ["environment", "cluster", "services"],
+    "additionalProperties": false,
+    "properties": {
+      "environment": {"title": "Environment", "enum": ["dev", "production"]},
+      "cluster": {"title": "Cluster", "oneOf": [
+        {"const": "dev-1", "x-show-if": {"environment": "dev"}},
+        {"const": "prod-eu-1", "x-show-if": {"environment": "production"}},
+        {"const": "prod-us-1", "x-show-if": {"environment": "production"}}
+      ]},
+      "services": {"title": "Services", "type": "array", "minItems": 1, "uniqueItems": true,
+        "items": {"enum": ["api", "web", "worker"]}}
+    }
+  }''',
+  defaultJson: '{"environment": "dev", "cluster": "dev-1", "services": ["api"]}')
+```
+
+In the Pipeline, `params.CLUSTER` becomes `readUiParameter('DEPLOY').cluster`,
+and `SERVICES`, which was one string with commas, becomes a list.
+
 Where options come from, since no Groovy script produces them:
 
 - `gitRefs`: branches and tags of the repositories the job uses.
@@ -57,8 +86,9 @@ default is not merged in, so the caller sends every required property.
 **The controller checks the value on every path.** The schema is checked
 for a value from the form, from `buildWithParameters`, from another job's
 `build` step, from the CLI and for the default a timer uses. A refused value
-starts no build. One gap: nothing checks the default in a job's first build
-([security.md](./security.md#the-one-known-gap-the-default-in-a-jobs-first-build)).
+starts no build. A job's first build runs before Jenkins knows the
+parameter, so there the default is checked when the build reads it
+([security.md](./security.md#the-default-in-a-jobs-first-build)).
 The Active Choices README lists as a known limitation that
 its parameters "are supposed to be handled only by humans, and at the moment
 do not work when the job is triggered by plug-ins, API or scripts".

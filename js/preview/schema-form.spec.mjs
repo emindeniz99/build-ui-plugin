@@ -111,7 +111,7 @@ test('a default that is no choice is not sent, and a list that waits for another
 
 const versions = {
   type: 'object', required: ['service', 'version'], properties: {
-    service: { title: 'Service', enum: ['api', 'web', 'empty', 'broken', 'odd'] },
+    service: { title: 'Service', enum: ['api', 'web', 'empty', 'broken', 'odd', 'flat'] },
     version: { type: 'string', title: 'Version', 'x-enum-from': {
       query: 'versions', args: { service: '{service}', limit: 3 }, items: '/list', value: '/name', label: '/title' } },
     channel: { type: 'string', title: 'Channel', 'x-enum-from': { query: 'channels', args: { version: '{version}' } } } } };
@@ -121,6 +121,7 @@ const answers = {
     { args: { service: 'web' }, answer: { list: [{ name: '9', title: 'nine' }, { name: '8' }, { name: '7' }] } },
     { args: { service: 'empty' }, answer: { list: [] } },
     { args: { service: 'odd' }, answer: { list: [{ title: 'no name' }] } },
+    { args: { service: 'flat' }, answer: [{ name: '2.0' }] },
     { args: { service: 'broken' }, $error: 'the registry answered 503' }] },
   channels: ['stable', 'beta'],
 };
@@ -149,7 +150,7 @@ test('x-enum-from: the arguments follow the other field, and a changed one clear
 test('x-enum-from: a failed, empty or misread list says so and takes a typed value, with the keyboard alone', async ({ page }) => {
   await open(page, { schema: versions, value: { service: 'broken' }, data: answers });
   const version = field(page, 'Version');
-  await expect(page.getByText('The choices could not be loaded, so type a value. the registry answered 503')).toBeVisible();
+  await expect(page.getByText('The choices could not be loaded, so type a value. Reason: the registry answered 503')).toBeVisible();
   await accessible(page);
   // As an attribute "false" is a string, which Preact hands to a boolean property: that turned spell checking on.
   await expect(version).toHaveJSProperty('spellcheck', false);
@@ -167,6 +168,9 @@ test('x-enum-from: a failed, empty or misread list says so and takes a typed val
   await expect(page.getByText('The list is empty, so type a value.')).toBeVisible();
   await page.getByLabel('Service').selectOption('odd');
   await expect(page.getByText('an entry in the answer of versions has no string at "/name"')).toBeVisible();
+  // An administrator who sets List on the data source sends the list alone, and the recipe's "items" then finds nothing.
+  await page.getByLabel('Service').selectOption('flat');
+  await expect(page.getByText('the answer of versions is the list itself, so leave "items" out of x-enum-from')).toBeVisible();
 
   await page.getByLabel('Service').selectOption('api');
   await expect(options(page, 'Version')).toHaveCount(3);

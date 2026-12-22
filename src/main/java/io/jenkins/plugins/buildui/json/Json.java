@@ -1,6 +1,7 @@
 package io.jenkins.plugins.buildui.json;
 
 import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonLocation;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.StreamReadConstraints;
@@ -64,7 +65,10 @@ public final class Json {
             // For a tree only FAIL_ON_TRAILING_TOKENS raises it, and its own message names Jackson classes.
             throw new IllegalArgumentException(what + " has a second JSON value after the first; a value is one JSON document", e);
         } catch (JsonProcessingException e) {
-            throw new IllegalArgumentException(what + " is not valid JSON: " + e.getOriginalMessage(), e);
+            // A schema of many lines needs the place; for a one-line value such as main the message shows it.
+            JsonLocation at = text.strip().indexOf('\n') < 0 ? null : e.getLocation();
+            throw new IllegalArgumentException(what + " is not valid JSON"
+                    + (at == null ? "" : " at line " + at.getLineNr() + ", column " + at.getColumnNr()) + ": " + e.getOriginalMessage(), e);
         }
         if (node == null || node.isMissingNode()) {
             throw new IllegalArgumentException(what + " is empty");

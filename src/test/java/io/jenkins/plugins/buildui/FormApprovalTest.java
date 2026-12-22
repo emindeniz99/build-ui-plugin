@@ -389,4 +389,29 @@ class FormApprovalTest {
         assertFalse(page.contains("x-enum-from"), "nobody approved this query");
         assertFalse(pending().get(0).script.contains("queries"), "schema-form does not draw this form once its module is approved, so nothing asks");
     }
+
+    /** The words of a page in their order, as someone reads them. */
+    private static String words(String page) {
+        return page.replaceAll("<[^>]+>", "").replaceAll("\\s+", " ");
+    }
+
+    @Test
+    void theSentencesOfTheNoticeStandApart() throws Exception {
+        // Jelly drops the blanks around a tag, and "administrator.Until then" is what everyone at the form reads.
+        BuildUiConfiguration.get().setRequireApproval(true);
+        defineFormWithSchema("{\"type\":\"object\"}", "");
+        String form = words(formPageAs("dev"));
+        assertTrue(form.contains("approval by an administrator. Until then you can"), form);
+        assertTrue(form.contains("from the form&#039;s schema. To get the full form") || form.contains("from the form's schema. To get the full form"), form);
+        assertTrue(words(formPageAs("admin")).contains("schema. Review the code"));
+
+        job.setDefinition(new CpsFlowDefinition("uiPanel title: 'P', module: \"" + module("v1") + "\", data: '{}'", true));
+        j.buildAndAssertSuccess(job);
+        for (String user : List.of("dev", "admin")) {
+            JenkinsRule.WebClient wc = j.createWebClient().login(user);
+            wc.getOptions().setJavaScriptEnabled(false);
+            String panel = words(wc.getPage(job.getLastBuild()).getWebResponse().getContentAsString());
+            assertTrue(panel.contains("by an administrator. Its data is shown below. " + (user.equals("dev") ? "To see" : "Review")), panel);
+        }
+    }
 }
