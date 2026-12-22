@@ -250,7 +250,11 @@ Four consequences:
   Jenkins looks the credential up as SYSTEM too only when that user has
   Credentials/UseItem on the job
   [`GitRefsProviderTest.aCredentialIsUsedOnlyWhereThisJobsBuildsMayUseIt`;
-  not tested against a remote that asks for the credential]. And it refuses
+  against a remote that asks for the credential,
+  `DeclaredRepositoryTest.itNeedsBuildPermissionAndTheIdentityTheJobsBuildsRunAs`].
+  With a wrong or a missing credential, no answer, page or log line of the
+  plugin holds the password, the key or the credential's ID
+  [`GitCredentialsTest`]. And it refuses
   a remote on the controller's own disk, a path or a `file:` URL, unless
   the Git plugin's `hudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT` is on
   [`GitRefsProviderTest.aRepositoryOnTheControllersDiskIsListedOnlyWhenTheGitPluginAllowsLocalCheckouts`].

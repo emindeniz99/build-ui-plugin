@@ -846,12 +846,10 @@ JenkinsRule tests, 8 browser tests).
   release and starts the `release` workflow; neither has run yet. CONTRIBUTING »
   Release lists the steps before the first one.
 - Safari and mobile browsers: not tested.
-- `formFrom` with an SCM other than Git, or with a remote that needs
-  credentials: the tests use local Git repositories without credentials
-  (on 2.541.1 and 2.580.3; section 14).
-- The Git Parameter comparison and the integration tests over HTTP or SSH
-  remotes: CI runs them on 2.541.1 and 2.580.3, with `file:` repositories
-  only (section 16).
+- `formFrom` with an SCM other than Git, or over SSH: the tests use local
+  Git repositories and one over HTTP with a password (section 14).
+- The Git Parameter comparison and the integration tests over SSH, and the
+  integration tests over HTTP (section 16).
 - A configured source against a real Kubernetes server. Public GraphQL and
   Prometheus servers were measured once by hand; the tests use local HTTP
   and HTTPS servers (section 17).
@@ -1395,10 +1393,15 @@ JenkinsRule on Jenkins 2.541.1, Git plugin 5.10.1, scm-api 728, git 2.43.0,
 - A `copyWithDefaultValue` copy keeps `formFrom` and stores the given value
   as its default. Such a copy is not meant to be saved; `readResolve` would
   report it as a conflict.
-- Only Git was tried, only `file:` repositories without credentials, only
-  Chromium. Trust was tested with scm-api's `MockSCMSource` (a trust-aware
-  repository, one untrusted and one trusted change request) and a file
-  system written for that test, not with GitHub, GitLab or Bitbucket. In
+- Only Git was tried, and only Chromium. The repositories are `file:` ones,
+  and one over HTTP that asks for a user and a password: a *Pipeline script
+  from SCM* job and a branch job read the folder with the right credential,
+  and with a wrong or a deleted one the page and the refusal say that the
+  folder could not be read, without the credential, its ID or the text of
+  Git's error (Tested: `GitCredentialsTest`). SSH was not tried. Trust was
+  tested with scm-api's `MockSCMSource` (a trust-aware repository, one
+  untrusted and one trusted change request) and a file system written for
+  that test, not with GitHub, GitLab or Bitbucket. In
   that test the untrusted change request's page showed the target branch's
   module, its first build took the target branch's `default.json`, and the
   trusted change request read its own tip.
@@ -1520,8 +1523,10 @@ and `js/test/typecheck.test.mjs` (4 Node tests) cover this section.
 
 ## 16. gitRefs, Git Parameter parity and other plugins (Tested)
 
-`GitRefsProviderTest` (28 tests), `GitParameterParityTest` (5) and
-`IntegrationTest` (4), JenkinsRule with local Git repositories, cover this
+`GitRefsProviderTest` (35 tests), `GitParameterParityTest` (5) and
+`IntegrationTest` (5), JenkinsRule with local Git repositories,
+`DeclaredRepositoryTest` (12) and `GitCredentialsTest` (5), with a Git
+server on the loopback address that asks for a credential, cover this
 section. The measurements below were taken on Jenkins 2.541.1; CI runs the
 tests on 2.541.1 and 2.580.3.
 
@@ -1617,9 +1622,9 @@ version), read in its source and run in the test.
    `CredentialsProvider.findCredentialById` would find: looked up as the
    identity the job's builds run as (`Tasks.getAuthenticationOf2`), and as
    SYSTEM too only when that identity has Credentials/UseItem (Fact: read
-   in credentials 1511; Tested with a `QueueItemAuthenticator`, not against
-   a remote that asks for the credential). A path or `file:` remote is
-   refused unless `GitSCM.ALLOW_LOCAL_CHECKOUT` is on, as `GitSCM` refuses
+   in credentials 1511; Tested with a `QueueItemAuthenticator`, also against
+   a remote that asks for the credential: `DeclaredRepositoryTest`). A path
+   or `file:` remote is refused unless `GitSCM.ALLOW_LOCAL_CHECKOUT` is on, as `GitSCM` refuses
    it at checkout (SECURITY-2478). JGit's own URL parser says what is
    local, whether the path exists or not: JGit opens `/srv/app.git` for
    `/srv/app`, so a check that looked for the path listed that one (found
@@ -1638,8 +1643,8 @@ version), read in its source and run in the test.
    reason from the chain of causes: `UnknownHostException`, a refused or
    timed-out connection and JGit's `NoRemoteRepositoryException` by class,
    authentication by the words of JGit's message, which is read and never
-   copied, because it can quote the URL with its token; anything else
-   gives the class of the innermost cause. Before, every failure read
+   copied, because it can quote the URL with its token; anything else gives the class of the innermost
+   cause. Before, every failure read
    `(GitException)`, the class git-client wraps them all in (Tested:
    `GitRefsProviderTest`, against a local HTTP server that answers 401 and
    404, a closed port and an `.invalid` host).
@@ -1702,17 +1707,23 @@ JenkinsRule, Jenkins 2.541.1, Git Parameter 462.463, Git plugin 5.10.1, git
 
 ### Limits
 
-- Only `file:` repositories without credentials, CLI git for Git Parameter
-  and JGit for `gitRefs`. Over HTTP or SSH, Git Parameter's tag matching
-  goes through the same `ls-remote` rule (Assumption: not run here).
+- Remotes that ask for a credential (Tested 2026-12-22, `GitCredentialsTest`
+  and `DeclaredRepositoryTest`; the servers run on the loopback address with
+  git's own `http-backend` and `upload-pack`): `gitRefs` and `x-git-ref`
+  over HTTP with a user and a password, and over SSH with a key, each with
+  the right credential, a wrong one and none; and Git Parameter's tag and
+  branch lists next to `gitRefs` over HTTP. Not run: HTTPS with a private
+  certificate authority, a key with a passphrase, Git Parameter over SSH.
+  Git Parameter uses CLI git and `gitRefs` JGit.
 - Not compared: `PT_REVISION`, `PT_PULL_REQUEST`, `PT_BRANCH_TAG`,
   `selectedValue`, and Git Parameter's quick filter against `search`.
 - A job renamed or moved while a formFrom read for it is in flight can
   still store that read under the old name, for one cache window.
-- A folder rename (as opposed to moving a job into a folder) is not tested;
-  Jenkins reports it as a location change of every item inside, which
-  `FormFrom.Renames` handles (Fact: `ItemListener.fireLocationChange` walks
-  `Items.allItems2` of an `ItemGroup`, jenkins-core 2.541.1 bytecode).
+- Jenkins reports a folder rename as a location change of every item
+  inside (Fact: `ItemListener.fireLocationChange` walks `Items.allItems2` of
+  an `ItemGroup`, jenkins-core 2.541.1 bytecode), so the jobs in it keep
+  their forms and refs, and another folder that takes the old name shows
+  its own (Tested, `IntegrationTest`, inside the cache windows).
 - An approval still pending when a job moves stays approvable: approval
   keys on the code's hash, and the test approves it after the move. Which
   job name the pending list shows after the move was not checked.
