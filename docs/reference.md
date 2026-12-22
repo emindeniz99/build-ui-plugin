@@ -639,7 +639,8 @@ match. A property that has no value matches nothing.
   name another.
 - `items`, `value` and `label`: JSON Pointers to the list in the answer, and to
   the value and the label in each entry. The defaults are the whole answer,
-  the whole entry, and the value.
+  the whole entry, and the value. A data source whose administrator set *List*
+  answers with the list itself, so it needs no `items`.
 
 When the property in an argument changes, the form clears the chosen value at
 once and reads the list again. The form always offers to type a value, and

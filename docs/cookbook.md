@@ -147,6 +147,9 @@ uiParameter(
 - `items` says where the list is in the answer, `value` and `label` where the
   two are in each entry. All three are JSON Pointers. Leave `value` out for a
   list of plain strings.
+- Ask the administrator whether the data source has *List* set. Then it
+  answers with the list alone, as `[{"name": "1.4.2", …}]`: leave `items` out,
+  and take `value` and `label` from the names in its *Fields*.
 - **The controller does not check that the value was in the list.** It checks
   the other keywords of the property. So the form always has a button to type
   a value, and it shows a text field when the list is empty or cannot be read.
