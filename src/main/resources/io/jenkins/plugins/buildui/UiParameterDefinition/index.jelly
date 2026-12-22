@@ -8,6 +8,7 @@
   form that cannot be read (formFrom), with the reason. While code waits for
   approval, a form with an object schema is drawn from that schema by
   schema-form, the plugin's own code, with a button that leads to the textarea.
+  That form asks no provider: x-enum-from is part of what waits.
   Each notice first says what happened and what the person at the form can do
   now; what only the form's author or an administrator can use waits in a
   closed "details", as in the messages host.js writes (errorBox).
@@ -78,7 +79,8 @@
             <j:choose>
               <j:when test="${simpler}">${%Until then you can use the simpler form below, drawn from the form's schema.}</j:when>
               <j:otherwise>${%You can still go on without the form: edit the value below, which is JSON.}</j:otherwise>
-            </j:choose><j:whitespace> </j:whitespace>
+            </j:choose>
+            <j:if test="${simpler and it.missingChoices}"><j:whitespace> </j:whitespace>${%A field whose choices come from a server takes a typed value until then.}</j:if><j:whitespace> </j:whitespace>
             <j:choose>
               <j:when test="${h.hasPermission(app.ADMINISTER)}"><a href="${rootURL}/manage/scriptApproval/">${%Review the code}</a></j:when>
               <j:otherwise>${%To get the full form, ask a Jenkins administrator to approve it under Manage Jenkins » In-process Script Approval.}</j:otherwise>
@@ -92,7 +94,7 @@
                  data-job="${it.jobFullName}"
                  data-runtime="schema-form"
                  data-eval="false"
-                 data-schema="${it.formSchema}"
+                 data-schema="${it.schemaWithoutQueries}"
                  data-sandbox="false"
                  data-refused="${refused}"/>
             <button type="button" class="jenkins-button jenkins-!-margin-top-2 build-ui-as-json">${%Enter the value as JSON instead}</button>

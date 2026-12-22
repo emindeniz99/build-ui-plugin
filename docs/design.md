@@ -327,9 +327,11 @@ workspace file. A module that wants to do harm needs no such file.
 `BuildUiConfiguration.requireApproval`; it is off by default. The plugin
 registers a script-security `Language` named `build-ui` and asks
 `ScriptApproval` about one text per form: the runtime, module, HTML and CSS,
-which is everything that runs in other people's browsers. Schema and defaults
-only affect the build, which the author controls anyway, so the controller
-validates them and nobody approves them. Choices and the facts behind them:
+which is everything that runs in other people's browsers, and the
+`x-enum-from` queries of a form that `schema-form` draws. The rest of the
+schema and the defaults only affect the build, which the author controls
+anyway, so the controller validates them and nobody approves them. Choices and
+the facts behind them:
 
 - The check runs when Jenkins renders the form or panel. An unapproved
   form's module, HTML and CSS get no content key, so the code never reaches
@@ -340,13 +342,29 @@ validates them and nobody approves them. Choices and the facts behind them:
   no code key, outside the sandbox, because only the plugin's code runs
   (Tested,
   `FormApprovalTest.whileCodeWaitsAFormWithASchemaIsDrawnFromItAndNoneOfTheCodeIsSent`).
-  Nobody approves a schema, so its text must stay text: `schema-form` puts
+  Nobody has approved that schema, so its text must stay text: `schema-form` puts
   titles, descriptions, enum values and property names in as Preact children
   and builds no markup from them (Tested in a signed-in browser with
   `<img onerror>` in all four, `js/e2e-secured/approval.spec.mjs`). A schema
   cannot say everything the form's code could, so a button next to that form
   swaps it for the JSON field. A form with no schema, or one that is not an
   object, gets no `build-ui-root` and no `host.js`, as before.
+- `x-enum-from` waits too (review of 2026-12-22). `schema-form` runs it when
+  the page opens, with the viewer's permissions, and its `label` and `value`
+  point to different places in the answer. An author could list job names
+  whose values are what only the viewer may read; the viewer picks a name, and
+  the author's build gets the value. That is what approval exists to stop, so
+  a form without code but with such a query needs approval as well, and the
+  approved text gets a `queries` part: a JSON object from the property's JSON
+  Pointer to its `x-enum-from`. Until then the view sends the schema without
+  them, and `schema-form` draws fields to type in. Taking them out on the
+  controller needs no rule in `host.js` that a later change could miss
+  (Tested,
+  `FormApprovalTest.aSchemaThatAsksProvidersWaitsForApprovalAndTheFormUntilThenAsksNothing`,
+  and in a browser, `js/e2e-secured/approval.spec.mjs`). `x-git-ref` does not
+  wait: it asks for the refs of the job's own repositories only, and the
+  controller checks the chosen ref. For any other runtime the queries are left
+  out of the approved text, because there the module decides what is asked.
 - `configuring()` saves `scriptApproval.xml` on every call, and
   `getPendingScripts()` is restricted API (Fact: the access-modifier checker
   rejected it). The plugin remembers, per form, the hash of the code it last
@@ -391,7 +409,7 @@ validates them and nobody approves them. Choices and the facts behind them:
 **In a browser with logins (Tested, `js/e2e-secured`).** The main browser
 suite runs where Jenkins security is off: every permission check passes
 there and script-security approves everything, so it cannot see approval, a
-403 or *Visible to* fail. A second suite of 11 tests runs against a Jenkins
+403 or *Visible to* fail. A second suite of 12 tests runs against a Jenkins
 that `js/e2e-secured/jenkins.yaml` sets up through Configuration as Code:
 local users and project-based matrix authorization (`matrix-auth`, test
 scope). Its browsers sign in on the login page as an administrator, a
@@ -403,6 +421,8 @@ Overall/Read only. It covers:
 - the simpler form a schema gets while its code waits: no response carries
   the code, the JSON field is one click away, a build takes the form's
   value, and markup in the schema stays text;
+- a schema that asks a provider for choices: no query leaves the browser
+  until an administrator approved it, with or without code next to it;
 - an administrator's page view, which approves nothing even with both
   script-security switches on; approval on the approval page; a changed
   module, which waits again;

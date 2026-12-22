@@ -467,13 +467,16 @@ With approval on:
 - Builds keep working while code waits. A form whose `schema` has
   `"type": "object"` is drawn from the schema by `schema-form`, the plugin's
   own code, whatever `runtime` the form declares. It is a simpler form than
-  the one that waits, so a button under it leads to the JSON field. Any
-  other form shows the JSON field. The controller validates the value
+  the one that waits, so a button under it leads to the JSON field. Its
+  fields with `x-enum-from` take a typed value, because it asks no provider.
+  Any other form shows the JSON field. The controller validates the value
   against the schema as before.
 - Any change to the runtime, module, HTML or CSS needs a new approval. The
   pending list holds one entry per form, so a new push replaces the older
   pending version.
-- A `schema-form` parameter with no module, HTML or CSS needs no approval.
+- A `schema-form` parameter with no module, HTML or CSS needs no approval,
+  unless its schema has `x-enum-from`. Those queries run with the permissions
+  of whoever opens the form, so an admin approves them, and any change to them.
 - The code goes to the pending list the first time someone opens the form,
   and the controller log gets one INFO line that names the job and the form.
   Code an admin denies stays hidden and is not listed again until it changes
@@ -645,7 +648,8 @@ When the property in an argument changes, the form clears the chosen value at
 once and reads the list again. The form always offers to type a value, and
 shows a text field by itself when the list is empty or cannot be read. When
 `args` has a `limit` and the answer reaches it, the form says that the list may
-be cut. The query runs with the permissions of the person who opened the form.
+be cut. The query runs with the permissions of the person who opened the form,
+and waits for [approval](#approval-of-form-code-optional) where that is on.
 
 A keyword with a mistake in it fails when the job is configured: a condition on
 a property that does not exist or on a value it cannot have, a choice listed

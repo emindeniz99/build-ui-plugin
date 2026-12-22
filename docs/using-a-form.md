@@ -91,7 +91,8 @@ form's current code, Jenkins does not send that code to your browser:
   form from the schema and says "The code of this form waits for approval by
   an administrator. Until then you can use the simpler form below, drawn from
   the form's schema." The button *Enter the value as JSON
-  instead* opens the JSON field with what you entered so far
+  instead* opens the JSON field with what you entered so far. A list that
+  a server fills is a text field until then, and the page says so
   [`js/e2e-secured/approval.spec.mjs`, "while code waits, a form with a
   schema is drawn from it by the plugin, with the JSON field one click
   away"].
