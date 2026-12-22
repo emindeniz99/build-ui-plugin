@@ -323,7 +323,7 @@ for other forms"), and `ui.watch` asks again later.
   `oneOf` as checkbox groups, objects as fieldsets, and a property with
   `x-enum-from` or `x-git-ref` as a select that a query fills. A field's label is its property's `title`,
   or the property's name when it has none, and its `description` shows
-  under the field. Each property in `required` except a boolean is marked
+  under the field, and a screen reader reads it with the field. Each property in `required` except a boolean is marked
   as required. An empty required text field counts as missing: the form
   sends no key for it, also after the person typed and cleared it. An
   optional nested object that this leaves empty sends no key either, so
