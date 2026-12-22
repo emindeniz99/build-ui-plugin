@@ -35,6 +35,7 @@ import org.htmlunit.Page;
 import org.htmlunit.html.DomElement;
 import org.htmlunit.html.DomNode;
 import org.htmlunit.html.HtmlForm;
+import org.htmlunit.html.HtmlInput;
 import org.htmlunit.html.HtmlPage;
 import org.jenkinsci.plugins.plaincredentials.impl.StringCredentialsImpl;
 import org.junit.jupiter.api.AfterEach;
@@ -568,6 +569,23 @@ class DataSourcesTest {
         Page page = wc.goTo("build-ui/query/pods?args=" + URLEncoder.encode("{\"namespace\":\"shop\",\"app\":\"web\"}", StandardCharsets.UTF_8), null);
         assertEquals(403, page.getWebResponse().getStatusCode());
         assertEquals(List.of(), requests);
+    }
+
+    /** An emptied Cache seconds was saved as 0, so the upstream got a call for every query and nothing on the page said so. */
+    @Test
+    void anEmptiedCacheSecondsMeansTheDefaultAndNotZero() throws Exception {
+        BuildUiConfiguration.get().setDataSources(List.of(new HttpDataSource("pods", base + "/pods"), new HttpDataSource("nodes", base + "/nodes")));
+        HtmlPage page = j.createWebClient().goTo("manage/configure");
+        ((HtmlInput) page.getElementsByName("_.cacheSeconds").get(0)).setValue("");
+        ((HtmlInput) page.getElementsByName("_.cacheSeconds").get(1)).setValue("0");
+        j.submit(page.getFormByName("config"));
+        assertEquals(List.of(10, 0), BuildUiConfiguration.get().getDataSources().stream().map(HttpDataSource::getCacheSeconds).toList());
+
+        BuildUiConfiguration.get().setDataSources(List.of(new HttpDataSource("pods", base + "/pods")));
+        HtmlPage alone = j.createWebClient().goTo("manage/configure");
+        ((HtmlInput) alone.getElementByName("_.cacheSeconds")).setValue("");
+        j.submit(alone.getFormByName("config"));
+        assertEquals(10, BuildUiConfiguration.get().getDataSources().get(0).getCacheSeconds(), "one source comes as an object, not a list");
     }
 
     @Test

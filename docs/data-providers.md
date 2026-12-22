@@ -185,7 +185,7 @@ unclassified:
 | `items` | Optional JSON Pointer to the list in the answer. Leave it empty when the answer itself is a list |
 | `fields` | `name = /json/pointer` lines, read from each element of the list. Without `items` they are read from each element of an answer that is a list, and from any other answer as one object. A `*` segment takes every element of an array; `~1` stands for a `/` inside a key. Without `fields` the whole answer goes back |
 | `patterns` | `name = regular expression` lines. A placeholder without a line accepts `[A-Za-z0-9._-]{1,100}`. A match gets 50 ms |
-| `cacheSeconds` | How long every viewer gets the same answer. Default 10; `0` asks the source on every query |
+| `cacheSeconds` | How long every viewer gets the same answer. Default 10, also when the field on the page is empty; `0` asks the source on every query |
 | `callsPerMinute` | Optional. The most new calls Jenkins makes to the source in a minute, for all forms together; one signed-in user takes at most half. Over it a query fails with a message that says so, and `ui.watch` tries again later. Default `0`: no limit. An ArgoCD server takes it too |
 | `visibleTo` | Optional. The full name of a folder or job, for example `team-a`. Only people with Job/Read on it can query the source. Empty: everyone with Overall/Read |
 
