@@ -212,19 +212,21 @@ without JavaScript; no browser test runs those forms.
 0.1.0 is the first release (see [`CHANGELOG.md`](https://github.com/emindeniz99/build-ui-plugin/blob/main/CHANGELOG.md)). On 2026-12-11
 it was not published yet; [Release](https://github.com/emindeniz99/build-ui-plugin/blob/main/CONTRIBUTING.md#release) lists the steps, and
 until then [Install](#install) says how to build it. CI runs the tests on Jenkins
-2.541.1, 2.580.3 and 2.592. On the first two, CI run 50304575439 on commit c0dc789 (2026-12-18) ran:
+2.541.1, 2.580.3 and 2.592. CI run 51194366953 on commit 77d004e (2026-12-22) ran:
 
-- `mvn verify`: 337 Java tests on each line, none failed, one skipped (a
+- `mvn verify`: 462 Java tests on each line, none failed, one skipped (a
   test the plugin parent generates);
-- 103 Node tests of the checker, the preview and the types, all passed;
-- the preview's browser suite: 20 tests per engine, 60 in Chromium, Firefox
+- 177 Node tests of the checker, the preview and the types, all passed;
+- the preview's browser suite: 35 tests per engine, 105 in Chromium, Firefox
   and WebKit, all passed;
-- the browser suite against Jenkins: 91 tests per engine, 273 per Jenkins
-  line. On 2.580.3 all passed. On 2.541.1, 270 passed and 3 were skipped:
-  the test of the in-page Build dialog, once per engine, because that
-  line has no such dialog;
-- the browser suite with logins: 11 tests in Chromium on each line, all
-  passed.
+- the browser suite against Jenkins: 390 tests per line in the three engines.
+  On 2.580.3 and 2.592 all passed. On 2.541.1, 378 passed and 12 were
+  skipped, four tests in each engine: that line has no in-page Build dialog,
+  and Rebuild cannot be installed on it;
+- the browser suite with logins: 12 tests in Chromium on each line, all
+  passed;
+- the `.hpi` installed on clean 2.541.1 and 2.580.3 controllers, with a form
+  used on each.
 
 The reference form is [`examples/reference.Jenkinsfile`](https://github.com/emindeniz99/build-ui-plugin/blob/main/examples/reference.Jenkinsfile)
 (58 lines). Design, measurements and open questions:
