@@ -66,6 +66,8 @@ Jenkins checks every value against the job's rules before a build starts:
   marked as old once you change it. Press the
   button again on the same value to send it anyway. The page also sends
   it when Jenkins does not answer within 3 seconds.
+- Pressing the button twice sends the form once. If nothing happens, you can
+  press it again after 10 seconds.
 - A value that is sent and refused gets a Jenkins page titled "Error" with the
   reason, and no build starts. A Git branch or tag that does not exist is found
   only here. Press Back, or open *Build with Parameters* again: the form comes

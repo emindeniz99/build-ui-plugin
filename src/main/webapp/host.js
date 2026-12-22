@@ -284,22 +284,32 @@ const guarded = new WeakSet();
 function guardSubmit(form) {
   if (guarded.has(form)) return;
   guarded.add(form);
-  let state = ''; // 'checking', or 'going' while the checked submit runs
+  let state = ''; // 'checking', 'going' while the checked submit runs, or 'gone' while the page waits for its answer
   let given = 0; // counts what makes a running check pointless: Abort, or the page left (it can come back from the browser's cache)
   addEventListener('pagehide', () => { given++; state = ''; });
+  // The second click of a double click can come after the check, and a browser would send the form again: two builds.
+  // Nothing tells a page that a submit failed or was a download, so Build comes back after 10 s.
+  const gone = (e) => {
+    state = 'gone';
+    const at = ++given;
+    const back = () => { if (at === given && state === 'gone') state = ''; };
+    setTimeout(back, 10_000);
+    // Cancelled by another script, which may ask first and submit later. Core's dialog cancels it to post with fetch.
+    setTimeout(() => { if (e.defaultPrevented && !form.closest('dialog')) back(); });
+  };
   let refused; // the values the last check refused
   form.addEventListener('submit', async (e) => {
     const { submitter } = e;
     // An input step's Abort sends no value.
     if (submitter?.name === 'abort') { given++; state = ''; return; }
-    if (state === 'going') return;
+    if (state === 'going') { gone(e); return; }
     const roots = [...form.querySelectorAll('.build-ui-root')];
     // Pressed while a form loads, it would send a value nobody has seen.
     const busy = roots.some((el) => el.ariaBusy);
     const where = checkable(form);
     const values = roots.map((el) => valueField(el).value);
     // Pressed again on the values the check refused: the submit's own check, which can know better, decides.
-    if (!busy && !state && (!where || JSON.stringify(values) === refused)) return;
+    if (!busy && !state && (!where || JSON.stringify(values) === refused)) { gone(e); return; }
     e.preventDefault();
     e.stopImmediatePropagation();
     if (busy || state) return;
@@ -346,7 +356,7 @@ function guardSubmit(form) {
       return;
     }
     state = 'going';
-    try { form.requestSubmit(submitter); } finally { state = ''; }
+    try { form.requestSubmit(submitter); } finally { if (state === 'going') state = ''; }
   }, true);
 }
 

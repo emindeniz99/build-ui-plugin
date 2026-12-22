@@ -175,6 +175,78 @@ test('Build pressed twice while the check runs starts one build', async ({ page,
   expect(await lastNumber(request, 'check-twice')).toBe(2);
 });
 
+/** Counts the POSTs to `url` and answers each as `answer` says. 204 leaves the page where it is, as a download would. */
+async function heldPosts(page, url, answer = (route) => route.fulfill({ status: 204 })) {
+  const posts = [];
+  await page.route(url, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    posts.push(route.request().url());
+    return answer(route);
+  });
+  return posts;
+}
+
+test('Build pressed again while the page still waits for the submit\'s answer starts no second build', async ({ page, request }) => {
+  // The second click of a slow double click comes after the check, and a browser sends the form once more for it:
+  // the first POST has reached Jenkins by then, so both start a build.
+  await pipelineJob(request, 'check-gone', job(param()));
+  await build(request, 'check-gone');
+  await page.goto('job/check-gone/build?delay=0sec');
+  await expect(page.locator('.build-ui-root[data-mounted="true"]')).toBeVisible();
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const posts = await heldPosts(page, /\/job\/check-gone\/build\b/, async (route) => { await gate; await route.continue(); });
+  const button = await page.getByRole('button', { name: 'Build', exact: true }).boundingBox();
+  // The mouse and not click(), which waits for a navigation that has begun.
+  const click = () => page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
+  await click();
+  await expect.poll(() => posts.length).toBe(1);
+  await click();
+  await page.waitForTimeout(500);
+  expect(posts).toHaveLength(1);
+  const left = page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame());
+  release();
+  await left;
+  await waitForBuild(request, 'check-gone', 2);
+  expect(await lastNumber(request, 'check-gone')).toBe(2);
+});
+
+test('after a submit that never left the page, or a page the browser kept for Back, Build works again', async ({ page, request }) => {
+  await pipelineJob(request, 'check-stays', job(param()));
+  await build(request, 'check-stays');
+  await page.goto('job/check-stays/build?delay=0sec');
+  await expect(page.locator('.build-ui-root[data-mounted="true"]')).toBeVisible();
+  const posts = await heldPosts(page, /\/job\/check-stays\/build\b/);
+  await press(page);
+  await expect.poll(() => posts.length).toBe(1);
+  // Playwright's browsers keep no page for Back, so this is the event a kept page gets when it is left.
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+  await press(page);
+  await expect.poll(() => posts.length).toBe(2);
+  await press(page);
+  await page.waitForTimeout(500);
+  expect(posts).toHaveLength(2);
+  await expect(async () => {
+    await press(page);
+    await expect.poll(() => posts.length, { timeout: 500 }).toBe(3);
+  }).toPass({ timeout: 20_000 });
+});
+
+test('a submit that another script cancels and sends later is not taken for a second press', async ({ page, request }) => {
+  await pipelineJob(request, 'check-cancelled', job(param()));
+  await build(request, 'check-cancelled');
+  await page.goto('job/check-cancelled/build?delay=0sec');
+  await expect(page.locator('.build-ui-root[data-mounted="true"]')).toBeVisible();
+  const posts = await heldPosts(page, /\/job\/check-cancelled\/build\b/);
+  // What a plugin that asks "Are you sure?" does.
+  await page.evaluate(() => {
+    const form = document.querySelector('.build-ui-root').closest('form');
+    form.addEventListener('submit', (e) => { e.preventDefault(); setTimeout(() => form.requestSubmit(e.submitter), 200); }, { once: true });
+  });
+  await press(page);
+  await expect.poll(() => posts.length).toBe(1);
+});
+
 test('with two forms each says what is wrong with its own value, and one correction takes one message away', async ({ page, request }) => {
   await pipelineJob(request, 'check-two', job(param(), param(false, 'OTHER')));
   await build(request, 'check-two');
@@ -211,9 +283,16 @@ test('an input step\'s Proceed is checked as well, and its Abort asks nothing', 
   await waiting(n);
   await page.goto(`job/check-input/${n}/input/`);
   await page.getByLabel('Name of CFG').fill('far too long');
+  // Proceed twice on the refused value goes out, and here never leaves the page: Abort still has to work at once.
+  await press(page, 'Proceed');
+  await expect(box(page)).toBeFocused();
+  const proceeded = await heldPosts(page, /\/submit$/);
+  await press(page, 'Proceed');
+  await expect.poll(() => proceeded.length).toBe(1);
+  await page.unroute(/\/submit$/);
   await submitted(page, /\/submit$/, 'Abort');
   await waitForBuild(request, 'check-input', n);
-  expect(checks).toHaveLength(2);
+  expect(checks).toHaveLength(3);
 });
 
 test('core\'s in-page Build dialog shows the errors and posts nothing until the value is right', async ({ page, request }) => {
@@ -237,4 +316,36 @@ test('core\'s in-page Build dialog shows the errors and posts nothing until the 
   await waitForBuild(request, 'check-dialog', 2);
   expect(await consoleText(request, 'check-dialog', 2)).toContain('CFG={"name":"ok"}');
   expect(posts).toHaveLength(1);
+});
+
+test('core\'s in-page Build dialog posts once for two presses, and again after a POST that failed', async ({ page, request }) => {
+  await pipelineJob(request, 'check-dialog-twice', job(param()));
+  await build(request, 'check-dialog-twice');
+  test.skip((await request.get('job/check-dialog-twice/parametersDefinitionProperty/dialog')).status() === 404,
+    'this Jenkins line has no in-page Build dialog');
+  await page.goto('job/check-dialog-twice/');
+  await page.evaluate(() => window.dialog.wizard('parametersDefinitionProperty/dialog',
+    { minWidth: 'min(550px, 100vw)', preventCloseOnOutsideClick: true }));
+  await expect(page.locator('dialog .build-ui-root[data-mounted="true"]')).toBeVisible();
+  let fail;
+  const gate = new Promise((resolve) => { fail = resolve; });
+  const posts = await heldPosts(page, /\/job\/check-dialog-twice\/build\b/, async (route) => {
+    if (posts.length > 1) return route.continue();
+    await gate;
+    return route.abort();
+  });
+  const button = page.locator('dialog').getByRole('button', { name: 'Build', exact: true });
+  await button.click();
+  await expect.poll(() => posts.length).toBe(1);
+  await button.click();
+  await page.waitForTimeout(500);
+  expect(posts).toHaveLength(1);
+  // Core says nothing when the fetch fails and leaves the form as it was.
+  fail();
+  await expect(async () => {
+    await button.click();
+    await expect.poll(() => posts.length, { timeout: 500 }).toBe(2);
+  }).toPass({ timeout: 20_000 });
+  await waitForBuild(request, 'check-dialog-twice', 2);
+  expect(await lastNumber(request, 'check-dialog-twice')).toBe(2);
 });
