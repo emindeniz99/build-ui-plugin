@@ -1,5 +1,7 @@
 package io.jenkins.plugins.buildui;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import hudson.model.Action;
 import hudson.model.Item;
 import hudson.model.Job;
@@ -9,6 +11,7 @@ import hudson.model.ParametersAction;
 import hudson.model.ParametersDefinitionProperty;
 import hudson.model.Queue;
 import hudson.model.Run;
+import hudson.util.VersionNumber;
 import jakarta.servlet.ServletException;
 import java.io.IOException;
 import java.net.URI;
@@ -29,14 +32,15 @@ import org.kohsuke.stapler.StaplerResponse2;
 import org.kohsuke.stapler.verb.POST;
 
 /**
- * What the Rebuild plugin does with a parameter, at {@code <build>/rebuild-like/}.
- * Its form shows {@code definition.copyWithDefaultValue(oldValue)} through the
+ * Rebuilds a build in a test: through the Rebuild plugin at {@code <build>/rebuild/}
+ * on the newer Jenkins lines, and through this stand-in at
+ * {@code <build>/rebuild-like/} on the minimum line. The stand-in's form shows {@code definition.copyWithDefaultValue(oldValue)} through the
  * definition's own view, and its submit asks the job's definition for
  * {@code createValue(req, json)} and queues the job: the calls of Rebuild 338's
  * {@code RebuildAction/parameterized.jelly} and {@code doConfigSubmit}, read in
- * its source. The plugin itself cannot be a test dependency yet: it needs
- * matrix-project, whose junit plugin needs Jenkins 2.541.3, and the baseline
- * is 2.541.1.
+ * its source. The plugin cannot be a test dependency on the minimum line,
+ * 2.541.1: it needs matrix-project, whose junit plugin needs Jenkins 2.541.3.
+ * pom.xml's profile {@code rebuild-plugin} adds it on the others.
  */
 public final class RebuildLike implements Action {
 
@@ -46,24 +50,32 @@ public final class RebuildLike implements Action {
         this.run = run;
     }
 
-    /** The form for a rebuild of {@code run}, as the browser gets it. */
-    static String form(JenkinsRule j, Run<?, ?> run) throws Exception {
+    /** The URL of the rebuild pages of {@code run}: the plugin's where it can load, else the stand-in's. */
+    private static String url(JenkinsRule j, Run<?, ?> run) {
+        boolean newerLine = !Jenkins.getVersion().isOlderThan(new VersionNumber("2.580"));
+        // Without this check a lost Maven profile would send every line to the stand-in, and nothing would say so.
+        assertEquals(newerLine, j.jenkins.getPlugin("rebuild") != null, "the Rebuild plugin belongs on 2.580 and newer only");
+        if (newerLine) {
+            return run.getUrl() + "rebuild/";
+        }
         if (run.getAction(RebuildLike.class) == null) {
             run.addAction(new RebuildLike(run));
         }
+        return run.getUrl() + "rebuild-like/";
+    }
+
+    /** The form for a rebuild of {@code run}, as the browser gets it. */
+    static String form(JenkinsRule j, Run<?, ?> run) throws Exception {
         JenkinsRule.WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false);
         wc.getOptions().setJavaScriptEnabled(false);
-        return wc.goTo(run.getUrl() + "rebuild-like/parameterized").getWebResponse().getContentAsString();
+        return wc.goTo(url(j, run) + "parameterized").getWebResponse().getContentAsString();
     }
 
     /** Submits the form as the browser does: one JSON document that holds every parameter. */
     static Page submit(JenkinsRule j, Run<?, ?> run, String name, String value) throws Exception {
-        if (run.getAction(RebuildLike.class) == null) {
-            run.addAction(new RebuildLike(run));
-        }
         String json = "{\"parameter\":[{\"name\":" + JSONUtils.quote(name) + ",\"value\":" + JSONUtils.quote(value) + "}]}";
         JenkinsRule.WebClient wc = j.createWebClient().withThrowExceptionOnFailingStatusCode(false).withRedirectEnabled(false);
-        return wc.getPage(wc.addCrumb(new WebRequest(URI.create(j.getURL() + run.getUrl() + "rebuild-like/configSubmit?json="
+        return wc.getPage(wc.addCrumb(new WebRequest(URI.create(j.getURL() + url(j, run) + "configSubmit?json="
                 + URLEncoder.encode(json, StandardCharsets.UTF_8)).toURL(), HttpMethod.POST)));
     }
 
