@@ -2,7 +2,8 @@
 
 Three tools help you write a form without a Jenkins: `check` reads a
 Jenkinsfile as the controller would, `preview` draws its forms in a browser,
-and `typecheck` checks a module against the types of the module contract.
+and `typecheck` checks the modules in a Jenkinsfile, or in files, against the
+types of the module contract.
 The last section says how to run them in the repository that holds your
 Jenkinsfile.
 
@@ -218,16 +219,46 @@ export default function mount({ root, ui, runtime: { html, render, useState } })
 }
 ```
 
-To check from a terminal or CI:
+To check from a terminal or CI, pass the Jenkinsfile:
 
 ```bash
-pnpm --dir js typecheck path/to/form.mjs
+pnpm --dir js typecheck path/to/Jenkinsfile
 ```
 
-The command runs TypeScript 6.0.3 with `checkJs`, the browser's DOM types and
-`strict` off. It reads `.js` and `.mjs` files. A module written inside a
-Jenkinsfile or a `form.html` has no file of its own for TypeScript to read,
-so keep it in `form.mjs` to check it.
+It checks the module of every `uiParameter` and `uiPanel` call: one written
+in `module`, the `<script type="module">` of a single-file `html`, and the
+`form.mjs` or `form.html` of a `formFrom` folder that exists on disk. An
+error names the line and column of the file you edit, also when the module
+is a string in the Jenkinsfile:
+
+```text
+Jenkinsfile:9:26: error: uiParameter 'TARGET': Argument of type '{ search: string; }' is not assignable to parameter of type 'GitRefsArgs'.
+  Property 'job' is missing in type '{ search: string; }' but required in type 'GitRefsArgs'.
+1 module(s) checked, 1 error(s)
+```
+
+You need no `// @ts-check` and no annotation: the command types `mount` for
+the runtime the call names. An annotation you wrote yourself stays, and one
+with a value type, as above, also checks `ui.value` and `ui.setValue`.
+Without it they take any value.
+
+- A module that is not one plain string literal (a variable, a method call
+  such as `.stripIndent()`, `'...' + '...'`, a `"…${…}…"` GString) gets a
+  warning that it was not type-checked: Groovy makes that text when the
+  Pipeline runs. A warning does not fail the command; a run that found no
+  module to check does.
+- You can also pass `.mjs`, `.js` and `.html` files, such as
+  `forms/deploy/form.html`. They are typed for `preact11-htm3`; for another
+  runtime add `--runtime alpine3-csp`.
+- The command runs TypeScript 6.0.3 with `checkJs`, the browser's DOM types
+  and `strict` off. It does not check markup, the attributes in `html`
+  templates or Alpine expressions.
+- TypeScript takes the type of a state from its first value. A state that
+  starts as `{ names: null }` and later gets an `error` field is an error;
+  start it as `{ names: null, error: null }`.
+- `querySelector('input')` has a `value` and `querySelector('.name')` has
+  none, because a class can stand on any element. Say which one it is:
+  `/** @type {HTMLInputElement} */ (root.querySelector('.name'))`.
 
 ## In your own repository
 
@@ -239,8 +270,9 @@ plugin's `host.js` and its runtime bundles. It holds no Java sources and no
 tests. Take the archive of the release your Jenkins runs, because the tools
 carry that release's rules and runtimes.
 
-You need Node 22.13 or newer with npm, and no pnpm. In the root of your
-repository:
+You need Node 22.13 or newer with npm, and no pnpm. While the release you
+want is not out yet, the downloads below answer 404; the end of this page
+says how to make the archive yourself. In the root of your repository:
 
 ```bash
 release=https://github.com/emindeniz99/build-ui-plugin/releases/download/v0.1.0
@@ -260,17 +292,20 @@ refuses a package that does not match. The tools need no install script, so
 
 ```bash
 node build-ui-tools/js/scripts/check.mjs Jenkinsfile
-node build-ui-tools/js/preview/server.mjs Jenkinsfile --data preview-data.json
-node build-ui-tools/js/scripts/typecheck.mjs forms/deploy/form.mjs
+node build-ui-tools/js/scripts/typecheck.mjs Jenkinsfile
+node build-ui-tools/js/preview/server.mjs Jenkinsfile
 ```
 
 The commands take the arguments and print the results described above, and
-they read paths relative to the directory you run them from. Their `--help`
-texts name this repository's commands (`pnpm --dir js check`); read those as
-the commands here. The folder's `package.json` has the three as
+they read paths relative to the directory you run them from. A form that
+calls `ui.query` needs answers in the preview: write them into a file such
+as `preview-data.json` ([above](#preview-a-form-locally)) and add
+`--data preview-data.json`. For a first form, copy a recipe of the
+[cookbook](./cookbook.md). The folder's `package.json` has the three as
 scripts, so `npm --prefix build-ui-tools run check -- Jenkinsfile` runs the
-same check. The types are in `build-ui-tools/js/types/build-ui.d.ts`: point a
-module's `@type` import there, or copy the file next to your forms.
+same check. For your editor, the types are in
+`build-ui-tools/js/types/build-ui.d.ts`: point a module's `@type` import
+there, or copy the file next to your forms.
 
 In CI, write the archive's SHA-256 into the job. The checksum file of the
 release catches a broken download. A checksum in your repository also
@@ -293,6 +328,7 @@ jobs:
           tar -xzf build-ui-tools.tar.gz
           npm ci --prefix build-ui-tools --ignore-scripts
           node build-ui-tools/js/scripts/check.mjs Jenkinsfile
+          node build-ui-tools/js/scripts/typecheck.mjs Jenkinsfile
 ```
 
 The same as a Jenkins stage, on an agent that has Node, npm and curl:
@@ -306,10 +342,14 @@ stage('Check the build form') {
       tar -xzf build-ui-tools.tar.gz
       npm ci --prefix build-ui-tools --ignore-scripts
       node build-ui-tools/js/scripts/check.mjs Jenkinsfile
+      node build-ui-tools/js/scripts/typecheck.mjs Jenkinsfile
     '''
   }
 }
 ```
+
+Leave out the `typecheck` line when `schema-form` draws all your forms: they
+have no module, and the command fails when it checked none.
 
 0.1.0 is the first release, and it was not published yet on 2026-12-11.
 Until it is, the download answers 404: clone this repository at the commit

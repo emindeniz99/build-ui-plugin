@@ -1473,9 +1473,26 @@ Firefox and WebKit.
   another repository. `MountFor<id, Value>` maps a runtime id to its
   `runtime` type. `ui.query` has one overload per shipped provider, and the
   catch-all overload refuses those ids, so their arguments stay checked.
+  For a wrong argument TypeScript explains both overloads; `typecheck`
+  prints the first one's reason only.
 - `pnpm typecheck` runs the TypeScript 6.0.3 compiler API with `checkJs` and
   `strict: false`. TypeScript 6 defaults to strict; with it all four example
   modules failed (implicit `any` parameters, `useState([])` typed `never[]`).
+- A module in a Jenkinsfile or a `form.html` has no file for TypeScript to
+  read, so `typecheck` gives the compiler a virtual one next to the real
+  file, named `<file>#<n>.mjs`, which holds the text the checker extracted.
+  It puts `/** @type {import("...").MountFor<"<runtime>">} */` in front of
+  the default export, or of the function or variable that export names,
+  unless the module types it itself, and maps each error back. A module
+  whose text Groovy makes (a variable, a method call, a GString) gets a
+  warning, and a run that checked no module exits 1, so a green CI step
+  cannot hide that nothing was read.
+- The types follow the forms people write: the examples and the recipes of
+  the docs must pass (`typecheck.test.mjs`). For that, `enum`, `const`,
+  `default` and `examples` in `JsonSchema` are `any`, since a union with
+  `boolean` refused `schema.properties[x].enum.map(...)`, and the object an
+  Alpine `data` factory returns has `this` of type `any`, because Alpine adds
+  its own members to it.
 
 ### Measured (2026-10-27, Node 24.22.1, Chromium from Playwright 1.56.1)
 

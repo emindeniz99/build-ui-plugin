@@ -771,7 +771,7 @@ export function valueVerdict(param, text, fixtures, source) {
 
 /** What `preview --help` prints; a wrong option or no target prints it too, after the reason. */
 export const USAGE = `usage: pnpm --dir js preview <Jenkinsfile | formFrom folder> [options]
-       node js/preview/server.mjs <Jenkinsfile | formFrom folder> [options]
+       node build-ui-tools/js/preview/server.mjs <Jenkinsfile | formFrom folder> [options]
 
 Draws the uiParameter forms of a Jenkinsfile, or one formFrom folder, the way
 Jenkins does, under Jenkins's Content Security Policy, with each value and the

@@ -948,7 +948,7 @@ export async function checkSource(src, { root } = {}) {
 }
 
 const USAGE = `usage: pnpm --dir js check <Jenkinsfile> [more Jenkinsfiles]
-       node js/scripts/check.mjs <Jenkinsfile> [more Jenkinsfiles]
+       node build-ui-tools/js/scripts/check.mjs <Jenkinsfile> [more Jenkinsfiles]
 
 Checks every uiParameter and uiPanel call of each file and prints what Jenkins
 or the browser would refuse, with Jenkinsfile line numbers.
