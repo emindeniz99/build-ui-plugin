@@ -35,6 +35,35 @@ a job with one parameter, for example `DEPLOY`, whose value is
 | Scripts kept in **Scriptler** | `formFrom` keeps the form's files in a folder of the job's repository ([Form reference: Forms in the repository](./reference.md#forms-in-the-repository-formfrom)) |
 | Read the choices in the Pipeline as `params.ENVIRONMENT`, `params.CLUSTER` | Parse `params.DEPLOY` once. [Cookbook: Read the value in the Pipeline](./cookbook.md#read-the-value-in-the-pipeline) |
 
+For example, take a job with three parameters: `ENVIRONMENT` as a select,
+`CLUSTER` as a reactive parameter whose script reads `ENVIRONMENT`, and
+`SERVICES` as check boxes. One parameter replaces them, and the controller
+refuses a cluster of the other environment:
+
+```groovy
+uiParameter(
+  name: 'DEPLOY',
+  schema: '''{
+    "type": "object",
+    "required": ["environment", "cluster", "services"],
+    "additionalProperties": false,
+    "properties": {
+      "environment": {"title": "Environment", "enum": ["dev", "production"]},
+      "cluster": {"title": "Cluster", "oneOf": [
+        {"const": "dev-1", "x-show-if": {"environment": "dev"}},
+        {"const": "prod-eu-1", "x-show-if": {"environment": "production"}},
+        {"const": "prod-us-1", "x-show-if": {"environment": "production"}}
+      ]},
+      "services": {"title": "Services", "type": "array", "minItems": 1, "uniqueItems": true,
+        "items": {"enum": ["api", "web", "worker"]}}
+    }
+  }''',
+  defaultJson: '{"environment": "dev", "cluster": "dev-1", "services": ["api"]}')
+```
+
+In the Pipeline, `params.CLUSTER` becomes `readUiParameter('DEPLOY').cluster`,
+and `SERVICES`, which was one string with commas, becomes a list.
+
 Where options come from, since no Groovy script produces them:
 
 - `gitRefs`: branches and tags of the repositories the job uses.
