@@ -344,7 +344,7 @@ test('the release example shows the tag it submits: with the shipped data, and w
       // The verdict agrees with the form: Jenkins would refuse this value.
       await expect(panel).toHaveAttribute('data-valid', 'false');
       await expect(panel.locator('.preview-verdict')).toHaveText('The controller would refuse this value:');
-      await expect(panel.locator('.preview-errors li')).toHaveText(["/baseTag: 'v1.0.0' is not a tag of the repository, going by the gitRefs answers in gone.json"]);
+      await expect(panel.locator('.preview-errors li')).toHaveText(["/baseTag: 'v1.0.0' is not a tag of the repository, going by the gitRefs answers in gone.json. Jenkins asks the repository itself; if the ref exists there, add it to gone.json"]);
       await expect(form.locator('#branch-gone')).toHaveCount(0);
       await expect(form.locator('.review')).not.toContainText('Builds');
       await baseTag.selectOption('v2.0.0');

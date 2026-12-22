@@ -760,7 +760,8 @@ export function valueVerdict(param, text, fixtures, source) {
   if (errors.length === 0 && param.schema !== null) {
     const out = { missing: [], unchecked: [] };
     checkRefs(param.schema, JSON.parse(text), '', fixtureRefs(fixtures), out);
-    errors.push(...out.missing.map((message) => `${message}, going by the gitRefs answers in ${source}`));
+    errors.push(...out.missing.map((message) => `${message}, going by the gitRefs answers in ${source}.`
+      + ` Jenkins asks the repository itself; if the ref exists there, add it to ${source}`));
     const why = source === null ? 'the preview has no data file (--data)' : `${source} has no gitRefs answer`;
     notes.push(...out.unchecked.map(({ pointer, what }) =>
       `${pointer}: x-git-ref is not checked here, because ${why}. Jenkins refuses a ${what} that the job's repository does not have`));
@@ -828,7 +829,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     for (const p of preview.problems) console.log(p);
     console.log(`preview of ${positionals[0]} at ${preview.url} (Ctrl+C stops it)`);
   } catch (e) {
-    console.error(`preview: ${e.message}`);
+    console.error(`preview: ${e.code === 'EADDRINUSE' ? `port ${port} is in use, perhaps by another preview; pass --port N, or --port 0 for a free one` : e.message}`);
     process.exit(1);
   }
 }

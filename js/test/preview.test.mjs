@@ -408,7 +408,7 @@ test('the verdict checks x-git-ref against the data file\'s gitRefs answers, and
     { answer: { branches: [{ name: 'dev', sha: 'c', repository: 'https://git.example.com/tools.git' }], tags: [], total: { branches: 1, tags: 0 } } },
   ] } };
   const verdict = (value, f = fixtures, source = 'data.json') => valueVerdict(param, JSON.stringify(value), f, source);
-  const by = ', going by the gitRefs answers in data.json';
+  const by = ', going by the gitRefs answers in data.json. Jenkins asks the repository itself; if the ref exists there, add it to data.json';
 
   // Every case's answer counts; a case that fails gives nothing.
   assert.deepEqual(verdict({ branch: 'dev', tag: 'v1.0.0', any: 'main', tools: 'dev', list: ['main', 'dev'], 'a/b': 'main', extra: 'v1.0.0' }),
@@ -452,7 +452,7 @@ test('the verdict checks x-git-ref against the data file\'s gitRefs answers, and
   try {
     await withPreview({ target, data: path.join(examples, 'preview-data.json') }, async ({ url }) => assert.deepEqual(await ask(url), { errors: [], notes: [] }));
     await withPreview({ target, data: path.join(dir, 'gone.json') }, async ({ url }) => assert.deepEqual(await ask(url), {
-      errors: ["/baseTag: 'v1.0.0' is not a tag of the repository, going by the gitRefs answers in gone.json"], notes: [],
+      errors: ["/baseTag: 'v1.0.0' is not a tag of the repository, going by the gitRefs answers in gone.json. Jenkins asks the repository itself; if the ref exists there, add it to gone.json"], notes: [],
     }));
     await withPreview({ target }, async ({ url }) => assert.deepEqual((await ask(url)).notes, [
       "/branch: x-git-ref is not checked here, because the preview has no data file (--data). Jenkins refuses a branch that the job's repository does not have",
@@ -717,4 +717,15 @@ test('preview --help prints the usage and every option, and exits 0', async () =
   assert.equal(wrong.status, 2);
   assert.match(wrong.stderr, /^Unknown option '--nope'/);
   assert.ok(wrong.stderr.endsWith(`\n${USAGE}\n`), wrong.stderr);
+});
+
+test('a preview on a port that is in use says how to pick another', async () => {
+  const { spawnSync } = await import('node:child_process');
+  // It printed "listen EADDRINUSE: address already in use 127.0.0.1:4380", which names no way out.
+  await withPreview({ target: path.join(examples, 'reference.Jenkinsfile') }, async ({ url }) => {
+    const { port } = new URL(url);
+    const second = spawnSync(process.execPath, [at('../preview/server.mjs'), path.join(examples, 'reference.Jenkinsfile'), '--port', port], { encoding: 'utf8' });
+    assert.equal(second.status, 1);
+    assert.match(second.stderr, new RegExp(`^preview: port ${port} is in use, perhaps by another preview; pass --port N, or --port 0 for a free one\n`));
+  });
 });

@@ -180,8 +180,10 @@ Where the preview differs from Jenkins:
 - `alpine3` and `vue3` show the error of a Jenkins that enforces CSP.
 - The value check runs `pattern` as a JavaScript regular expression without
   the 50 ms budget, and compares numbers as JavaScript doubles. It checks
-  an `x-git-ref` value against the `gitRefs` answers in the data file and
-  says it did not check one when the file has none.
+  an `x-git-ref` value against the `gitRefs` answers in the data file, not
+  against the repository: it refuses a ref that exists there when the file
+  does not list it, and the message says to add it to the file. It says it
+  did not check a value when the file has no `gitRefs` answer.
 - An inline form shows your edit on the next reload. On Jenkins a build must
   run the new Jenkinsfile first ([When a changed form shows up](./reference.md#when-a-changed-form-shows-up)).
 - It shows `uiParameter` forms only, not `uiPanel`.
