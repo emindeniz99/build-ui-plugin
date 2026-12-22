@@ -40,6 +40,7 @@ import jenkins.plugins.git.GitSCMSource;
 import jenkins.plugins.git.traits.BranchDiscoveryTrait;
 import net.uaznia.lukanus.hudson.plugins.gitparameter.GitParameterDefinition;
 import org.apache.sshd.common.config.keys.KeyUtils;
+import org.apache.sshd.common.config.keys.PublicKeyEntry;
 import org.apache.sshd.common.keyprovider.KeyPairProvider;
 import org.htmlunit.HttpMethod;
 import org.htmlunit.Page;
@@ -237,7 +238,7 @@ class GitCredentialsTest {
     }
 
     @Test
-    void gitRefsAndXGitRefOverSshWithTheRightAWrongAndNoKey() throws Exception {
+    void gitRefsAndXGitRefOverSshWithTheRightAWrongAndNoKeyAndAnUnknownHost() throws Exception {
         KeyPair right = KeyUtils.generateKeyPair(KeyPairProvider.SSH_RSA, 2048);
         KeyPair wrong = KeyUtils.generateKeyPair(KeyPairProvider.SSH_RSA, 2048);
         try (GitSshServer ssh = new GitSshServer(repositories, "git", right.getPublic())) {
@@ -259,6 +260,18 @@ class GitCredentialsTest {
             assertEquals("CFG: /tag: " + shown + ": authentication failed", cancelled(job));
             password(null);
             assertEquals("{\"error\":\"" + shown + ": authentication failed" + MISSING + "\"}", query(400));
+
+            // A host Jenkins does not know, and one it knows with another key: gitRefs follows the same setting as a
+            // checkout, tries no login, and no later attempt can change the answer.
+            for (String host : List.of("git.example.com", ssh.knownHost().replaceAll(" .*", ""))) {
+                key(right);
+                hosts.setSshHostKeyVerificationStrategy(new ManuallyProvidedKeyVerificationStrategy(
+                        host + " " + PublicKeyEntry.toString(wrong.getPublic())));
+                ssh.logins.clear();
+                assertEquals("{\"error\":\"" + shown + ": the SSH host key is not one Jenkins accepts\"}", query(400), host);
+                assertEquals("CFG: /tag: " + shown + ": the SSH host key is not one Jenkins accepts", cancelled(job));
+                assertEquals(List.of(), ssh.logins);
+            }
             cleanLog();
         }
     }

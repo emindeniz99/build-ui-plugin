@@ -329,19 +329,21 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
             String message = "could not list refs of " + withoutUserInfo(url) + reason
                     + (missing ? "; the job's credential for this remote is missing or not usable by this build" : "");
             // The server said no: asking again changes nothing. Anything else may pass, so a queued build waits for it.
-            throw reason.equals(AUTHENTICATION_FAILED) || reason.equals(NOT_A_REPOSITORY)
-                    ? new IllegalArgumentException(message, e) : new NoAnswerException(message, e);
+            throw ANSWERS.contains(reason) ? new IllegalArgumentException(message, e) : new NoAnswerException(message, e);
         }
     }
 
     private static final String AUTHENTICATION_FAILED = ": authentication failed";
     private static final String NOT_A_REPOSITORY = ": not a Git repository";
+    private static final String HOST_KEY = ": the SSH host key is not one Jenkins accepts";
+    private static final Set<String> ANSWERS = Set.of(AUTHENTICATION_FAILED, NOT_A_REPOSITORY, HOST_KEY);
 
     /**
      * Why a listing failed, in plain words that hold nothing of the
      * exceptions' text: {@code ": authentication failed"},
      * {@code ": unknown host"}, {@code ": could not connect"},
-     * {@code ": not a Git repository"}, or else the class of the innermost
+     * {@code ": not a Git repository"},
+     * {@code ": the SSH host key is not one Jenkins accepts"}, or else the class of the innermost
      * cause in parentheses. The exceptions' messages are read to classify
      * them, never copied.
      */
@@ -367,6 +369,10 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
             }
         }
         String text = said.toString();
+        // An unknown host, and a known one with another key.
+        if (text.contains("server key did not validate") || text.contains("remote host identification has changed")) {
+            return HOST_KEY;
+        }
         if (text.contains("not authorized") || text.contains("authentication") || text.contains("auth fail")
                 || text.contains("401 unauthorized") || text.contains("permission denied (publickey")) {
             return AUTHENTICATION_FAILED;

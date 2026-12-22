@@ -1642,8 +1642,9 @@ version), read in its source and run in the test.
    the URL without its user part. `GitRefsProvider.reason` builds the
    reason from the chain of causes: `UnknownHostException`, a refused or
    timed-out connection and JGit's `NoRemoteRepositoryException` by class,
-   authentication by the words of JGit's message, which is read and never
-   copied, because it can quote the URL with its token; anything else gives the class of the innermost
+   authentication and an SSH host key Jenkins does not accept by the words
+   of JGit's message, which is read and never copied, because it can quote
+   the URL with its token; anything else gives the class of the innermost
    cause. Before, every failure read
    `(GitException)`, the class git-client wraps them all in (Tested:
    `GitRefsProviderTest`, against a local HTTP server that answers 401 and
@@ -1711,7 +1712,8 @@ JenkinsRule, Jenkins 2.541.1, Git Parameter 462.463, Git plugin 5.10.1, git
   and `DeclaredRepositoryTest`; the servers run on the loopback address with
   git's own `http-backend` and `upload-pack`): `gitRefs` and `x-git-ref`
   over HTTP with a user and a password, and over SSH with a key, each with
-  the right credential, a wrong one and none; and Git Parameter's tag and
+  the right credential, a wrong one and none; an SSH host whose key Jenkins
+  does not accept, which gets no login attempt; and Git Parameter's tag and
   branch lists next to `gitRefs` over HTTP. Not run: HTTPS with a private
   certificate authority, a key with a passphrase, Git Parameter over SSH.
   Git Parameter uses CLI git and `gitRefs` JGit.
