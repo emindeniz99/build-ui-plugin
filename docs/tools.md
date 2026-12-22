@@ -194,7 +194,8 @@ Where the preview differs from Jenkins:
   does not list it, and the message says to add it to the file. It says it
   did not check a value when the file has no `gitRefs` answer. For a
   repository the parameter declares it takes the cases whose `args` have
-  `"repository": "<its name>"`.
+  `"repository": "<its name>"`. It refuses a repository name when no
+  `uiParameter` of the Jenkinsfile has `repositories`, as Jenkins does.
 - An inline form shows your edit on the next reload. On Jenkins a build must
   run the new Jenkinsfile first ([When a changed form shows up](./reference.md#when-a-changed-form-shows-up)).
 - It shows `uiParameter` forms only, not `uiPanel`.
