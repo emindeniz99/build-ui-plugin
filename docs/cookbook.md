@@ -491,6 +491,10 @@ pipeline {
 }
 ```
 
+A field the form left out, such as an empty optional text or a field that
+`x-show-if` hid, is `null` here. Write `deploy.message ?: ''` where the text
+"null" would do harm.
+
 A build started without a value gets `defaultJson`. When that default fails
 the schema, the step fails the build with a message that names the
 parameter, what is wrong and how to fix it (Tested:
