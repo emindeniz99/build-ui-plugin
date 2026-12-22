@@ -108,6 +108,11 @@ for (const sandbox of [false, true]) {
     await expect(field).toBeVisible();
     const top = () => page.locator('#bottom-sticker').evaluate((bar) => bar.getBoundingClientRect().top);
     const before = await top();
+    if (sandbox) {
+      // The page can learn that the frame has focus only after the frame's message, as here on its first look.
+      await page.locator('.build-ui-root').evaluate(({ shadowRoot }) => Object.defineProperty(shadowRoot, 'activeElement',
+        { configurable: true, get() { delete shadowRoot.activeElement; return null; } }));
+    }
     // Chromium scrolls a focused field into view by itself and would hide a host that scrolls too little.
     await field.evaluate((input) => input.focus({ preventScroll: true }));
     const covered = async () => { const f = await field.boundingBox(); return f.y < 0 || f.y + f.height > await top(); };

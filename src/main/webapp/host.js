@@ -558,8 +558,12 @@ async function mountSandboxed(el, textarea, signal) {
 // A field in the frame took keyboard focus, `top` to `bottom` in the frame: scroll it clear of the sticky Build bar, as a
 // field on the page. The frame's code is not trusted, so this moves the page only to a place inside the frame and only while
 // the frame holds focus, and it never moves focus. Browsers let a frame do more by itself (design.md 13, mechanism 9).
-function revealInFrame(el, frame, { top, bottom }) {
-  if (el.shadowRoot.activeElement !== frame) return;
+function revealInFrame(el, frame, { top, bottom }, late = false) {
+  if (el.shadowRoot.activeElement !== frame) {
+    // The frame runs in its own process: its message can arrive some ms before this page learns that the frame has focus.
+    if (!late) setTimeout(() => revealInFrame(el, frame, { top, bottom }, true), 50);
+    return;
+  }
   const box = frame.getBoundingClientRect();
   if (![top, bottom].every(Number.isFinite) || top < 0 || top > bottom || bottom > box.height) return;
   scrollClear(() => {

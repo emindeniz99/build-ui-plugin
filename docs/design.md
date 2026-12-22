@@ -1120,7 +1120,9 @@ covers the browser side: Chromium, Firefox and WebKit on Jenkins 2.541.1 and
    in Chromium left 12 covered. The frame is not trusted with this: the host
    scrolls only to a place inside the frame, only while the frame has the
    page's focus, and only as far as the bar or the header covers that
-   place. It never moves focus (Tested, `e2e/sandbox.spec.mjs`, honest
+   place. It looks a second time after 50 ms, because the frame's
+   message can overtake the news that the frame has focus (Measured: by
+   4 ms, in 4 of 40 page loads, Chromium). It never moves focus (Tested, `e2e/sandbox.spec.mjs`, honest
    and hostile, and `e2e/mobile.spec.mjs`). What is left, code that shifts the page over its own frame
    while the user works in it, the browser gives a frame anyway: in
    Chromium `scrollIntoView()` in a sandboxed `srcdoc` frame scrolled the
