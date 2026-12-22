@@ -20,6 +20,7 @@ import hudson.model.ParametersDefinitionProperty;
 import hudson.model.Queue;
 import hudson.model.Result;
 import hudson.model.StringParameterValue;
+import hudson.model.queue.QueueListener;
 import hudson.model.queue.QueueTaskFuture;
 import hudson.plugins.git.BranchSpec;
 import hudson.plugins.git.GitSCM;
@@ -37,6 +38,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Semaphore;
@@ -44,6 +46,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import org.htmlunit.HttpMethod;
 import org.htmlunit.WebRequest;
+import jenkins.model.Jenkins;
 import org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition;
 import org.jenkinsci.plugins.workflow.job.WorkflowJob;
 import org.jenkinsci.plugins.workflow.job.WorkflowRun;
@@ -401,6 +404,11 @@ class RefGuardTest {
                 Thread.sleep(500);
                 assertEquals(0, FlakyReader.asked.availablePermits(), "one read serves them all");
 
+                // Nor do they hold the few threads that run the checks: a build whose repository answers does not wait for them.
+                FreeStyleProject works = job(j, "works", TAG_SCHEMA, server.url("app"));
+                assertNotNull(works.scheduleBuild2(0, value("{\"tag\":\"v1.0\"}")));
+                waitFor(() -> works.getLastBuild() != null, "a repository that answers waits for those that hang");
+
                 // The answers wake them all at once.
                 RefGuard.giveUpMillis = 0;
                 FlakyReader.hold.countDown();
@@ -466,6 +474,44 @@ class RefGuardTest {
         });
     }
 
+    @Test
+    void aListenerThatStartsAnotherJobWhenABuildIsRefusedGetsItsDefault() throws Throwable {
+        // Jenkins calls the listeners on the thread that cancels, here the check's own. A read there must wait as
+        // anywhere else: told to come back later, the listener got an exception and the other job never ran.
+        sessions.then(j -> {
+            FlakyReader.answer = "{\"type\":\"object\"}";
+            FlakyReader.asked = new Semaphore(0);
+            FlakyReader.hold = new CountDownLatch(1);
+            FreeStyleProject fallback = folderJob(j, "fallback");
+            FreeStyleProject app = job(j, "refused-app", TAG_SCHEMA, server.url("app"));
+            assertNotNull(app.scheduleBuild2(0, value("{\"tag\":\"v9\"}")));
+            assertTrue(FlakyReader.asked.tryAcquire(30, TimeUnit.SECONDS), "the listener reads the default");
+            Thread.sleep(300);
+            FlakyReader.hold.countDown();
+            assertNull(StartsAnother.failure.get(30, TimeUnit.SECONDS));
+            waitFor(() -> fallback.getLastBuild() != null, "the other job did not start");
+            j.waitUntilNoActivity();
+        });
+    }
+
+    /** Another plugin's, which reacts to a refused build. */
+    @TestExtension("aListenerThatStartsAnotherJobWhenABuildIsRefusedGetsItsDefault")
+    public static final class StartsAnother extends QueueListener {
+        static final CompletableFuture<String> failure = new CompletableFuture<>();
+
+        @Override
+        public void onLeft(Queue.LeftItem item) {
+            if (item.isCancelled() && item.task.getName().equals("refused-app")) {
+                try {
+                    Jenkins.get().getItemByFullName("fallback", FreeStyleProject.class).scheduleBuild2(0);
+                    failure.complete(null);
+                } catch (RuntimeException e) {
+                    failure.complete(e.toString());
+                }
+            }
+        }
+    }
+
     /** A cause of another plugin with a bug. */
     private static final class BrokenCause extends Cause {
         @Override
@@ -503,7 +549,7 @@ class RefGuardTest {
     /** Null: the SCM fails. "missing": it has no such folder. Else the folder's schema.json, once {@code hold} opens. */
     @TestExtension({"aFormFolderThatCannotBeReadHoldsTheBuildTooAndAMissingOneCancelsIt",
         "aBuildThatLeftTheQueueWhileItsCheckRanIsNotListedAsRefused", "buildsThatWaitForOneRepositoryHoldNoThreadEach",
-        "aReadThatTakesTooLongIsNoAnswerForAQueuedBuildEither"})
+        "aReadThatTakesTooLongIsNoAnswerForAQueuedBuildEither", "aListenerThatStartsAnotherJobWhenABuildIsRefusedGetsItsDefault"})
     public static final class FlakyReader implements FormFrom.Reader {
         static volatile String answer;
         static volatile Semaphore asked = new Semaphore(0);

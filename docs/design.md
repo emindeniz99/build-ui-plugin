@@ -2273,7 +2273,14 @@ configured source make:
   flight and not on the length of the queue. Tested:
   `RefGuardTest.buildsThatWaitForOneRepositoryHoldNoThreadEach` (150 builds
   on a blocked read and 150 on a hung listing: fewer than 40 more threads
-  at the peak, the moment both end included; 299 before).
+  at the peak, the moment both end included; 299 before; a build whose
+  repository answers starts meanwhile).
+  What a check computes itself does hold one of the four, so a ref is
+  looked up and the list of refs not walked: 1000 names against 100 000
+  tags take 3 ms, 12 s before (Measured, 2026-12-22).
+  A read that hangs keeps a small object for each time a build waited for
+  it, one per build and try, until it ends (Measured: 2975 after 50 builds
+  asked about 60 times each); nothing drops them earlier.
   Listings are bounded as above. `formFrom` reads are one per job and
   folder and have no such bound: many jobs whose one server hangs cost a
   thread each until the SCM's own timeout. Rejected: a bound on

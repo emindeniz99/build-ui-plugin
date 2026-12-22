@@ -43,10 +43,11 @@ final class QueueWait {
         return CURRENT.get();
     }
 
-    <T> T run(Supplier<T> check) {
+    /** Only what decides about the value: what Jenkins or another plugin does on this thread later waits as usual. */
+    void run(Runnable check) {
         CURRENT.set(this);
         try {
-            return check.get();
+            check.run();
         } finally {
             CURRENT.remove();
         }

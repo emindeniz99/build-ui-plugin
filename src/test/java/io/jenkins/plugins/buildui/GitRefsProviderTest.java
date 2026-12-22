@@ -45,11 +45,14 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.stream.StreamSupport;
@@ -983,6 +986,27 @@ class GitRefsProviderTest {
         authenticators.clear();
         authenticators.add(new MockQueueItemAuthenticator().authenticate("app", User.getById("releaser", true).impersonate2()));
         assertNotNull(GitRefsProvider.credentials(job, remote), "a build identity with Credentials/UseItem may use it, as in a checkout");
+    }
+
+    @Test
+    void aValueWithManyRefsIsCheckedWithoutAWalkThroughTheRepositoryForEach(JenkinsRule j) throws Exception {
+        // 1000 names against 100 000 tags took 12 s, and four such builds held every thread that checks queued builds.
+        AtomicInteger walks = new AtomicInteger();
+        FreeStyleProject job = j.createFreeStyleProject("app");
+        job.setScm(new GitSCM(TOKEN_URL));
+        GitRefsProvider.remember("app\n" + TOKEN_URL + "\nnull", new TreeMap<>(Map.of("refs/heads/main", "0".repeat(40), "refs/tags/v1.0", "1".repeat(40))) {
+            @Override
+            public Set<Map.Entry<String, String>> entrySet() {
+                walks.incrementAndGet();
+                return super.entrySet();
+            }
+        });
+        UiParameterDefinition d = new UiParameterDefinition("CFG");
+        d.setSchema("{\"type\":\"object\",\"properties\":{\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"x-git-ref\":\"tag\"}}}}");
+        List<String> wrong = new ArrayList<>();
+        d.checkQueued("{\"tags\":[\"v1.0\",\"main\",\"v1.0\",\"v2.0\"]}", job, wrong, wrong);
+        assertEquals(List.of("/tags/1: 'main' is not a tag of app's repository", "/tags/3: 'v2.0' is not a tag of app's repository"), wrong);
+        assertEquals(0, walks.get());
     }
 
     @Test
