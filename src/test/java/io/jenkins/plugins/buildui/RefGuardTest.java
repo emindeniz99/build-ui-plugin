@@ -404,6 +404,11 @@ class RefGuardTest {
                 Thread.sleep(500);
                 assertEquals(0, FlakyReader.asked.availablePermits(), "one read serves them all");
 
+                // Nor do they hold the few threads that run the checks: a build whose repository answers does not wait for them.
+                FreeStyleProject works = job(j, "works", TAG_SCHEMA, server.url("app"));
+                assertNotNull(works.scheduleBuild2(0, value("{\"tag\":\"v1.0\"}")));
+                waitFor(() -> works.getLastBuild() != null, "a repository that answers waits for those that hang");
+
                 // The answers wake them all at once.
                 RefGuard.giveUpMillis = 0;
                 FlakyReader.hold.countDown();
