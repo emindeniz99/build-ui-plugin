@@ -17,7 +17,7 @@ mvn verify
 
 # Plugin on the current LTS line; CI keeps the current values in
 # .github/workflows/ci.yml
-mvn verify -Djenkins.baseline=2.580 -Djenkins.version=2.580.3 -Dbom.version=7499.v83b_a_de8d2a_25
+mvn verify -Djenkins.baseline=2.580 -Djenkins.version=2.580.3 -Dbom.version=7583.vcc321db_c34c1
 
 # JS: runtime bundles, checker, preview and type tests
 pnpm --dir js install --frozen-lockfile
