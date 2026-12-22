@@ -266,6 +266,9 @@ Lifecycle rules:
    Build bar (`#bottom-sticker`). Firefox and WebKit can leave it under the
    bar, `scroll-margin-block` or not, so the host scrolls it clear on
    `focusin`, before the browser's own scroll, which then finds it in view.
+   It measures the bar again after its scroll: on a phone the form starts
+   below the window, and the bar then sticks 34 px higher than it sat
+   (Measured 2026-12-22 on an emulated iPhone 15, Jenkins 2.541.1).
    It listens on the shadow root, because focus that moves inside it fires
    no `focusin` on the host, which stays focused. It skips a sandboxed
    frame (one tall element) and a focus that does not match
