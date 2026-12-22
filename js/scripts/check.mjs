@@ -876,7 +876,8 @@ async function checkFolder(root, rel, runtime, report) {
   if (schemaOk && (defaultText === null || defaultValue !== undefined)) {
     checkDefault(schema, defaultValue, 'default.json', defaultText === null ? (level, message) => report(level, `${rel}: ${message}`) : at('default.json'));
   }
-  if (runtime === 'schema-form' && schema?.type !== 'object') {
+  // A schema.json that is not JSON has its own error above; what its type is, nobody knows yet.
+  if (runtime === 'schema-form' && schema?.type !== 'object' && (schemaText === null || schema !== undefined)) {
     report('error', `${implied ? IMPLIED : ''}runtime 'schema-form' needs ${rel}/schema.json with "type": "object"`);
   }
 }

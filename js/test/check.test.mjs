@@ -870,6 +870,20 @@ test('a schema error points at its own keyword, not at the first character of th
   assert.deepEqual([whole.line, whole.column, whole.message], [2, 11, "uiParameter 'C': schema: a schema must be an object or a boolean"]);
 });
 
+test('a schema.json that is not JSON gets that one error, not a second one about its type', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'build-ui-'));
+  t.after(() => rmSync(root, { recursive: true }));
+  mkdirSync(path.join(root, 'f'));
+  const messages = async (schema) => {
+    writeFileSync(path.join(root, 'f/schema.json'), schema);
+    return errors(await checkSource("uiParameter(name: 'C', formFrom: 'f')", { root })).map((x) => x.message);
+  };
+  const broken = await messages('{"type": "object" "properties": {}}');
+  assert.equal(broken.length, 1, broken.join('\n'));
+  assert.match(broken[0], /schema\.json is not valid JSON/);
+  assert.match((await messages('{"type": "array"}'))[0], /needs f\/schema\.json with "type": "object"$/);
+});
+
 test('a backslash that Groovy removed from inline JSON is explained, with what to write', async () => {
   // '\\d' in a quoted schema reaches JSON as \d. "Bad escaped character in JSON at position 71" alone never mentions Groovy.
   const schema = (pattern, quote = "'") => `uiParameter(name: 'C', runtime: 'schema-form', schema: ${quote}{"type":"object","properties":{"v":{"type":"string","pattern":"${pattern}"}}}${quote})`;
