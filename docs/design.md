@@ -803,10 +803,10 @@ JenkinsRule tests, 8 browser tests).
   which need eval. Revisit when browsers can block WebRTC in a frame.
 - Live theme changes in a sandboxed frame: the host copies the theme once,
   when the frame loads.
-- A release: the workflow and `CHANGELOG.md` exist, and a local rehearsal of
-  its steps built `build-ui.hpi` 0.1.0. `CI` and `security` pass on `main`;
-  release-please opens the 0.1.0 pull request, and merging it tags the
-  release and starts the `release` workflow; neither has run yet. CONTRIBUTING »
+- A release. The `build` job of `release.yml` ran as a rehearsal on a branch
+  (run 51132402319, 2026-12-22): it built `build-ui.hpi` 0.1.0 and installed
+  it on clean 2.541.1 and 2.580.3 controllers. The `publish` job, which needs
+  a tag, and release-please's pull request have not run. CONTRIBUTING »
   Release lists the steps before the first one.
 - Safari and real phones and tablets: not tested. `e2e/mobile.spec.mjs` runs
   on Playwright's emulated Pixel 7, iPhone 15 and iPad, which have the screen
