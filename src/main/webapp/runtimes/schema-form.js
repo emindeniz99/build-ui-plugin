@@ -34,8 +34,8 @@ var v,Me,mt,H,fe,oe,Ie,ee,qe,de,pe,yt,Q=Symbol.for("pv"),ie={},re=[],$t=/^m(i|n|
       onInput=${b=>{let g=b.currentTarget.value;_(g===""&&i?void 0:g)}} />${h}`}function ft({ui:t,schema:e,value:n,onChange:o}){let _=e.properties||{},i=Object.entries(_),[r,s]=E(()=>{let c={};return X(e,n,c),c}),l=X(e,n),d=(c,p)=>{let a={...r,[c]:void 0},u={...l,[c]:p};p===void 0&&delete u[c];for(let f=!0;f;){f=!1,u=X(e,u,a);for(let[m,$]of i){let h=m!==c&&u[m]!==void 0&&st($["x-enum-from"]).find(y=>!M(u[y],l[y]));h&&(a[m]=`\u201C${F(u[m])}\u201D was cleared because ${Se(_,h)} changed.`,delete u[m],f=!0)}}for(let[f,m]of i)Y(m["x-show-if"],u)||delete a[f];s(a),o(u)};return i.filter(([,c])=>Y(c["x-show-if"],l)).map(([c,p])=>w`<div class="field" key=${c}>
       <${Pt} ui=${t} name=${c} schema=${p} value=${p.type==="object"?n?.[c]:l[c]}
         required=${Array.isArray(e.required)&&e.required.includes(c)} siblings=${l} properties=${_}
-        note=${r[c]} onChange=${a=>d(c,a)} /></div>`)}function Mt({ui:t}){let[e,n]=E(t.value),o=_=>{n(_),t.setValue(_)};return w`<div class="schema-form">
-    <${ft} ui=${t} schema=${t.schema} value=${e} onChange=${o} /></div>`}var pt=new CSSStyleSheet;pt.replaceSync(`
+        note=${r[c]} onChange=${a=>d(c,a)} /></div>`)}function Mt({ui:t,given:e}){let[n,o]=E(e),_=i=>{o(i),t.setValue(i)};return w`<div class="schema-form">
+    <${ft} ui=${t} schema=${t.schema} value=${n} onChange=${_} /></div>`}var pt=new CSSStyleSheet;pt.replaceSync(`
   .schema-form { display: grid; gap: .75rem; max-width: 40rem; }
   .field { display: grid; gap: .25rem; }
   fieldset { display: grid; gap: .25rem; }
@@ -44,4 +44,4 @@ var v,Me,mt,H,fe,oe,Ie,ee,qe,de,pe,yt,Q=Symbol.for("pv"),ie={},re=[],$t=/^m(i|n|
   [role=status]:empty { position: absolute; }
   /* Jenkins 2.541 --text-color-secondary is under 4.5:1 on its background; see host.js. */
   .help { color: color-mix(in oklch, var(--text-color-secondary, #666) 60%, var(--text-color, #000)); }
-`);function Wt({root:t,ui:e}){if(!e.schema||e.schema.type!=="object")throw new Error('schema-form needs a schema whose type is "object"');let n=t.getRootNode();n instanceof ShadowRoot&&(n.adoptedStyleSheets=[...n.adoptedStyleSheets,pt]);let o=X(e.schema,e.value);return JSON.stringify(o)!==JSON.stringify(e.value)&&e.setValue(o),ge(w`<${Mt} ui=${e} />`,t),()=>ge(null,t)}export{Wt as mount};
+`);function Wt({root:t,ui:e}){if(!e.schema||e.schema.type!=="object")throw new Error('schema-form needs a schema whose type is "object"');let n=t.getRootNode();n instanceof ShadowRoot&&(n.adoptedStyleSheets=[...n.adoptedStyleSheets,pt]);let o=e.value,_=X(e.schema,o);return JSON.stringify(_)!==JSON.stringify(o)&&e.setValue(_),ge(w`<${Mt} ui=${e} given=${o} />`,t),()=>ge(null,t)}export{Wt as mount};

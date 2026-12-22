@@ -321,8 +321,8 @@ function ObjectFields({ ui, schema, value: given, onChange }) {
         note=${notes[key]} onChange=${(next) => update(key, next)} /></div>`);
 }
 
-function Form({ ui }) {
-  const [value, setValue] = useState(ui.value);
+function Form({ ui, given }) {
+  const [value, setValue] = useState(given);
   const change = (next) => { setValue(next); ui.setValue(next); };
   return html`<div class="schema-form">
     <${ObjectFields} ui=${ui} schema=${ui.schema} value=${value} onChange=${change} /></div>`;
@@ -346,8 +346,10 @@ export function mount({ root, ui }) {
   }
   const shadow = root.getRootNode();
   if (shadow instanceof ShadowRoot) shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet];
-  const initial = settle(ui.schema, ui.value);
-  if (JSON.stringify(initial) !== JSON.stringify(ui.value)) ui.setValue(initial);
-  render(html`<${Form} ui=${ui} />`, root);
+  // As it came, so that the form can say what it had to leave out; ui.value changes with setValue.
+  const given = ui.value;
+  const initial = settle(ui.schema, given);
+  if (JSON.stringify(initial) !== JSON.stringify(given)) ui.setValue(initial);
+  render(html`<${Form} ui=${ui} given=${given} />`, root);
   return () => render(null, root);
 }

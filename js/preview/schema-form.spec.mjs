@@ -50,7 +50,7 @@ test('oneOf: the select shows the titles and sends the consts, numbers too', asy
     zones: { type: 'array', title: 'Zones', items: { oneOf: [{ const: 'a', title: 'Zone A' }, { const: 'b', title: 'Zone B' }] } } } } });
   // Nothing is chosen, so the select says so instead of showing a value that is not sent.
   await expect(options(page, 'Environment')).toHaveText(['Choose…', 'Development', 'Production']);
-  await refused(page, ['/environment: is required']);
+  await refused(page, ['/environment: Environment is required']);
   await page.getByLabel('Environment').selectOption({ label: 'Production' });
   await expect(options(page, 'Environment')).toHaveText(['Development', 'Production']);
   await page.getByLabel('Size').selectOption({ label: '4' });
@@ -138,7 +138,7 @@ test('x-enum-from: the arguments follow the other field, and a changed one clear
 
   await page.getByLabel('Service').selectOption('web');
   // Before the answer arrives: nobody checks this value later.
-  expect(JSON.parse(await page.locator('.preview-json').textContent())).toEqual({ service: 'web' });
+  expect(JSON.parse(await page.locator('textarea.build-ui-value').inputValue())).toEqual({ service: 'web' });
   await expect(page.getByText('“1.0” was cleared because Service changed.')).toBeVisible();
   await expect(page.getByText('“beta” was cleared because Version changed.')).toBeVisible();
   await expect(options(page, 'Version')).toHaveText(['Choose…', 'nine', '8', '7']);
@@ -182,7 +182,7 @@ test('x-enum-from: a failed, empty or misread list says so and takes a typed val
 test('x-enum-from: a slow answer shows as loading, and a late one for an old question is not used', async ({ page }) => {
   await open(page, { schema: versions, value: { service: 'api', version: '1.0' }, data: { ...answers, versions: { $cases: [
     { args: { service: 'api' }, $delay: 1500, answer: { list: [{ name: '1.0', title: 'one' }] } }, answers.versions.$cases[1]] } } });
-  await expect(page.getByText('Loading the choices…')).toBeVisible();
+  await expect(field(page, 'Version')).toHaveAccessibleDescription('Loading the choices…');
   // The stored value stays in view meanwhile, and is not called missing before the answer is there.
   await expect(options(page, 'Version')).toHaveText(['1.0']);
   await page.getByLabel('Service').selectOption('web');
