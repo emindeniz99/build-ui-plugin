@@ -2,12 +2,18 @@ name: release
 
 # release-please.yml starts this workflow at the tag it creates when a
 # release pull request merges. A v<version> tag pushed by hand starts it
-# too. The job builds the plugin at that version, runs its tests, packs
-# the author tools, and attaches build-ui.hpi, build-ui-tools.tar.gz and
-# their checksums to the tag's GitHub Release, creating the Release if
+# too. `build` builds the plugin at that version, runs its tests, packs
+# the author tools and installs the .hpi on two clean controllers;
+# `publish` attaches build-ui.hpi, build-ui-tools.tar.gz and their
+# checksums to the tag's GitHub Release, creating the Release if
 # release-please did not, and puts .github/release-notes.md (how to
 # install) above the Release's notes. Neither file goes into git.
 # release-please.yml dispatches this file by name: rename both together.
+#
+# Dry run: start the workflow at a branch. `build` then does the same work
+# at pom.xml's version without -SNAPSHOT and leaves the files on the run's
+# page, and `publish`, the only job that may write, does not run. The ref
+# decides, not an input, so nobody can publish from a branch by a wrong tick.
 
 on:
   push:
@@ -18,10 +24,11 @@ permissions:
   contents: read
 
 jobs:
-  release:
+  build:
+    name: build and check
     runs-on: ubuntu-latest
-    permissions:
-      contents: write # create the GitHub Release
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     env:
       TAG: ${{ github.ref_name }}
       REF_TYPE: ${{ github.ref_type }}
@@ -29,26 +36,35 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The last one named is JAVA_HOME: 17 builds the plugin, as the minimum
+      # line's CI job does; the current LTS line in the last check needs 21.
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: "17"
-      - name: Read the version from the tag
+          java-version: |
+            21
+            17
+      - name: Read the version
+        id: version
         run: |
-          if [ "$REF_TYPE" != tag ]; then
-            echo "run this workflow at a tag, not the branch $TAG" >&2
-            exit 1
+          if [ "$REF_TYPE" = tag ]; then
+            version="${TAG#v}"
+          else
+            version=$(sed -n '0,/<version>.*-SNAPSHOT</s:.*<version>\(.*\)-SNAPSHOT<.*:\1:p' pom.xml)
+            echo "Dry run at the branch $TAG: nothing will be published." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
-          version="${TAG#v}"
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "tag $TAG is not v<major>.<minor>.<patch>" >&2
+            echo "$REF_TYPE $TAG gives the version '$version', not <major>.<minor>.<patch>" >&2
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # The plugin's version is spelled out: a bare `versions:set` runs
+      # whatever Maven Central calls the latest one on the day.
       - name: Build and test at that version
         run: |
-          mvn -B -ntp versions:set -DnewVersion="$VERSION" -DgenerateBackupPoms=false
-          mvn -B -ntp verify
+          mvn -B -ntp org.codehaus.mojo:versions-maven-plugin:2.26.0:set -DnewVersion="$VERSION" -DgenerateBackupPoms=false
+          mvn -B -ntp -DforkCount=3 verify
       # check, preview and typecheck for form authors (docs/tools.md, "In your own
       # repository"). pack-tools.mjs needs Node and git only: no pnpm, no
       # installed package and no network. A cache restored here could end
@@ -59,6 +75,15 @@ jobs:
           package-manager-cache: false
       - name: Pack the author tools
         run: node js/scripts/pack-tools.mjs --version "$VERSION" --out target
+      # What an administrator reads of the file before installing it. That no
+      # library is bundled is checked by the build (hpi.strictBundledArtifacts).
+      - name: Check the .hpi's version and requirements, and list its contents
+        run: |
+          unzip -p target/build-ui.hpi META-INF/MANIFEST.MF | tr -d '\r' > "$RUNNER_TEMP/MANIFEST.MF"
+          grep -x "Plugin-Version: $VERSION" "$RUNNER_TEMP/MANIFEST.MF"
+          node js/scripts/plugin-deps.mjs "$RUNNER_TEMP/MANIFEST.MF" \
+            README.md docs/admin.md .github/release-notes.md
+          unzip -l target/build-ui.hpi
       # Run in target/ so each file names its asset as it is downloaded,
       # and `sha256sum -c <asset>.sha256` works next to the asset.
       - name: Write the checksums
@@ -66,10 +91,48 @@ jobs:
         run: |
           sha256sum build-ui.hpi | tee build-ui.hpi.sha256
           sha256sum build-ui-tools.tar.gz | tee build-ui-tools.tar.gz.sha256
+      # Uploaded before anything else installs packages, so neither pnpm nor a
+      # browser touches the files that `publish` attaches.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: |
+            target/build-ui.hpi
+            target/build-ui.hpi.sha256
+            target/build-ui-tools.tar.gz
+            target/build-ui-tools.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 14
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: js/package.json
+      - run: pnpm --dir js install --frozen-lockfile
+      - run: .github/scripts/install-browsers.sh chromium
+      - name: Install the .hpi on clean controllers and use a form
+        run: JAVA_HOME="$JAVA_HOME_21_X64" .github/scripts/install-check.sh
+
+  publish:
+    name: publish
+    needs: [build]
+    if: ${{ github.ref_type == 'tag' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the GitHub Release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: target
       - name: Attach the plugin and the tools to the GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
+          (cd target && sha256sum -c build-ui.hpi.sha256 build-ui-tools.tar.gz.sha256)
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
               --title "build-ui $VERSION" --notes "See CHANGELOG.md."
@@ -82,11 +145,9 @@ jobs:
       # a first user how to install. Put .github/release-notes.md above them,
       # with {{VERSION}} and {{TAG}} filled in. The file's first line, which
       # holds neither, marks the notes, so a rerun does not add them twice.
-      # VERSION and TAG passed the check in the first step, so sed sees
+      # VERSION passed the check in `build` and TAG is v$VERSION, so sed sees
       # only digits, dots and a v.
       - name: Put the install notes above the release notes
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           marker=$(head -n 1 .github/release-notes.md)
           body=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body)

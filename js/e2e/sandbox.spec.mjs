@@ -50,8 +50,11 @@ test('a sandboxed form runs in an opaque-origin frame under Jenkins CSP and its 
   await expect(f.locator('.runs li').first()).toHaveText('#1 SUCCESS');
   // The form's CSS reached the frame's shadow root, and so did jenkins-look.css with the page's theme.
   await expect(f.locator('label.field').first()).toHaveCSS('display', 'grid');
-  // 10px is .625rem on the page's 16px root; the text keeps the page's 14px.
-  await expect(f.locator('input[name="branch"]')).toHaveCSS('border-top-left-radius', '10px');
+  // Jenkins's own corner size (.625rem up to 2.580, .6875rem on 2.592) on the page's 16px root; the text keeps
+  // the page's 14px.
+  const corners = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--form-input-border-radius')));
+  expect(corners).toBeGreaterThan(0);
+  await expect(f.locator('input[name="branch"]')).toHaveCSS('border-top-left-radius', `${corners * 16}px`);
   await expect(f.locator('label.field').first()).toHaveCSS('font-size', '14px');
   await f.locator('input[name="branch"]').fill('release/1.2');
   await f.locator('input[name="worker"]').check();

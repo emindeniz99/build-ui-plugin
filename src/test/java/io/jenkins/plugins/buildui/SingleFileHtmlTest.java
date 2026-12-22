@@ -5,6 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import io.jenkins.plugins.buildui.json.Json;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -24,6 +28,30 @@ class SingleFileHtmlTest {
             </script>
             <STYLE media="screen">.b { color: blue }</STYLE>
             """;
+
+    /**
+     * The checker and the preview split html with a JavaScript copy of these rules (splitHtml in js/scripts/check.mjs).
+     * js/test/check.test.mjs reads the same file, so a form cannot pass there and be refused, or cut elsewhere, here.
+     */
+    @Test
+    void splitsTheSharedCasesAsTheCheckerDoes() throws Exception {
+        JsonNode cases;
+        try (InputStream in = SingleFileHtmlTest.class.getResourceAsStream("SingleFileHtmlTest/cases.json")) {
+            cases = Json.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8), "cases.json");
+        }
+        assertTrue(cases.size() > 40, "cases.json was not read");
+        for (JsonNode c : cases) {
+            String name = c.get("name").asText();
+            String input = c.get("input").asText();
+            if (c.has("error")) {
+                IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> SingleFileHtml.split(input, "html"), name);
+                assertEquals(c.get("error").asText(), e.getMessage(), name);
+            } else {
+                assertEquals(new SingleFileHtml.Parts(c.get("module").textValue(), c.get("html").textValue(), c.get("css").textValue()),
+                        SingleFileHtml.split(input, "html"), name);
+            }
+        }
+    }
 
     @Test
     void splitsTheModuleTheStylesAndTheMarkup() {

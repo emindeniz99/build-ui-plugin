@@ -5,12 +5,18 @@ import hudson.ProxyConfiguration;
 import io.jenkins.plugins.buildui.json.Json;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.ConnectException;
 import java.net.URI;
+import java.net.UnknownHostException;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.ByteBuffer;
+import java.nio.channels.UnresolvedAddressException;
 import java.nio.charset.StandardCharsets;
+import java.security.cert.CertificateException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +28,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLException;
 import jenkins.model.Jenkins;
 
 /**
@@ -35,6 +42,9 @@ final class HttpJson {
     static final int MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
     /** The whole exchange, body included; not final so tests can shorten it. */
     static long ANSWER_TIMEOUT_MILLIS = 15_000;
+
+    private static final int CONNECT_SECONDS = 5;
+    private static final int HEADER_SECONDS = 10;
 
     record Answer(int status, byte[] body) {}
 
@@ -61,7 +71,7 @@ final class HttpJson {
             // The JDK's message quotes the URL, which may hold a user name and password.
             throw new IllegalArgumentException(who + " has a URL that Java's HTTP client refuses");
         }
-        request.timeout(Duration.ofSeconds(10)).header("Accept", "application/json");
+        request.timeout(Duration.ofSeconds(HEADER_SECONDS)).header("Accept", "application/json");
         if (jsonBody != null) {
             request.header("Content-Type", "application/json");
         }
@@ -92,13 +102,42 @@ final class HttpJson {
             throw new IllegalArgumentException("interrupted while asking " + who, e);
         } catch (ExecutionException e) {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
-            throw new IllegalArgumentException("could not reach " + who + " (" + cause.getClass().getSimpleName() + ")", e);
+            throw new IllegalArgumentException("could not reach " + who + " (" + reason(cause) + ")", e);
         }
+    }
+
+    /** Why no answer came, in words built here: the JDK's messages can quote the URL. The log has the classes. */
+    private static String reason(Throwable failure) {
+        boolean tls = false;
+        for (Throwable t = failure; t != null && t.getCause() != t; t = t.getCause()) {
+            if (t instanceof UnresolvedAddressException || t instanceof UnknownHostException) {
+                return "unknown host";
+            }
+            if (t instanceof CertificateException) {
+                return "Jenkins does not trust its TLS certificate";
+            }
+            tls |= t instanceof SSLException;
+        }
+        if (tls) {
+            return "the TLS handshake failed";
+        }
+        if (failure instanceof HttpConnectTimeoutException) {
+            return "no connection within " + CONNECT_SECONDS + " seconds";
+        }
+        if (failure instanceof HttpTimeoutException) {
+            return "no answer within " + HEADER_SECONDS + " seconds";
+        }
+        return failure instanceof ConnectException ? "could not connect" : failure.getClass().getSimpleName();
+    }
+
+    /** A status for a message; a redirect gets a word on why it is a failure. */
+    static String status(Answer answer) {
+        return "HTTP " + answer.status() + (answer.status() / 100 == 3 ? ", a redirect, and Jenkins follows none" : "");
     }
 
     private static HttpClient.Builder builder() {
         return ProxyConfiguration.newHttpClientBuilder()
-                .connectTimeout(Duration.ofSeconds(5))
+                .connectTimeout(Duration.ofSeconds(CONNECT_SECONDS))
                 .followRedirects(HttpClient.Redirect.NEVER);
     }
 

@@ -24,10 +24,8 @@ import hudson.security.ACL;
 import java.net.ConnectException;
 import java.net.NoRouteToHostException;
 import java.net.SocketTimeoutException;
+import java.net.URISyntaxException;
 import java.net.UnknownHostException;
-import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Iterator;
@@ -35,6 +33,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -42,6 +41,7 @@ import jenkins.model.Jenkins;
 import jenkins.triggers.SCMTriggerItem;
 import org.eclipse.jgit.errors.NoRemoteRepositoryException;
 import org.eclipse.jgit.lib.ObjectId;
+import org.eclipse.jgit.transport.URIish;
 import org.jenkinsci.plugins.gitclient.Git;
 import org.jenkinsci.plugins.gitclient.GitClient;
 import org.kohsuke.accmod.Restricted;
@@ -52,8 +52,10 @@ import org.springframework.security.core.Authentication;
  * {@code ui.query('gitRefs', { job, repository, branches, tags, search, sort, offset, limit })}:
  * branches and tags of the Git repositories that job already uses. The browser
  * never names a URL to contact: {@code repository} only picks among the job's
- * own remotes, so the controller only contacts servers a job is configured for
- * (no SSRF), and the job's credentials stay on the controller. Filters are
+ * own remotes, or names a repository the job's {@code uiParameter} declares
+ * ({@link DeclaredRepository}), so the controller only contacts servers a job
+ * is configured for (no SSRF), and the job's credentials stay on the
+ * controller. Filters are
  * globs ({@code *}, {@code ?}) and {@code search} is a plain substring, never
  * regular expressions, so a caller cannot make the controller backtrack. Needs
  * Build permission on the job, because every uncached call contacts the
@@ -133,7 +135,7 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
 
         List<Ref> branches = new ArrayList<>();
         List<Ref> tags = new ArrayList<>();
-        for (Ref ref : refs(job, repository)) {
+        for (Ref ref : refs(job, repository, List.of())) {
             if (!needle.isEmpty() && !ref.name().toLowerCase(Locale.ROOT).contains(needle)) {
                 continue;
             }
@@ -157,8 +159,8 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
     }
 
     @Override
-    public boolean hasRef(Job<?, ?> job, String name, String kind, @CheckForNull String repository) {
-        for (Ref ref : refs(job, repository)) {
+    public boolean hasRef(Job<?, ?> job, String name, String kind, @CheckForNull String repository, List<DeclaredRepository> own) {
+        for (Ref ref : refs(job, repository, own)) {
             if (ref.name().equals(name) && (kind.equals("any") || ref.kind().equals(kind))) {
                 return true;
             }
@@ -187,10 +189,16 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
     /**
      * All branches and tags of the Git remotes the job uses, without peeled
      * {@code ^{}} entries. {@code repository}, when set, is a glob that keeps
-     * only the remotes whose configured URL it matches. It selects among the
-     * job's remotes and is never contacted itself.
+     * only the remotes whose configured URL it matches, or the name of a
+     * declared repository, which is listed only when asked for by name. It
+     * selects among what the job's configuration holds and is never contacted
+     * itself.
      */
-    static List<Ref> refs(Job<?, ?> job, @CheckForNull String repository) {
+    static List<Ref> refs(Job<?, ?> job, @CheckForNull String repository, List<DeclaredRepository> own) {
+        if (DeclaredRepository.isName(repository)) {
+            DeclaredRepository declared = DeclaredRepository.find(job, repository, own);
+            return refs(job, List.of(new UserRemoteConfig(declared.getUrl(), null, null, declared.getCredentialsId())));
+        }
         SCMTriggerItem scmItem = SCMTriggerItem.SCMTriggerItems.asSCMTriggerItem(job);
         List<UserRemoteConfig> remotes = new ArrayList<>();
         if (scmItem != null) {
@@ -213,6 +221,10 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
                 throw new IllegalArgumentException("no Git repository of " + job.getFullName() + " matches '" + repository + "'");
             }
         }
+        return refs(job, remotes);
+    }
+
+    private static List<Ref> refs(Job<?, ?> job, List<UserRemoteConfig> remotes) {
         List<Ref> out = new ArrayList<>();
         for (UserRemoteConfig remote : remotes) {
             String shown = withoutUserInfo(remote.getUrl());
@@ -230,12 +242,7 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
 
     private static Map<String, String> remoteRefs(Job<?, ?> job, UserRemoteConfig remote) {
         String url = remote.getUrl();
-        if (!GitSCM.ALLOW_LOCAL_CHECKOUT && isLocal(url)) {
-            // The Git plugin refuses such a remote at checkout (SECURITY-2478). Listing it would give the
-            // branch and tag names of a repository on the controller's disk to whoever may configure a job.
-            throw new IllegalArgumentException("gitRefs lists a repository on the controller's own disk only when the Git plugin"
-                    + " allows local checkouts (hudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT)");
-        }
+        checkTransport(url);
         String key = job.getFullName() + "\n" + url + "\n" + remote.getCredentialsId();
         Map<String, String> cached = cached(key);
         if (cached != null) {
@@ -249,17 +256,32 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
         });
     }
 
-    private static boolean isLocal(@CheckForNull String url) {
-        if (url == null) {
-            return false;
-        }
-        if (url.toLowerCase(Locale.ENGLISH).startsWith("file:")) {
-            return true;
-        }
+    /** The transports a checkout with command line git has too. JGit knows more: amazon-s3 reads its keys from a file on the controller. */
+    private static final Set<String> TRANSPORTS = Set.of("http", "https", "ssh", "git", "ssh+git", "git+ssh");
+
+    /**
+     * Refuses a URL that JGit would open as a path on the controller, unless
+     * the Git plugin allows that at a checkout (SECURITY-2478): listing it
+     * would give the branch and tag names of a repository on the controller's
+     * disk to whoever may configure a job. The URL is read with JGit's own
+     * parser. Whether the path exists does not say it: JGit opens
+     * {@code /srv/app.git} for {@code /srv/app}.
+     */
+    private static void checkTransport(@CheckForNull String url) {
+        boolean local;
         try {
-            return Files.exists(Path.of(url));
-        } catch (InvalidPathException e) {
-            return false;
+            URIish uri = new URIish(url);
+            local = uri.getScheme() == null ? uri.getHost() == null || uri.getHost().equalsIgnoreCase("file")
+                    : uri.getScheme().equalsIgnoreCase("file");
+            if (!local && uri.getScheme() != null && !TRANSPORTS.contains(uri.getScheme().toLowerCase(Locale.ROOT))) {
+                throw new IllegalArgumentException("gitRefs lists repositories over http, https, ssh and git, not over " + uri.getScheme());
+            }
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException("gitRefs cannot read the URL of a repository of this job", e);
+        }
+        if (local && !GitSCM.ALLOW_LOCAL_CHECKOUT) {
+            throw new IllegalArgumentException("gitRefs lists a repository on the controller's own disk only when the Git plugin"
+                    + " allows local checkouts (hudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT)");
         }
     }
 
@@ -297,22 +319,31 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
             return refs;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalArgumentException("interrupted while listing " + withoutUserInfo(url), e);
+            throw new NoAnswerException("interrupted while listing " + withoutUserInfo(url), e);
         } catch (Exception e) {
             // The message goes to the browser: the URL without its user and password, and words built here. The
             // messages of JGit and the JDK can quote the URL with its token, so none of their text goes along.
             // Nor does the credential's ID: Item/Build and, on the job page's list of refused builds, Item/Read see
             // this text, and neither may read the job's configuration.
-            throw new IllegalArgumentException("could not list refs of " + withoutUserInfo(url) + reason(e)
-                    + (missing ? "; the job's credential for this remote is missing or not usable by this build" : ""), e);
+            String reason = reason(e);
+            String message = "could not list refs of " + withoutUserInfo(url) + reason
+                    + (missing ? "; the job's credential for this remote is missing or not usable by this build" : "");
+            // The server said no: asking again changes nothing. Anything else may pass, so a queued build waits for it.
+            throw ANSWERS.contains(reason) ? new IllegalArgumentException(message, e) : new NoAnswerException(message, e);
         }
     }
+
+    private static final String AUTHENTICATION_FAILED = ": authentication failed";
+    private static final String NOT_A_REPOSITORY = ": not a Git repository";
+    private static final String HOST_KEY = ": the SSH host key is not one Jenkins accepts";
+    private static final Set<String> ANSWERS = Set.of(AUTHENTICATION_FAILED, NOT_A_REPOSITORY, HOST_KEY);
 
     /**
      * Why a listing failed, in plain words that hold nothing of the
      * exceptions' text: {@code ": authentication failed"},
      * {@code ": unknown host"}, {@code ": could not connect"},
-     * {@code ": not a Git repository"}, or else the class of the innermost
+     * {@code ": not a Git repository"},
+     * {@code ": the SSH host key is not one Jenkins accepts"}, or else the class of the innermost
      * cause in parentheses. The exceptions' messages are read to classify
      * them, never copied.
      */
@@ -328,7 +359,7 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
                 return ": could not connect";
             }
             if (t instanceof NoRemoteRepositoryException) {
-                return ": not a Git repository";
+                return NOT_A_REPOSITORY;
             }
             if (t.getMessage() != null) {
                 said.append(' ').append(t.getMessage().toLowerCase(Locale.ROOT));
@@ -338,9 +369,13 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
             }
         }
         String text = said.toString();
+        // An unknown host, and a known one with another key.
+        if (text.contains("server key did not validate") || text.contains("remote host identification has changed")) {
+            return HOST_KEY;
+        }
         if (text.contains("not authorized") || text.contains("authentication") || text.contains("auth fail")
                 || text.contains("401 unauthorized") || text.contains("permission denied (publickey")) {
-            return ": authentication failed";
+            return AUTHENTICATION_FAILED;
         }
         if (text.contains("unknown host") || text.contains("unknownhost") || text.contains("could not resolve host")) {
             return ": unknown host";
@@ -350,7 +385,7 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
             return ": could not connect";
         }
         if (text.contains("not found") || text.contains("not a git repository") || text.contains("does not appear to be a git repository")) {
-            return ": not a Git repository";
+            return NOT_A_REPOSITORY;
         }
         return " (" + innermost.getClass().getSimpleName() + ")";
     }
@@ -390,6 +425,11 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
                 oldestFirst.remove();
             }
         }
+    }
+
+    /** Lets the next asker ask again, as {@link SharedCalls#FAILURE_MILLIS} passing does. For tests. */
+    static void forgetFailures() {
+        LISTINGS.forgetFailures();
     }
 
     /** Listings in flight that askers still share. For tests. */

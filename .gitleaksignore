@@ -4,3 +4,6 @@
 # A Jenkins plugin version in a test manifest (jackson2-api 2.22.2-445.vdc613f1d8012),
 # matched by generic-api-key for its hex suffix. Public in the Jenkins update center.
 29a0cdebb4a010b75399258e425e23ac3bc32a53:js/test/plugin-deps.test.mjs:generic-api-key:24
+
+# The PEM header and footer around an SSH key that the test generates when it runs. No key is in Git.
+ebee95d00d8dba0134dce757c35ed53cbcf423ea:src/test/java/io/jenkins/plugins/buildui/GitCredentialsTest.java:private-key:268
