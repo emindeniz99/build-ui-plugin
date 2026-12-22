@@ -109,12 +109,11 @@ function Select({ id, control, choices, value, onChange, unset, missing = '', ne
   const select = control ?? own;
   const wasUnset = useRef(false);
   wasUnset.current ||= value === undefined;
-  // Once there, the empty option stays: an optional field can go back to none, and taking an option out while a
-  // person types to find a choice can make the browser forget what they typed.
+  // Once there, the empty option stays, so the options do not move under the person and a field can go back to none.
   const first = wasUnset.current ? 1 : 0;
   const all = value === undefined || choices.some((c) => equal(c.value, value)) ? choices : [{ value, label: text(value) + missing }, ...choices];
   const index = value === undefined ? 0 : first + all.findIndex((c) => equal(c.value, value));
-  // New options leave the browser's own idea of what is selected. Only when it differs, for the same reason.
+  // New options leave the browser's own idea of what is selected. Write it only when it differs.
   useLayoutEffect(() => { if (select.current.selectedIndex !== index) select.current.selectedIndex = index; });
   return html`<select id=${id} ref=${select} ...${need} aria-describedby=${describe} aria-busy=${busy ? 'true' : undefined}
     onChange=${(e) => onChange(all[e.currentTarget.selectedIndex - first]?.value)}>

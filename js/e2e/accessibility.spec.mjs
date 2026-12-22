@@ -90,8 +90,9 @@ test.describe('accessibility', () => {
     // The focus stays on the field the person changed; the next Tab reaches the select that needs an answer.
     await page.keyboard.press('Tab');
     await expect(cluster).toBeFocused();
-    await page.keyboard.type('Europe (F');
-    await expect(cluster).toHaveValue('prod-eu-2');
+    // One word: the space key opens the list in WebKit, also while a person types a label.
+    await page.keyboard.type('Europe');
+    await expect(cluster).toHaveValue('prod-eu-1');
     await expect(note).toHaveText('');
   });
 
