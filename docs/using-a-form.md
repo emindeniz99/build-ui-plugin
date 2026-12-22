@@ -105,7 +105,8 @@ gets a link there instead.
 
 ## When Jenkins refuses the value
 
-Jenkins checks every value against the job's schema before a build starts.
+Press *Build* to start: Enter in a text field of the form does not, unlike in
+Jenkins's own parameter fields (seen on 2.541.1, no test). Jenkins checks every value against the job's schema before a build starts.
 
 - When you press *Build*, or *Proceed* on an `input` step, the page first
   asks Jenkins what is wrong with the value. If something is, nothing is
