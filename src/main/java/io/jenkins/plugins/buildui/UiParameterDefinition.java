@@ -676,7 +676,7 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
      * default fails with the reason instead of starting with something else.
      * Paths without a request (timers, the {@code build} step, {@code params} in
      * the build that defines the parameter) read it on their own thread, bounded
-     * by {@link FormFrom#TIMEOUT_MILLIS}. In jenkins-core 2.541.1 only the
+     * by {@link FormFrom#timeoutMillis}. In jenkins-core 2.541.1 only the
      * parameter classes, the CLI's {@code build} command and
      * {@code ParameterizedJobMixIn} (before it queues) call this; no queue class does.
      *

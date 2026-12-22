@@ -599,11 +599,17 @@ did not mount and the test failed; with the fixed file served to Chromium
     inside SCM code counts as no answer whatever the cause, because the
     reader sees only an `IOException`; a wrong credential there costs the
     10 minutes.
-  - No thread waits in between. Jenkins asks every blocked item again at
+  - No thread waits, neither in between nor for the answer (section 17).
+    Jenkins asks every blocked item again at
     its queue maintenance (every 5 s), and the item's check starts then if
     its time has come. `RefGuard` holds one entry per item and drops it
     when the item leaves the queue: started, cancelled by a user, or its
     job deleted.
+  - An error in the check itself, a missing class included, cancels the
+    build with the class of the error as the reason, and a cause that throws
+    when it is asked for its text does not stop the cancel (Tested:
+    `RefGuardTest`). When no thread can be started for the check, the item is
+    checked again like one whose repository does not answer (not tested).
   - The state is in memory. Jenkins keeps the queue over a restart, and
     each item is then checked anew, with a new 10 minutes.
   - The pause (`maxWaiting` = 0) stops only forms' calls, as before
@@ -2250,12 +2256,29 @@ configured source make:
   on the controller for git-client's 10 minutes. Rejected: cancelling the
   build over the bound; a full count says nothing about its value.
   Limits: the two counts together bound hung listing threads at about
-  320, not 160 (decision below). A queued build whose listing already
-  runs still waits for it on a pool thread of its own, at most 60 s, one
-  per such build, and a build that waits for a place takes a pool thread
-  for a moment every 5 s. Which waiting build gets a freed place first is not defined
-  (Assumption: about queue order, since the queue asks blocked items in
-  order; not tested).
+  320, not 160 (decision below). Which waiting build gets a freed place
+  first is not defined (Assumption: about queue order, since the queue asks
+  blocked items in order; not tested).
+- A queued build that waits holds no thread (decided 2026-12-22, security
+  review). Until then each check waited on a pool thread of its own, up to
+  60 s: 500 queued builds of one job on a blocked `formFrom` read took the
+  JVM from 40 to 542 threads (Measured by the reviewer), again about every
+  90 s for 10 minutes. The cap of 16 counts listings, not who waits for
+  one. Now a check that needs an answer that is not there ends, and
+  `RefGuard` runs it again from the start when the shared answer arrives or
+  its time is up (`QueueWait`); it keeps the answers it already got, so
+  each run gets further. Four threads of `RefGuard`'s own run all checks,
+  because one answer can wake hundreds, and one timer thread of the JDK
+  times the waits. So the threads depend on the listings and reads in
+  flight and not on the length of the queue. Tested:
+  `RefGuardTest.buildsThatWaitForOneRepositoryHoldNoThreadEach` (150 builds
+  on a blocked read and 150 on a hung listing: fewer than 40 more threads
+  at the peak, the moment both end included; 299 before).
+  Listings are bounded as above. `formFrom` reads are one per job and
+  folder and have no such bound: many jobs whose one server hangs cost a
+  thread each until the SCM's own timeout. Rejected: a bound on
+  the checks that run at one time, which is less code, but builds that wait
+  for a dead server would then hold back those whose server answers.
 - One budget for both, or two. Decision, 2026-12-11 (open for the owner
   to overturn): the forms' count and the queue checks' count stay apart,
   so up to about 320 listing threads can hang at once, not 160. A hung
@@ -2330,7 +2353,9 @@ configured source make:
   remembered failure are free. Each source has its own count, so one at its
   limit does not touch another. One signed-in user gets at most half, as
   with the places for waiting requests, or a loop on one person's page would
-  turn everyone else away. Over the limit a query gets 503 with a sentence
+  turn everyone else away. The half is at least 1, so with a limit of 1 one
+  user can take it all, and callers without a user (anonymous, or security
+  off) have only the limit for all. Over the limit a query gets 503 with a sentence
   that names the source and the limit; nothing was asked, so it is not
   remembered or logged as a failure, and `ui.watch` asks again later. The
   count is a sliding minute in `SharedCalls`. Rejected: a limit that is on

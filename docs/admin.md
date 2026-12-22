@@ -325,7 +325,10 @@ one page in a loop made 550 calls a second to a server that answers at once
 Jenkins from that, not the other server. Set *Calls per minute*
 (`callsPerMinute`) on a source, or an ArgoCD server, that must be protected.
 Count the arguments one form asks for and how often it refreshes, then
-double it: one person gets at most half [`SharedCalls`, `SharedCallsTest`].
+double it: one person gets at most half, so a limit of 1 lets one person use
+all of it. People without a login, and everyone when security is off, have
+no share of their own: one of them can use the whole limit [`SharedCalls`,
+`SharedCallsTest`].
 
 **What comes back (the projection).** *List* (`items`) is a JSON Pointer to
 the list in the answer. Leave it empty when the answer itself is a list.
@@ -352,7 +355,9 @@ At each start, once Jenkins has loaded its jobs, the log has one WARNING for
 each source and each ArgoCD server whose settings make every query fail: no
 ID or a data provider's, an invalid URL template, body, pattern, list or
 field pointer, a credential that is missing or that this source cannot send,
-or a *Visible to* that names no folder or job ([Logs](#logs))
+or a *Visible to* that names no folder or job ([Logs](#logs)). An entry whose
+check breaks, such as one without an ID in a file edited by hand, gets a
+WARNING too, and the others are still checked
 [`SettingsAtStartTest`]. That check asks no server, and a reload of the YAML
 is not a start. Press *Test* before you save: it asks the server once
 with the values on the page and shows what a form would get, or what is wrong
@@ -403,7 +408,7 @@ configured data sources [`BuildUiAction`, `SharedCalls`, `GitRefsProvider`,
 | A call that does not answer | Given up after 60 s. The next request starts a new call, and the old one's late failure is not remembered |
 | Git listings that forms started and that have not finished | 16, and 4 per signed-in user. A listing that hangs gives its place back after 60 s |
 | Git listings that checks of queued builds started and that have not finished | 16 of their own, and 8 for one repository. Forms never take these places and queue checks never take the forms', so a Git server that hangs for one side does not stop the other. A listing that hangs gives its place back after 60 s. A build over that waits in the queue as "Waiting to check its parameters" and is checked again about 5 s later; it is not cancelled for it |
-| The check of a queued build against the repository | Never turned away by the forms' limits above. A check whose listing started waits at most 60 s |
+| The check of a queued build against the repository | Never turned away by the forms' limits above. A check whose listing started waits at most 60 s. Builds that wait for one listing or `formFrom` read share it and hold no thread; 4 threads run the checks [`RefGuard`] |
 | A queued build whose repository did not answer | Stays in the queue as "Waiting for a repository that did not answer", is checked again every 30 s, and is cancelled after 10 minutes without an answer. After a restart of Jenkins the 10 minutes start again [`RefGuard`, `RefGuardTest`] |
 | Queries `/build-ui/query` answers at one time, all providers together | 100. The next one gets the same 503 |
 
@@ -437,7 +442,7 @@ Configured data sources and ArgoCD [`HttpJson`, `HttpDataSource`,
 | Redirects | not followed |
 | An argument value | 200 characters, must match its pattern within 50 ms |
 | Cache of a source | `cacheSeconds`: 10 by default, 0 to 3600 |
-| New calls to one source or ArgoCD server in a minute | `callsPerMinute` (*Calls per minute*): no limit by default. One signed-in user takes at most half. Over it a query gets HTTP 503 at once, with `Jenkins has reached its limit for asking data source '<id>': <n> calls a minute, at most <n/2> of them for one person. Try again in a minute.` Answers from the cache do not count, and other sources are not affected |
+| New calls to one source or ArgoCD server in a minute | `callsPerMinute` (*Calls per minute*): no limit by default. One signed-in user takes at most half, but at least 1; callers without a user have no limit of their own. Over it a query gets HTTP 503 at once, with `Jenkins has reached its limit for asking data source '<id>': <n> calls a minute, at most <n/2> of them for one person. Try again in a minute.` Answers from the cache do not count, and other sources are not affected |
 | Cache of an ArgoCD answer | 10 s |
 | Each of the two answer caches | 1000 answers and 4 194 304 characters |
 

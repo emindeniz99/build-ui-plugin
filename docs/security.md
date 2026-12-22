@@ -160,6 +160,15 @@ runs on the controller, on every path that creates a value
 | A value built in code (a plugin, a script, a timer using the default) | `QueueGuard` refuses to queue the build and logs the reason | `UiParameterTest.queueGuardRefusesAHandBuiltInvalidValue`, `SurfacesTest.anInvalidDefaultKeepsTheRestApiWorkingAndStillStartsNoBuild` |
 | A property with `x-git-ref`, and every value of a `formFrom` parameter | Checked against the repository. On a request, HTTP 400. For a queued build, `RefGuard` holds it in the queue, then lets it run or cancels it; while the repository does not answer it is held for up to 10 minutes and then cancelled, never started unchecked. An `input` step answered on a page that names no job is refused, because nothing could check the ref | `GitRefsProviderTest.xGitRefAcceptsARealTagAndRejectsAMissingOneOnSubmit`, `GitRefsProviderTest.xGitRefIsCheckedForBuildsThatDoNotComeFromAForm`, `RefGuardTest`, `GitRefsProviderTest.anInputStepAnsweredFromAPageThatNamesNoJobRefusesARefNothingCanCheck`, `FormFromTest.valuesAreValidatedAgainstTheCommittedSchemaAndAPushedSchemaChangesThatWithoutABuild` |
 
+When a repository cannot be listed, the reason names its URL without the
+user part. Two of the places that show it need only Item/Read on the job:
+the reason a build waits in the queue, and *Builds that did not start* on
+the job's page. So everyone who can read the job learns the address of a
+repository it lists refs from, although reading the job's configuration
+needs Item/Configure or Item/ExtendedRead. If that address must stay
+private, do not give Item/Read to people who may not know it [`RefGuard`,
+`Refusals`].
+
 The form also asks `POST /build-ui/check` before it submits, so that a
 person reads the errors while the form is still there. That is help, not a
 check to rely on: the submit runs the checks above whatever it answered.
