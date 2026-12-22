@@ -20,6 +20,7 @@ import io.jenkins.plugins.buildui.json.Schema;
 import hudson.security.ACL;
 import hudson.security.ACLContext;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.logging.Logger;
@@ -56,6 +57,8 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
     private String defaultJson;
     private boolean sandbox;
     private String formFrom;
+    /** Null when none is declared. */
+    private List<DeclaredRepository> repositories;
 
     /** The inline fields after the HTML is split; computed when first used. */
     private transient FormCode inline;
@@ -78,19 +81,20 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
      * XStream (config.xml from REST or the CLI) sets fields without the setter.
      * host.js imports {@code runtimes/<id>.js}, so an unchecked ID could load any
      * same-origin script; an unknown one falls back to the default. A bad
-     * {@code formFrom} cannot be thrown here (XStream would drop the element
-     * silently), so it is kept as an error the form and every value check show.
+     * {@code formFrom} or {@code repositories} cannot be thrown here (XStream
+     * would drop the element silently), so it is kept as an error the form and every value check show.
      */
     protected Object readResolve() {
         runtime = Runtimes.orDefault(runtime, "parameter " + getName());
-        if (formFrom != null) {
-            try {
+        try {
+            if (formFrom != null) {
                 FormFrom.checkPath(formFrom);
                 rejectInlineFields();
-            } catch (IllegalArgumentException e) {
-                configError = e.getMessage();
-                LOGGER.warning(() -> "Parameter " + getName() + ": " + configError);
             }
+            DeclaredRepository.check(getRepositories());
+        } catch (IllegalArgumentException e) {
+            configError = e.getMessage();
+            LOGGER.warning(() -> SharedCalls.oneLine("Parameter " + getName() + ": " + configError));
         }
         return this;
     }
@@ -109,18 +113,22 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
      */
     @DataBoundSetter
     public void setFormFrom(@CheckForNull String formFrom) {
-        String f = Util.fixEmptyAndTrim(formFrom);
-        if (f != null) {
-            FormFrom.checkPath(f);
-        }
         String old = this.formFrom;
-        this.formFrom = f;
+        this.formFrom = Util.fixEmptyAndTrim(formFrom);
         try {
+            if (this.formFrom != null) {
+                FormFrom.checkPath(this.formFrom);
+            }
             rejectInlineFields();
         } catch (IllegalArgumentException e) {
             this.formFrom = old;
-            throw e;
+            throw named(e);
         }
+    }
+
+    /** What a setter throws ends the build that defines the form, and its log names no line: say which parameter it is. */
+    private IllegalArgumentException named(IllegalArgumentException e) {
+        return new IllegalArgumentException("uiParameter '" + getName() + "': " + e.getMessage(), e);
     }
 
     private void rejectInlineFields() {
@@ -134,7 +142,7 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         if (schema != null) set.add("schema");
         if (defaultJson != null) set.add("defaultJson");
         if (!set.isEmpty()) {
-            throw new IllegalArgumentException("parameter " + getName() + ": formFrom reads module, html, css, schema and defaultJson from '"
+            throw new IllegalArgumentException("formFrom reads module, html, css, schema and defaultJson from '"
                     + formFrom + "', so the Jenkinsfile must not set them too; remove " + String.join(", ", set));
         }
     }
@@ -219,7 +227,7 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         } catch (IllegalArgumentException e) {
             undo.run();
             inline = null;
-            throw e;
+            throw named(e);
         }
     }
 
@@ -230,6 +238,28 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
             inline = c;
         }
         return c;
+    }
+
+    /** Git repositories that {@code gitRefs} and {@code x-git-ref} may list by name although the job does not check them out. */
+    @NonNull
+    public List<DeclaredRepository> getRepositories() {
+        return repositories == null ? List.of() : Collections.unmodifiableList(repositories);
+    }
+
+    @DataBoundSetter
+    public void setRepositories(@CheckForNull List<DeclaredRepository> repositories) {
+        List<DeclaredRepository> declared = repositories == null ? List.of() : new ArrayList<>(repositories);
+        try {
+            DeclaredRepository.check(declared);
+        } catch (IllegalArgumentException e) {
+            throw named(e);
+        }
+        this.repositories = declared.isEmpty() ? null : declared;
+    }
+
+    /** None when the definition was loaded with a mistake in it: then it checks and shows nothing but the mistake. */
+    List<DeclaredRepository> usableRepositories() {
+        return configError == null ? getRepositories() : List.of();
     }
 
     /** Whether the form asks to run its code in a sandboxed iframe; see {@link #isSandboxed()}. */
@@ -350,29 +380,61 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
      * the value against it before the build starts.
      */
     public List<String> errorsFor(String json, @CheckForNull Job<?, ?> job) {
+        List<String> errors = new ArrayList<>();
+        check(json, job, errors, errors);
+        return errors;
+    }
+
+    /** Adds what is wrong with {@code json} to {@code errors}, and what the repository did not answer to {@code unanswered}. */
+    private void check(String json, @CheckForNull Job<?, ?> job, List<String> errors, List<String> unanswered) {
+        JsonNode node;
+        try {
+            node = Json.parse(json, "value of " + getName());
+        } catch (IllegalArgumentException e) {
+            errors.add(e.getMessage());
+            return;
+        }
+        if (formFrom != null && job == null && configError == null) {
+            return;
+        }
+        Schema s;
+        try {
+            s = code(job).schema();
+        } catch (NoAnswerException e) {
+            unanswered.add(e.getMessage());
+            return;
+        } catch (IllegalArgumentException e) {
+            errors.add(e.getMessage());
+            return;
+        }
+        if (s == null) {
+            return;
+        }
+        List<String> invalid = s.validate(node);
+        errors.addAll(invalid);
+        if (invalid.isEmpty() && job != null) {
+            checkRefs(s.node(), node, "", job, errors, unanswered);
+        }
+    }
+
+    /**
+     * What the schema alone says of {@code json}, for {@link ValueCheck}: no {@code x-git-ref} lookup, and nothing
+     * when the form cannot be read, because that is not the value's fault and the submit says it. {@code job} is the
+     * one that defines this parameter; null for an input step's, whose formFrom only the submit reads.
+     */
+    List<String> schemaErrorsFor(String json, @CheckForNull Job<?, ?> job) {
         JsonNode node;
         try {
             node = Json.parse(json, "value of " + getName());
         } catch (IllegalArgumentException e) {
             return List.of(e.getMessage());
         }
-        if (formFrom != null && job == null && configError == null) {
-            return List.of();
-        }
-        Schema s;
         try {
-            s = code(job).schema();
+            Schema s = code(job).schema();
+            return s == null ? List.of() : s.validate(node);
         } catch (IllegalArgumentException e) {
-            return List.of(e.getMessage());
-        }
-        if (s == null) {
             return List.of();
         }
-        List<String> errors = new ArrayList<>(s.validate(node));
-        if (errors.isEmpty() && job != null) {
-            checkRefs(s.node(), node, "", job, errors);
-        }
-        return errors;
     }
 
     /**
@@ -392,20 +454,23 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         }
     }
 
-    /** The errors only {@link RefGuard} can find; contacts the repository unless the answer is cached. */
-    List<String> queueErrorsFor(String json, Job<?, ?> job) {
+    /**
+     * Adds the errors only {@link RefGuard} can find to {@code errors}; contacts the repository unless the answer is
+     * cached. What could not be checked because the repository did not answer goes to {@code unanswered}: the value
+     * may be right.
+     */
+    void checkQueued(String json, Job<?, ?> job, List<String> errors, List<String> unanswered) {
         if (formFrom != null) {
-            return errorsFor(json, job);
+            check(json, job, errors, unanswered);
+            return;
         }
         Schema s = inlineCode().schema();
-        List<String> errors = new ArrayList<>();
         if (s != null) {
-            checkRefs(s.node(), Json.parse(json, "value of " + getName()), "", job, errors);
+            checkRefs(s.node(), Json.parse(json, "value of " + getName()), "", job, errors, unanswered);
         }
-        return errors;
     }
 
-    private static void checkRefs(JsonNode schema, JsonNode value, String at, Job<?, ?> job, List<String> errors) {
+    private void checkRefs(JsonNode schema, JsonNode value, String at, Job<?, ?> job, List<String> errors, List<String> unanswered) {
         if (!schema.isObject()) {
             return;
         }
@@ -419,10 +484,10 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
                 errors.add((at.isEmpty() ? "/" : at) + ": x-git-ref needs the Git plugin");
             } else {
                 try (ACLContext ignored = ACL.as2(ACL.SYSTEM2)) {
-                    if (!lookup.hasRef(job, value.asText(), kind, repository)) {
+                    if (!lookup.hasRef(job, value.asText(), kind, repository, usableRepositories())) {
                         errors.add((at.isEmpty() ? "/" : at) + ": '" + value.asText() + "' is not a "
                                 + (kind.equals("any") ? "branch or tag" : kind) + " of " + job.getFullName() + "'s repository"
-                                + (repository == null ? "" : " matching '" + repository + "'"));
+                                + (repository == null ? "" : (DeclaredRepository.isName(repository) ? " '" : " matching '") + repository + "'"));
                     }
                 } catch (NoRepositoryYetException e) {
                     // Nothing to check against before the first checkout.
@@ -431,6 +496,8 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
                     if (!requestQueuesABuild(job)) {
                         errors.add((at.isEmpty() ? "/" : at) + ": " + e.getMessage());
                     }
+                } catch (NoAnswerException e) {
+                    unanswered.add((at.isEmpty() ? "/" : at) + ": " + e.getMessage());
                 } catch (IllegalArgumentException e) {
                     errors.add((at.isEmpty() ? "/" : at) + ": " + e.getMessage());
                 }
@@ -441,15 +508,15 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         if (value.isObject()) {
             value.properties().forEach(e -> {
                 if (props.has(e.getKey())) {
-                    checkRefs(props.get(e.getKey()), e.getValue(), at + "/" + e.getKey(), job, errors);
+                    checkRefs(props.get(e.getKey()), e.getValue(), at + "/" + e.getKey(), job, errors, unanswered);
                 } else if (extra != null) {
-                    checkRefs(extra, e.getValue(), at + "/" + e.getKey(), job, errors);
+                    checkRefs(extra, e.getValue(), at + "/" + e.getKey(), job, errors, unanswered);
                 }
             });
         }
         if (value.isArray() && schema.has("items")) {
             for (int i = 0; i < value.size(); i++) {
-                checkRefs(schema.get("items"), value.get(i), at + "/" + i, job, errors);
+                checkRefs(schema.get("items"), value.get(i), at + "/" + i, job, errors, unanswered);
             }
         }
     }
@@ -617,7 +684,7 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
      * default fails with the reason instead of starting with something else.
      * Paths without a request (timers, the {@code build} step, {@code params} in
      * the build that defines the parameter) read it on their own thread, bounded
-     * by {@link FormFrom#TIMEOUT_MILLIS}. In jenkins-core 2.541.1 only the
+     * by {@link FormFrom#timeoutMillis}. In jenkins-core 2.541.1 only the
      * parameter classes, the CLI's {@code build} command and
      * {@code ParameterizedJobMixIn} (before it queues) call this; no queue class does.
      *
@@ -769,6 +836,8 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         copy.html = html;
         copy.css = css;
         copy.sandbox = sandbox;
+        copy.repositories = repositories;
+        copy.configError = configError;
         if (formFrom == null) {
             copy.setSchema(schema);
             copy.setDefaultJson(json);
@@ -847,10 +916,39 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         return Runtimes.allowed(getPageRuntime());
     }
 
-    /** False only when an admin requires approval and this form's code has none yet. */
+    /**
+     * False only when an admin requires approval and this form's code, or what schema-form would ask providers for it,
+     * has none yet. Another runtime asks what its module says.
+     */
     public boolean isApproved() {
         FormCode c = viewCodeOrNull();
-        return c != null && FormApproval.allowed(getPageRuntime(), c.module(), c.html(), c.css(), isSandboxed(), requestJob(), getName());
+        if (c == null) {
+            return false;
+        }
+        String pageRuntime = getPageRuntime();
+        JsonNode queries = Runtimes.SCHEMA_FORM.equals(pageRuntime) ? queries() : null;
+        return FormApproval.allowed(pageRuntime, c.module(), c.html(), c.css(), queries == null ? null : queries.toString(),
+                isSandboxed(), requestJob(), getName());
+    }
+
+    @CheckForNull
+    private JsonNode queries() {
+        FormCode c = viewCodeOrNull();
+        Schema schema = c == null ? null : c.schema();
+        return schema == null ? null : schema.queries();
+    }
+
+    /** Whether the form drawn while this one waits has fields to type in where the approved one offers a provider's choices. */
+    public boolean isMissingChoices() {
+        return queries() != null;
+    }
+
+    /** The schema for the form drawn while this one waits. It asks no provider: nobody has read what it would ask. */
+    @CheckForNull
+    public String getSchemaWithoutQueries() {
+        FormCode c = viewCodeOrNull();
+        Schema schema = c == null ? null : c.schema();
+        return schema == null ? null : schema.queries() != null ? schema.withoutQueries().toString() : c.schemaText();
     }
 
     /**
@@ -893,7 +991,7 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
 
     @Override
     public int hashCode() {
-        return Objects.hash(getName(), getDescription(), runtime, module, html, css, schema, defaultJson, sandbox, formFrom);
+        return Objects.hash(getName(), getDescription(), runtime, module, html, css, schema, defaultJson, sandbox, formFrom, repositories);
     }
 
     @Override
@@ -909,6 +1007,7 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
                 && Objects.equals(schema, o.schema)
                 && Objects.equals(defaultJson, o.defaultJson)
                 && Objects.equals(formFrom, o.formFrom)
+                && Objects.equals(repositories, o.repositories)
                 && sandbox == o.sandbox;
     }
 
@@ -933,7 +1032,7 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
          * The caller supplies both the schema and the value, so a check costs
          * controller CPU: only someone who may configure the job runs it.
          */
-        private static void checkConfigure(@CheckForNull Item item) {
+        static void checkConfigure(@CheckForNull Item item) {
             if (item == null) {
                 Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             } else {

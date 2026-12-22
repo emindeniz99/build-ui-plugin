@@ -3,7 +3,9 @@ package io.jenkins.plugins.buildui;
 import hudson.model.Computer;
 import hudson.security.ACL;
 import hudson.security.ACLContext;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,6 +44,9 @@ import org.springframework.security.core.Authentication;
  *   <li>Jenkins itself (a queue check) starts at most {@code maxRunning}
  *       calls a period too, counted apart from forms, half of them per
  *       server; the next one is told {@link TryLater} at once;</li>
+ *   <li>an administrator can limit the calls to one server per minute, half
+ *       of them per user: the limits above protect Jenkins, and that one the
+ *       other server;</li>
  *   <li>a call older than {@link #maxCallMillis} is given up: the next asker
  *       starts another, so a server that is back answers although the old
  *       connection still hangs;</li>
@@ -124,7 +129,8 @@ final class SharedCalls<T> {
      * Who asks. A form's request is limited and has one deadline for all the
      * calls it makes; Jenkins itself (a queue check on a pool thread) has
      * limits of its own on the calls it starts, takes no place among waiting
-     * requests and waits as long as a call may take.
+     * requests and waits as long as a call may take, a queued build without a
+     * thread ({@link QueueWait}).
      */
     record Asker(boolean form, String user, long deadline) {
 
@@ -163,7 +169,13 @@ final class SharedCalls<T> {
         }
     }
 
-    private record Failure(long at, String message) {}
+    /** {@code noAnswer}: a {@link NoAnswerException}, which it stays for whoever asks while it is remembered. */
+    private record Failure(long at, String message, boolean noAnswer) {}
+
+    /** What a limit per minute counts over. Not final so that a test can lower it. */
+    static long minuteMillis = 60_000;
+
+    private record Start(long at, String user) {}
 
     /** Places taken by waiting requests: "" for all, "u:name" per user, "s:what" per server. */
     private static final Map<String, Integer> WAITING = new HashMap<>();
@@ -181,6 +193,8 @@ final class SharedCalls<T> {
             return size() > MAX_FAILURES;
         }
     };
+    /** Calls of the last minute by {@code what}, for a server with a limit per minute; an administrator names them, so they are few. */
+    private final Map<String, Deque<Start>> starts = new HashMap<>();
     /** What fails right now, by {@code what}, with the time of its last failure. */
     private final Map<String, Long> failing = new LinkedHashMap<>() {
         @Override
@@ -213,71 +227,104 @@ final class SharedCalls<T> {
      * @throws TryLater when Jenkins itself is over its limit
      */
     T get(String key, String what, Supplier<T> call) {
-        return get(key, what, Asker.current(), call);
+        return get(key, what, 0, call);
+    }
+
+    /** @param perMinute new calls to {@code what} in one minute, for everyone together; 0 for no limit */
+    T get(String key, String what, int perMinute, Supplier<T> call) {
+        return get(key, what, Asker.current(), perMinute, call);
     }
 
     T get(String key, String what, Asker asker, Supplier<T> call) {
+        return get(key, what, asker, 0, call);
+    }
+
+    T get(String key, String what, Asker asker, int perMinute, Supplier<T> call) {
         if (!asker.form()) {
-            return await(key, what, asker, call);
+            return await(key, what, asker, perMinute, call);
         }
         enter(asker, what);
         try {
-            return await(key, what, asker, call);
+            return await(key, what, asker, perMinute, call);
         } finally {
             leave(asker, what);
         }
     }
 
-    private T await(String key, String what, Asker asker, Supplier<T> call) {
-        Running<T> mine;
-        synchronized (this) {
-            long now = System.currentTimeMillis();
-            Failure failed = failures.get(key);
-            if (failed != null) {
-                if (now - failed.at() < FAILURE_MILLIS) {
-                    throw new IllegalArgumentException(failed.message());
-                }
-                failures.remove(key);
-            }
-            mine = running.get(key);
-            if (mine != null && now - mine.since >= maxCallMillis) {
-                // It hangs, and nothing can stop it. The server may be back: whoever asks now gets a new call.
-                mine.givenUp = true;
-                running.remove(key);
-                mine = null;
-            }
-            if (mine == null) {
-                String startedBy = asker.form() ? (asker.user() == null ? "" : asker.user()) : null;
-                if (asker.form()) {
-                    admit(asker, now);
-                } else {
-                    admitJenkins(what, now);
-                }
-                Running<T> started = new Running<>(now, startedBy, what);
-                running.put(key, started);
-                (asker.form() ? fromForms : fromJenkins).add(started);
-                executor.execute(() -> run(key, what, started, call));
-                mine = started;
-            }
+    /** What the check of a queued build waits for: a call, and its answer or a {@link TimeoutException} when the call is too old. */
+    private record Joined<T>(Running<T> call, CompletableFuture<T> answer) {}
+
+    private T await(String key, String what, Asker asker, int perMinute, Supplier<T> call) {
+        QueueWait check = asker.form() ? null : QueueWait.current();
+        if (check == null) {
+            Running<T> mine = join(key, what, asker, perMinute, call);
+            return answer(mine, mine.future, what, asker);
         }
+        Joined<T> joined = check.once(List.of(this, key), () -> {
+            Running<T> mine = join(key, what, asker, perMinute, call);
+            return new Joined<>(mine, QueueWait.bounded(mine.future, mine.since + maxCallMillis - System.currentTimeMillis()));
+        });
+        QueueWait.arrived(joined.answer());
+        return answer(joined.call(), joined.answer(), what, asker);
+    }
+
+    /** The call in flight for {@code key}, or a new one. */
+    private synchronized Running<T> join(String key, String what, Asker asker, int perMinute, Supplier<T> call) {
+        long now = System.currentTimeMillis();
+        Failure failed = failures.get(key);
+        if (failed != null) {
+            if (now - failed.at() < FAILURE_MILLIS) {
+                throw failed.noAnswer() ? new NoAnswerException(failed.message()) : new IllegalArgumentException(failed.message());
+            }
+            failures.remove(key);
+        }
+        Running<T> mine = running.get(key);
+        if (mine != null && now - mine.since >= maxCallMillis) {
+            // It hangs, and nothing can stop it. The server may be back: whoever asks now gets a new call.
+            mine.givenUp = true;
+            running.remove(key);
+            mine = null;
+        }
+        if (mine == null) {
+            String startedBy = asker.form() ? (asker.user() == null ? "" : asker.user()) : null;
+            if (asker.form()) {
+                admit(asker, now);
+            } else {
+                admitJenkins(what, now);
+            }
+            if (perMinute > 0) {
+                admitThisMinute(what, asker, perMinute, now);
+            }
+            Running<T> started = new Running<>(now, startedBy, what);
+            running.put(key, started);
+            (asker.form() ? fromForms : fromJenkins).add(started);
+            executor.execute(() -> run(key, what, started, call));
+            mine = started;
+        }
+        return mine;
+    }
+
+    /** Waits for {@code future}: the call's own, or what {@link QueueWait#bounded} made of it, and that is done. */
+    private T answer(Running<T> mine, CompletableFuture<T> future, String what, Asker asker) {
         long bound = asker.form() ? requestWaitMillis : maxCallMillis;
         long left = Math.min(mine.since + bound, asker.deadline()) - System.currentTimeMillis();
         try {
-            if (left <= 0) {
+            if (left <= 0 && future == mine.future) {
                 throw new TimeoutException();
             }
-            return mine.future.get(left, TimeUnit.MILLISECONDS);
+            return future.get(Math.max(0, left), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
-            // A request that spent its time on an earlier call says nothing about this server.
-            if (mine.since + bound <= asker.deadline()) {
-                late(mine, what, bound);
-            }
-            // The call goes on; its answer or its failure is there for whoever asks next.
-            throw new IllegalArgumentException(what + " took longer than " + bound / 1000 + " s; try again shortly");
+            throw tooLate(mine, what, asker, bound);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalArgumentException("interrupted while " + what, e);
+            throw new NoAnswerException("interrupted while " + what, e);
         } catch (ExecutionException e) {
+            if (e.getCause() instanceof TimeoutException) {
+                throw tooLate(mine, what, asker, bound);
+            }
+            if (e.getCause() instanceof NoAnswerException reason) {
+                throw new NoAnswerException(reason.getMessage(), reason);
+            }
             if (e.getCause() instanceof IllegalArgumentException reason) {
                 throw new IllegalArgumentException(reason.getMessage(), reason);
             }
@@ -286,6 +333,15 @@ final class SharedCalls<T> {
             }
             throw new IllegalStateException(e.getCause());
         }
+    }
+
+    private NoAnswerException tooLate(Running<T> mine, String what, Asker asker, long bound) {
+        // A request that spent its time on an earlier call says nothing about this server.
+        if (mine.since + bound <= asker.deadline()) {
+            late(mine, what, bound);
+        }
+        // The call goes on; its answer or its failure is there for whoever asks next.
+        return new NoAnswerException(what + " took longer than " + bound / 1000 + " s; try again shortly");
     }
 
     /** Whether a form may start one more call. Holds the lock. */
@@ -311,6 +367,25 @@ final class SharedCalls<T> {
         if (fromJenkins.size() >= maxRunning || same >= Math.max(1, maxRunning / 2)) {
             throw new TryLater(QUEUE_FULL);
         }
+    }
+
+    /**
+     * Whether {@code what} may get one more call this minute. One user takes
+     * at most half, so a form that loops on one person's page does not turn
+     * everyone else away. Holds the lock.
+     */
+    private void admitThisMinute(String what, Asker asker, int perMinute, long now) {
+        Deque<Start> recent = starts.computeIfAbsent(what, w -> new ArrayDeque<>());
+        while (!recent.isEmpty() && now - recent.peek().at() >= minuteMillis) {
+            recent.remove();
+        }
+        int share = Math.max(1, perMinute / 2);
+        long mine = asker.user() == null ? 0 : recent.stream().filter(s -> asker.user().equals(s.user())).count();
+        if (recent.size() >= perMinute || mine >= share) {
+            throw new Busy("Jenkins has reached its limit for " + what + ": " + perMinute + " calls a minute, at most " + share
+                    + " of them for one person. Try again in a minute.");
+        }
+        recent.add(new Start(now, asker.user()));
     }
 
     private synchronized void late(Running<T> call, String what, long bound) {
@@ -380,7 +455,7 @@ final class SharedCalls<T> {
             if (!mine.givenUp && failure instanceof IllegalArgumentException reason) {
                 // Insertion order decides what goes first, so a key that fails again moves to the end.
                 failures.remove(key);
-                failures.put(key, new Failure(System.currentTimeMillis(), String.valueOf(reason.getMessage())));
+                failures.put(key, new Failure(System.currentTimeMillis(), String.valueOf(reason.getMessage()), reason instanceof NoAnswerException));
                 if (reason instanceof Declined) {
                     LOGGER.fine(() -> oneLine(what + " was told: " + reason.getMessage()));
                     answered(what);

@@ -4,14 +4,75 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
+import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
 
 class SchemaTest {
 
     private static List<String> errors(String schema, String value) {
         return Schema.compile(Json.parse(schema, "schema")).validate(Json.parse(value, "value"));
+    }
+
+    /** The schemas, values and messages that js/test/schema-vectors.test.mjs runs through the checker and the preview. */
+    private static JsonNode vectors(String part) throws Exception {
+        try (InputStream in = SchemaTest.class.getResourceAsStream("schema-vectors.json")) {
+            return new ObjectMapper().readTree(in).get(part);
+        }
+    }
+
+    private static List<String> texts(JsonNode array) {
+        List<String> out = new ArrayList<>();
+        array.forEach(n -> out.add(n.asText()));
+        return out;
+    }
+
+    @TestFactory
+    Stream<DynamicTest> saysWhatTheCheckerAndThePreviewSayOfEachValue() throws Exception {
+        return StreamSupport.stream(vectors("values").spliterator(), false).map(v -> dynamicTest(v.get("name").asText(), () -> {
+            Schema schema = Schema.compile(v.get("schema"));
+            for (JsonNode c : v.get("cases")) {
+                assertEquals(texts(c.get("errors")), schema.validate(c.get("value")), c.get("value")::toString);
+            }
+        }));
+    }
+
+    /** A value can be megabytes, and each error is a text of its own. */
+    @Test
+    void stopsReadingAValueOnceItHasTheErrorsItReports() {
+        int[] read = {0};
+        ArrayNode value = new ArrayNode(JsonNodeFactory.instance) {
+            @Override
+            public JsonNode get(int index) {
+                read[0]++;
+                return super.get(index);
+            }
+        };
+        for (int i = 0; i < 10_000; i++) {
+            value.add(i);
+        }
+        List<String> errors = Schema.compile(Json.parse("{\"items\":{\"type\":\"string\"}}", "schema")).validate(value);
+        assertEquals(Schema.MAX_ERRORS + 1, errors.size());
+        assertTrue(read[0] <= Schema.MAX_ERRORS + 1, "read " + read[0] + " items");
+    }
+
+    @TestFactory
+    Stream<DynamicTest> refusesWhatTheCheckerRefusesWithTheSameMessage() throws Exception {
+        return StreamSupport.stream(vectors("refused").spliterator(), false).map(v -> dynamicTest(v.get("schema").toString(), () -> {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> Schema.compile(v.get("schema")));
+            assertEquals(v.get("error").asText(), e.getMessage());
+        }));
     }
 
     private static final String BUILD = """
@@ -37,44 +98,8 @@ class SchemaTest {
     }
 
     @Test
-    void aCountOfOneIsWrittenAsEnglishWritesIt() {
-        // "must have at least 1 characters" is the first message most users of a form ever read.
-        // js/test/preview.test.mjs holds the same lines: the preview and the checker must say what Jenkins says.
-        String schema = """
-                {"properties":{
-                  "one":{"minLength":1,"minItems":1,"minProperties":1},
-                  "most":{"maxLength":1,"maxItems":1,"maxProperties":1},
-                  "two":{"minLength":2,"minItems":2,"minProperties":2}}}""";
-        assertEquals(List.of("/one: must have at least 1 character", "/most: must have at most 1 character", "/two: must have at least 2 characters"),
-                errors(schema, "{\"one\":\"\",\"most\":\"ab\",\"two\":\"a\"}"));
-        assertEquals(List.of("/one: must have at least 1 item", "/most: must have at most 1 item", "/two: must have at least 2 items"),
-                errors(schema, "{\"one\":[],\"most\":[1,2],\"two\":[1]}"));
-        assertEquals(List.of("/one: must have at least 1 property", "/most: must have at most 1 property", "/two: must have at least 2 properties"),
-                errors(schema, "{\"one\":{},\"most\":{\"a\":1,\"b\":2},\"two\":{\"a\":1}}"));
-    }
-
-    @Test
     void rejectsAMissingRequiredFieldBecauseTheBuildRelyOnIt() {
         assertEquals(List.of("/services: is required"), errors(BUILD, "{\"branch\":\"main\"}"));
-    }
-
-    @Test
-    void namesAMissingPropertyByItsPointerAndByTheTitleItsFieldIsLabelledWith() {
-        // "/: is missing required property 'reason'" pointed at the whole value and named a key the person
-        // never saw: schema-form labels a field with its title (round 3, R3-UX-3). js/test/preview.test.mjs
-        // holds the same lines: the preview and the checker must say what Jenkins says.
-        String schema = """
-                {"type":"object","required":["env","reason","a/b~c","blank","count","nested"],
-                 "properties":{
-                   "env":{"type":"string"},
-                   "reason":{"type":"string","title":"Reason for the deploy"},
-                   "blank":{"title":""},
-                   "count":{"title":3},
-                   "nested":{"type":"object","required":["ticket"],"properties":{"ticket":{"title":"Ticket"}}}}}""";
-        assertEquals(List.of("/env: is required", "/reason: Reason for the deploy is required", "/a~1b~0c: is required",
-                "/blank: is required", "/count: is required", "/nested: is required"), errors(schema, "{}"));
-        assertEquals(List.of("/nested/ticket: Ticket is required"),
-                errors(schema, "{\"env\":\"x\",\"reason\":\"y\",\"a/b~c\":1,\"blank\":1,\"count\":1,\"nested\":{}}"));
     }
 
     @Test
@@ -106,13 +131,13 @@ class SchemaTest {
     @Test
     void refusesUnknownKeywordsSoNoRuleIsSilentlyIgnored() {
         assertThrows(IllegalArgumentException.class,
-                () -> Schema.compile(Json.parse("{\"type\":\"object\",\"oneOf\":[]}", "schema")));
+                () -> Schema.compile(Json.parse("{\"type\":\"object\",\"anyOf\":[]}", "schema")));
         assertThrows(IllegalArgumentException.class,
                 () -> Schema.compile(Json.parse("{\"properties\":{\"a\":{\"minLenght\":1}}}", "schema")));
     }
 
     /** What follows "is not supported; " in both messages below. */
-    private static final String SUPPORTED = "supported: type, enum, const, required, properties, additionalProperties,"
+    private static final String SUPPORTED = "supported: type, enum, const, oneOf, required, properties, additionalProperties,"
             + " minProperties, maxProperties, items, minItems, maxItems, uniqueItems, minLength, maxLength, pattern,"
             + " minimum, maximum, exclusiveMinimum, exclusiveMaximum; annotations: title and description"
             + " (a field's label and help in schema-form), $schema, $id, $comment, default, examples, readOnly,"
@@ -191,18 +216,19 @@ class SchemaTest {
 
     @Test
     void saysWhatToDoInsteadOfAConditionalKeyword() {
-        for (String key : List.of("if", "then", "else", "oneOf", "anyOf", "allOf", "not", "dependentRequired")) {
+        for (String key : List.of("if", "then", "else", "anyOf", "allOf", "not", "dependentRequired")) {
             IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                     () -> Schema.compile(Json.parse("{\"type\":\"object\",\"" + key + "\":{}}", "schema")));
-            assertEquals("schema: keyword '" + key + "' is not supported; " + SUPPORTED + ". The subset has no conditional"
-                    + " keyword: leave the dependent property out of the value until it is valid, so that required refuses"
-                    + " the value, or check it in the Pipeline", e.getMessage(), key);
+            assertEquals("schema: keyword '" + key + "' is not supported; " + SUPPORTED + ". For a condition put x-show-if"
+                    + " on a property: it is shown, and required if required names it, only while the properties next to it have"
+                    + " the values you give. On a choice in oneOf, x-show-if allows the choice only then", e.getMessage(), key);
         }
     }
 
     @Test
-    void allowsExtensionKeywordsThatTheDeclarativeFormReads() {
-        assertEquals(List.of(), errors("{\"type\":\"object\",\"properties\":{\"env\":{\"type\":\"string\",\"x-show-if\":{\"deploy\":true}}}}", "{}"));
+    void leavesExtensionKeywordsOfOthersAlone() {
+        // A module may read keywords of its own from ui.schema. Only a name close to one of ours is taken for a typo.
+        assertEquals(List.of(), errors("{\"type\":\"object\",\"x-order\":[\"env\"],\"properties\":{\"env\":{\"type\":\"string\",\"x-title\":1}}}", "{}"));
     }
 
     @Test

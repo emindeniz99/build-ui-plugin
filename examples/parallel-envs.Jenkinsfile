@@ -145,7 +145,7 @@ export default function mount({ root, ui, runtime: { html, render, useState, use
         <legend><span class="num">01</span> What to build</legend>
         <div class="ref">
           <label class="field">Branch
-            <input name="branch" value=${c.branch} spellcheck="false" autocomplete="off" onInput=${(e) => set({ branch: e.currentTarget.value })} /></label>
+            <input name="branch" value=${c.branch} spellcheck=${false} autocomplete="off" onInput=${(e) => set({ branch: e.currentTarget.value })} /></label>
           ${branches.length > 0 && html`<div class="chips" role="group" aria-label="Recently built">${branches.map((branch) => html`
             <button key=${branch} type="button" class="chip" data-ref=${branch} aria-pressed=${String(branch === c.branch)}
               onClick=${() => set({ branch })}>${branch}</button>`)}</div>`}

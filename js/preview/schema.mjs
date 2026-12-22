@@ -12,6 +12,10 @@
 //   the value gets here. So for {"b": 1, "1": 2} the error at /1 comes before
 //   the one at /b; the controller reports /b first.
 
+// js/runtimes/schema-form.mjs imports equal, holds and allowedChoices, so that the
+// form offers what the controller allows. Keep this file free of imports and of
+// anything that runs on load.
+
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** JSON equality as JSON Schema defines it: numbers by value, object keys in any order. */
@@ -25,7 +29,26 @@ export function equal(a, b) {
   return a === b;
 }
 
-function typeOf(v) {
+/** Whether an x-show-if holds: each property it names has the value, or one of the values, it gives. */
+export function holds(rule, siblings) {
+  return rule === undefined || Object.entries(rule).every(([key, want]) =>
+    isObject(siblings) && Object.hasOwn(siblings, key) && [].concat(want).some((w) => equal(w, siblings[key])));
+}
+
+/** The choices of a oneOf that are there while the properties next to the field have the values in `siblings`. */
+export const allowedChoices = (oneOf, siblings) => oneOf.filter((choice) => holds(choice['x-show-if'], siblings));
+
+/** ' while environment is "dev" and tier is not set', for the properties the choices depend on; '' when none does. */
+function whileClause(oneOf, siblings) {
+  const names = [...new Set(oneOf.flatMap((choice) => Object.keys(choice['x-show-if'] ?? {})))];
+  const is = (name) => {
+    const v = isObject(siblings) && Object.hasOwn(siblings, name) ? siblings[name] : undefined;
+    return v === undefined ? 'not set' : v !== null && typeof v === 'object' ? `an ${typeOf(v)}` : JSON.stringify(v);
+  };
+  return names.length ? ` while ${names.map((name) => `${name} is ${is(name)}`).join(' and ')}` : '';
+}
+
+export function typeOf(v) {
   if (typeof v === 'string') return 'string';
   if (typeof v === 'number') return 'number';
   if (typeof v === 'boolean') return 'boolean';
@@ -34,7 +57,7 @@ function typeOf(v) {
   return 'null';
 }
 
-function matchesType(type, v) {
+export function matchesType(type, v) {
   if (Array.isArray(type)) return type.some((t) => matchesType(t, v));
   switch (type) {
     case 'string': return typeof v === 'string';
@@ -62,7 +85,14 @@ function compile(pattern) {
   return null;
 }
 
-function check(s, v, at, errors) {
+/** How many errors the controller reports of one value. */
+const MAX_ERRORS = 20;
+
+/**
+ * Stops once there are more than `limit` errors. `siblings` is the object that holds the property `v` belongs to (an
+ * array's items look at the array's), or undefined.
+ */
+function check(s, v, at, errors, limit, siblings) {
   if (typeof s === 'boolean') {
     if (!s) errors.push(`${where(at)}no value is allowed here`);
     return;
@@ -73,6 +103,12 @@ function check(s, v, at, errors) {
   }
   if ('enum' in s && !s.enum.some((e) => equal(e, v))) errors.push(`${where(at)}must be one of ${JSON.stringify(s.enum)}`);
   if ('const' in s && !equal(s.const, v)) errors.push(`${where(at)}must be ${JSON.stringify(s.const)}`);
+  if ('oneOf' in s) {
+    const allowed = allowedChoices(s.oneOf, siblings).map((choice) => choice.const);
+    if (!allowed.some((c) => equal(c, v))) {
+      errors.push(`${where(at)}${allowed.length ? `must be one of ${JSON.stringify(allowed)}` : 'no choice is allowed'}${whileClause(s.oneOf, siblings)}`);
+    }
+  }
 
   if (typeof v === 'string') {
     const length = [...v].length; // code points, as the controller counts
@@ -97,7 +133,7 @@ function check(s, v, at, errors) {
       const dup = v.find((item, i) => v.slice(0, i).some((seen) => equal(seen, item)));
       if (dup !== undefined) errors.push(`${where(at)}has duplicate item ${JSON.stringify(dup)}`);
     }
-    if ('items' in s) v.forEach((item, i) => check(s.items, item, `${at}/${i}`, errors));
+    if ('items' in s) for (let i = 0; i < v.length && errors.length <= limit; i++) check(s.items, v[i], `${at}/${i}`, errors, limit, siblings);
   }
   if (isObject(v)) {
     const size = Object.keys(v).length;
@@ -105,15 +141,18 @@ function check(s, v, at, errors) {
     if ('maxProperties' in s && size > int(s.maxProperties)) errors.push(`${where(at)}must have at most ${count(s.maxProperties, 'property', 'properties')}`);
     const props = isObject(s.properties) ? s.properties : {};
     for (const name of s.required ?? []) {
-      if (Object.hasOwn(v, name)) continue;
+      if (errors.length > limit) break;
+      // A property whose x-show-if fails is hidden, so nobody could have given it.
+      if (Object.hasOwn(v, name) || (Object.hasOwn(props, name) && isObject(props[name]) && !holds(props[name]['x-show-if'], v))) continue;
       // At the missing property's own pointer, named by its title where it has one, as the controller words it.
       const title = Object.hasOwn(props, name) && isObject(props[name]) ? props[name].title : undefined;
       errors.push(`${where(childOf(at, name))}${typeof title === 'string' && title !== '' ? `${title} is required` : 'is required'}`);
     }
     for (const [key, child] of Object.entries(v)) {
+      if (errors.length > limit) break;
       const pointer = childOf(at, key);
-      if (Object.hasOwn(props, key)) check(props[key], child, pointer, errors);
-      else if ('additionalProperties' in s) check(s.additionalProperties, child, pointer, errors);
+      if (Object.hasOwn(props, key)) check(props[key], child, pointer, errors, limit, v);
+      else if ('additionalProperties' in s) check(s.additionalProperties, child, pointer, errors, limit);
     }
   }
 }
@@ -123,10 +162,11 @@ function check(s, v, at, errors) {
  * checkSchema reports the ones it refuses). Returns one message per
  * violation, each prefixed with a JSON Pointer (of the missing property for
  * `required`), in the controller's order except for integer-like property
- * names, which come first (see the top of this file).
+ * names, which come first (see the top of this file). After `limit` errors it
+ * stops and ends the list with "and more", as the controller does after 20.
  */
-export function validate(schema, value) {
+export function validate(schema, value, limit = MAX_ERRORS) {
   const errors = [];
-  check(schema, value, '', errors);
-  return errors;
+  check(schema, value, '', errors, limit);
+  return errors.length > limit ? [...errors.slice(0, limit), 'and more'] : errors;
 }

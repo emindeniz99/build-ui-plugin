@@ -18,80 +18,6 @@ plugin adds to a controller, what each setting risks, what the controller
 limits and logs, and how to take the plugin out again.
 [docs/security.md](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/security.md) says who is trusted with what.
 
-## Why
-
-- **Problem:** Jenkins jobs need build forms that react to the user: hide a
-  field when a box is unticked, load options from the server, pick several
-  targets at once. Active Choices does this today with unsandboxed Groovy that
-  returns HTML. It depends on Jenkins's internal page structure and drops its
-  values when a build starts from the REST API.
-- **Success:** one Jenkinsfile holds the whole form. Jenkins renders it inside
-  *Build with Parameters* with Content Security Policy enforced, and the
-  validated JSON reaches `params.BUILD_CONFIG` from the form, the REST API and
-  the Pipeline `build` step.
-- **Ease test:** a reference form with a conditional field, a multi-select,
-  server data and a reusable section fits in about 60 Jenkinsfile lines.
-- **Out of scope for v1:** a component library, TSX, and mirroring a
-  sandboxed form's DOM into the page. Renderers that need eval (`alpine3`,
-  `vue3`) are experimental and ship off by default, behind an admin setting.
-- **Known limit:** with the default settings, anyone who can push a
-  Jenkinsfile can run JavaScript in the browser of every user who opens the
-  form, admins included. Run it on a Jenkins where you trust everyone with
-  push access, or turn on [approval of form code](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/reference.md#approval-of-form-code-optional)
-  or [sandboxed forms](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/reference.md#sandboxed-forms-optional).
-
-## Status
-
-0.1.0 is the first release (see [`CHANGELOG.md`](https://github.com/emindeniz99/build-ui-plugin/blob/main/CHANGELOG.md)). On 2026-12-11
-it was not published yet; [Release](https://github.com/emindeniz99/build-ui-plugin/blob/main/CONTRIBUTING.md#release) lists the steps, and
-until then [Install](#install) says how to build it. CI runs every test on Jenkins
-2.541.1 and 2.580.3. CI run 50304575439 on commit c0dc789 (2026-12-18) ran:
-
-- `mvn verify`: 337 Java tests on each line, none failed, one skipped (a
-  test the plugin parent generates);
-- 103 Node tests of the checker, the preview and the types, all passed;
-- the preview's browser suite: 20 tests per engine, 60 in Chromium, Firefox
-  and WebKit, all passed;
-- the browser suite against Jenkins: 91 tests per engine, 273 per Jenkins
-  line. On 2.580.3 all passed. On 2.541.1, 270 passed and 3 were skipped:
-  the test of the in-page Build dialog, once per engine, because that
-  line has no such dialog;
-- the browser suite with logins: 11 tests in Chromium on each line, all
-  passed.
-
-The reference form is [`examples/reference.Jenkinsfile`](https://github.com/emindeniz99/build-ui-plugin/blob/main/examples/reference.Jenkinsfile)
-(58 lines). Design, measurements and open questions:
-[`docs/design.md`](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/design.md).
-
-Browser support: CI runs the browser tests in Chromium, Firefox and WebKit
-on 2.541.1 and 2.580.3. CI uses Playwright 1.66.0's builds (Chromium 160,
-Firefox 162, WebKit 27.2); they passed with 1.65.2's builds (Chromium 159,
-Firefox 159, WebKit 27.2), 1.64.1's (Chromium 156, Firefox 157, WebKit
-27.2) and 1.56.1's (Chromium 141, Firefox 142, WebKit 26.0) too. Nobody has tested Safari itself or
-a mobile browser. Two engine differences matter to users: WebKit reports
-nothing in [report-only mode](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/reference.md#runtimes-that-need-eval-off-by-default), and
-a [sandboxed form](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/reference.md#sandboxed-forms-optional) in WebKit sends your cookies
-with requests made without CORS, such as images.
-
-## Examples
-
-| File | What it shows |
-|---|---|
-| [`examples/reference.Jenkinsfile`](https://github.com/emindeniz99/build-ui-plugin/blob/main/examples/reference.Jenkinsfile) | The ease test: conditional field, multi-select, server data and a reusable section in 58 lines |
-| [`examples/parallel-envs.Jenkinsfile`](https://github.com/emindeniz99/build-ui-plugin/blob/main/examples/parallel-envs.Jenkinsfile) | Build one branch for several test environments: each environment's card shows its last build (from `jenkinsRuns` history) and what the new build replaces, a filter with select and clear shown, service toggles, a deploy switch and a one-sentence review |
-| [`examples/deploy-console.Jenkinsfile`](https://github.com/emindeniz99/build-ui-plugin/blob/main/examples/deploy-console.Jenkinsfile) | The showcase: a three-step deploy console in Jenkins's design language, light and dark. What runs where comes from the job's own deploys (`jenkinsRuns`); production checks that the ref passed staging, and a review spells out the plan. With an ArgoCD server named `default`, each service card shows the live health and sync of `<service>-<environment>` through `ui.watch` |
-| [`examples/release.Jenkinsfile`](https://github.com/emindeniz99/build-ui-plugin/blob/main/examples/release.Jenkinsfile) | Cut a release: branch and base tag from `gitRefs` (newest version first), patch, minor and major cards that each show the version they make, a special-version override, and `x-git-ref` so the controller rejects refs that do not exist |
-| [`examples/form-from/`](https://github.com/emindeniz99/build-ui-plugin/tree/main/examples/form-from) | A form kept in the repository with `formFrom`: one `form.html` with style, markup and module, plus `schema.json` and `default.json` |
-| [`examples/cascade.Jenkinsfile`](https://github.com/emindeniz99/build-ui-plugin/blob/main/examples/cascade.Jenkinsfile) | Dependent options: the cluster select lists only the clusters of the chosen environment, and the schema's `enum` is the one list of allowed pairs. [`docs/cookbook.md`](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/cookbook.md) explains it |
-| [`examples/preview-data.json`](https://github.com/emindeniz99/build-ui-plugin/blob/main/examples/preview-data.json) | Answers to the examples' `ui.query` calls for the [local preview](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/tools.md#preview-a-form-locally) |
-| [`examples/jenkins-as-code/`](https://github.com/emindeniz99/build-ui-plugin/tree/main/examples/jenkins-as-code) | [Jenkins as code](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/reference.md#jenkins-as-code): a Job DSL seed script with a Pipeline job and a freestyle job, and one `jenkins.yaml` with credentials, build-ui's settings and a job whose form lives in its repository |
-
-The browser suite runs the first five forms against a real Jenkins. The
-preview's browser suite mounts `cascade.Jenkinsfile` as the cookbook's
-first recipe, and no browser test runs it on Jenkins. `JobDslTest`
-creates the jobs of `jenkins-as-code/` and renders the seed's form pages
-without JavaScript; no browser test runs those forms.
-
 ## Use it
 
 ```groovy
@@ -137,28 +63,27 @@ returns it as maps and lists ([cookbook](https://github.com/emindeniz99/build-ui
 As with every declarative parameter, the first run
 registers it; *Build with Parameters* shows the form from the second run on.
 
-## Check and preview a form
+## Why
 
-```bash
-pnpm --dir js install   # once; the checker needs esbuild
-pnpm --dir js check path/to/Jenkinsfile
-pnpm --dir js preview examples/reference.Jenkinsfile \
-  --data examples/preview-data.json
-```
-
-Run them from the root of a clone of this repository, with Node 24.24.0 or
-a newer 24.x and pnpm 12.29.0 (`devEngines` and `packageManager` in
-`js/package.json`); pnpm refuses to run them on Node 22. With a release you
-need no clone and no pnpm: its `build-ui-tools.tar.gz` holds `check`,
-`preview` and `typecheck` for Node 22.13 or newer and npm
-([In your own repository](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/tools.md#in-your-own-repository)).
-
-`check` reports mistakes with Jenkinsfile line numbers. `preview` shows each `uiParameter` of the file at
-`http://127.0.0.1:4380/`, with no Jenkins and no build, next to its JSON
-value and the answer the controller would give.
-[Check, preview and type-check a form](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/tools.md) says what each tool
-reports, how to answer `ui.query` in the preview, and how to run the tools
-in the repository that holds your Jenkinsfile.
+- **Problem:** Jenkins jobs need build forms that react to the user: hide a
+  field when a box is unticked, load options from the server, pick several
+  targets at once. Active Choices does this today with unsandboxed Groovy that
+  returns HTML. It depends on Jenkins's internal page structure and drops its
+  values when a build starts from the REST API.
+- **Success:** one Jenkinsfile holds the whole form. Jenkins renders it inside
+  *Build with Parameters* with Content Security Policy enforced, and the
+  validated JSON reaches `params.BUILD_CONFIG` from the form, the REST API and
+  the Pipeline `build` step.
+- **Ease test:** a reference form with a conditional field, a multi-select,
+  server data and a reusable section fits in about 60 Jenkinsfile lines.
+- **Out of scope for v1:** a component library, TSX, and mirroring a
+  sandboxed form's DOM into the page. Renderers that need eval (`alpine3`,
+  `vue3`) are experimental and ship off by default, behind an admin setting.
+- **Known limit:** with the default settings, anyone who can push a
+  Jenkinsfile can run JavaScript in the browser of every user who opens the
+  form, admins included. Run it on a Jenkins where you trust everyone with
+  push access, or turn on [approval of form code](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/reference.md#approval-of-form-code-optional)
+  or [sandboxed forms](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/reference.md#sandboxed-forms-optional).
 
 ## Install
 
@@ -217,6 +142,51 @@ Maven 3.9. It builds the plugin, runs its tests and writes
 The settings, the limits the controller enforces, the logs, upgrades and
 removal are in [docs/admin.md](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/admin.md).
 
+## Check and preview a form
+
+```bash
+pnpm --dir js install   # once; the checker needs esbuild
+pnpm --dir js check path/to/Jenkinsfile
+pnpm --dir js typecheck path/to/Jenkinsfile
+pnpm --dir js preview examples/reference.Jenkinsfile \
+  --data examples/preview-data.json
+```
+
+Run them from the root of a clone of this repository, with Node 24.24.0 or
+a newer 24.x and pnpm 12.29.0 (`devEngines` and `packageManager` in
+`js/package.json`); pnpm refuses to run them on Node 22. With a release you
+need no clone and no pnpm: its `build-ui-tools.tar.gz` holds `check`,
+`preview` and `typecheck` for Node 22.13 or newer and npm
+([In your own repository](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/tools.md#in-your-own-repository)).
+
+`check` reports mistakes with Jenkinsfile line numbers. `typecheck` does the
+same for the types in a form's JavaScript, such as a misspelt field of
+`ui`. `preview` shows each `uiParameter` of the file at
+`http://127.0.0.1:4380/`, with no Jenkins and no build, next to its JSON
+value and the answer the controller would give.
+[Check, preview and type-check a form](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/tools.md) says what each tool
+reports, how to answer `ui.query` in the preview, and how to run the tools
+in the repository that holds your Jenkinsfile.
+
+## Examples
+
+| File | What it shows |
+|---|---|
+| [`examples/reference.Jenkinsfile`](https://github.com/emindeniz99/build-ui-plugin/blob/main/examples/reference.Jenkinsfile) | The ease test: conditional field, multi-select, server data and a reusable section in 58 lines |
+| [`examples/parallel-envs.Jenkinsfile`](https://github.com/emindeniz99/build-ui-plugin/blob/main/examples/parallel-envs.Jenkinsfile) | Build one branch for several test environments: each environment's card shows its last build (from `jenkinsRuns` history) and what the new build replaces, a filter with select and clear shown, service toggles, a deploy switch and a one-sentence review |
+| [`examples/deploy-console.Jenkinsfile`](https://github.com/emindeniz99/build-ui-plugin/blob/main/examples/deploy-console.Jenkinsfile) | The showcase: a three-step deploy console in Jenkins's design language, light and dark. What runs where comes from the job's own deploys (`jenkinsRuns`); production checks that the ref passed staging, and a review spells out the plan. With an ArgoCD server named `default`, each service card shows the live health and sync of `<service>-<environment>` through `ui.watch` |
+| [`examples/release.Jenkinsfile`](https://github.com/emindeniz99/build-ui-plugin/blob/main/examples/release.Jenkinsfile) | Cut a release: branch and base tag from `gitRefs` (newest version first), patch, minor and major cards that each show the version they make, a special-version override, and `x-git-ref` so the controller rejects refs that do not exist |
+| [`examples/form-from/`](https://github.com/emindeniz99/build-ui-plugin/tree/main/examples/form-from) | A form kept in the repository with `formFrom`: one `form.html` with style, markup and module, plus `schema.json` and `default.json` |
+| [`examples/cascade.Jenkinsfile`](https://github.com/emindeniz99/build-ui-plugin/blob/main/examples/cascade.Jenkinsfile) | Dependent options with no form code: the cluster select lists only the clusters of the chosen environment, by label, and production asks for a ticket. The controller enforces both from the same schema. [`docs/cookbook.md`](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/cookbook.md) explains it |
+| [`examples/preview-data.json`](https://github.com/emindeniz99/build-ui-plugin/blob/main/examples/preview-data.json) | Answers to the examples' `ui.query` calls for the [local preview](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/tools.md#preview-a-form-locally) |
+| [`examples/jenkins-as-code/`](https://github.com/emindeniz99/build-ui-plugin/tree/main/examples/jenkins-as-code) | [Jenkins as code](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/reference.md#jenkins-as-code): a Job DSL seed script with a Pipeline job and a freestyle job, and one `jenkins.yaml` with credentials, build-ui's settings and a job whose form lives in its repository |
+
+The browser suite runs the first six forms against a real Jenkins. The
+preview's browser suite also mounts `cascade.Jenkinsfile`, as the cookbook's
+first recipe. `JobDslTest`
+creates the jobs of `jenkins-as-code/` and renders the seed's form pages
+without JavaScript; no browser test runs those forms.
+
 ## Where to go next
 
 | To | Read |
@@ -236,6 +206,44 @@ removal are in [docs/admin.md](https://github.com/emindeniz99/build-ui-plugin/bl
 | Add a data provider or a library from another plugin | [Extending build-ui](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/extending.md) |
 | Read why it works this way, with the measurements | [`docs/design.md`](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/design.md) |
 | See what changed | [`CHANGELOG.md`](https://github.com/emindeniz99/build-ui-plugin/blob/main/CHANGELOG.md) |
+
+## Status
+
+0.1.0 is the first release (see [`CHANGELOG.md`](https://github.com/emindeniz99/build-ui-plugin/blob/main/CHANGELOG.md)). On 2026-12-11
+it was not published yet; [Release](https://github.com/emindeniz99/build-ui-plugin/blob/main/CONTRIBUTING.md#release) lists the steps, and
+until then [Install](#install) says how to build it. CI runs the tests on Jenkins
+2.541.1, 2.580.3 and 2.592. CI run 51194366953 on commit 77d004e (2026-12-22) ran:
+
+- `mvn verify`: 462 Java tests on each line, none failed, one skipped (a
+  test the plugin parent generates);
+- 177 Node tests of the checker, the preview and the types, all passed;
+- the preview's browser suite: 35 tests per engine, 105 in Chromium, Firefox
+  and WebKit, all passed;
+- the browser suite against Jenkins: 390 tests per line in the three engines.
+  On 2.580.3 and 2.592 all passed. On 2.541.1, 378 passed and 12 were
+  skipped, four tests in each engine: that line has no in-page Build dialog,
+  and Rebuild cannot be installed on it;
+- the browser suite with logins: 12 tests in Chromium on each line, all
+  passed;
+- the `.hpi` installed on clean 2.541.1 and 2.580.3 controllers, with a form
+  used on each.
+
+The reference form is [`examples/reference.Jenkinsfile`](https://github.com/emindeniz99/build-ui-plugin/blob/main/examples/reference.Jenkinsfile)
+(58 lines). Design, measurements and open questions:
+[`docs/design.md`](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/design.md).
+
+Browser support: CI runs the browser tests in Chromium, Firefox and WebKit
+on 2.541.1, 2.580.3 and 2.592, the first of the three to enforce the
+Content Security Policy by default. CI uses Playwright 1.66.0's builds (Chromium 160,
+Firefox 162, WebKit 27.2); they passed with 1.65.2's builds (Chromium 159,
+Firefox 159, WebKit 27.2), 1.64.1's (Chromium 156, Firefox 157, WebKit
+27.2) and 1.56.1's (Chromium 141, Firefox 142, WebKit 26.0) too. Five tests of
+the main ways through a form also run on Playwright's emulated Pixel 7,
+iPhone 15 and iPad. Emulation is not the device: nobody has tested Safari
+itself or a real phone. Two engine differences matter to users: WebKit reports
+nothing in [report-only mode](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/reference.md#runtimes-that-need-eval-off-by-default), and
+a [sandboxed form](https://github.com/emindeniz99/build-ui-plugin/blob/main/docs/reference.md#sandboxed-forms-optional) in WebKit sends your cookies
+with requests made without CORS, such as images.
 
 ## Notes / learnings
 

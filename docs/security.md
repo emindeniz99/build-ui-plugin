@@ -37,7 +37,14 @@ Who counts as an author:
   `FormFromTest.aChangeRequestFromAnUntrustedAuthorGetsTheFormOfTheTrustedRevisionLikeItsJenkinsfile`].
 - A form drawn by `schema-form` from a schema alone runs only the plugin's
   code. Its author decides which fields exist, not what JavaScript runs
-  [`FormApprovalTest.aFormWithoutCodeNeedsNoApproval`].
+  [`FormApprovalTest.aFormWithoutCodeNeedsNoApproval`]. The schema can name
+  providers and data sources to read choices from (`x-enum-from`,
+  `x-git-ref`). The form asks them when it opens, with the viewer's
+  permissions, and shows the answer to the viewer only; a chosen value reaches
+  the build when the viewer submits it. `x-enum-from` takes the label and the
+  value from different places in the answer, so an author can show a harmless
+  list whose values are something only the viewer may read. Approval covers
+  these queries.
 
 Serving the code from its own URL does not separate it from Jenkins. It runs
 on the Jenkins origin (`docs/design.md`, section 3).
@@ -61,18 +68,25 @@ simpler form instead, which the plugin draws from the schema with its own
 `schema-form` code, and a button that leads to the JSON field
 [`FormApprovalTest.whileCodeWaitsAFormWithASchemaIsDrawnFromItAndNoneOfTheCodeIsSent`].
 
-- Nobody approves a schema, and that simpler form shows its text before an
-  administrator has read anything. The text of a title, a description, an
+- That simpler form shows the schema's text before an administrator has read
+  anything. The text of a title, a description, an
   enum value or a property name goes into the page as text, never as markup
   [`js/e2e-secured/approval.spec.mjs`].
-
-- The approved text is the runtime, the module, the HTML and the CSS. Any
+- That simpler form asks no provider for choices. Jenkins leaves
+  `x-enum-from` out of the schema it sends, so those fields take a typed value
+  [`FormApprovalTest.aSchemaThatAsksProvidersWaitsForApprovalAndTheFormUntilThenAsksNothing`,
+  `js/e2e-secured/approval.spec.mjs`]. `x-git-ref` stays: it lists the refs of
+  the job's own repositories, and the controller checks the chosen one.
+- The approved text is the runtime, the module, the HTML and the CSS, and for
+  a form that `schema-form` draws also every `x-enum-from` of its schema. Any
   change needs a new approval
   [`FormApprovalTest.aChangedModuleNeedsAFreshApprovalAndReplacesItsOldPendingEntry`].
 - Code pushed to a `formFrom` folder waits like inline code
   [`FormFromTest.withApprovalOnPushedCodeWaitsForAnAdminLikeInlineCode`].
-- The schema and the default are not approved. They decide what the build
-  gets, which the author controls anyway (`docs/design.md`, section 3).
+- The rest of the schema and the default are not approved. They decide what
+  the build gets, which the author controls anyway (`docs/design.md`,
+  section 3). A default can fill a `{field}` in an approved query, so read
+  such an argument as any value.
 - An approval given to sandboxed code does not cover the same code without
   the sandbox. An approval for the page also covers the sandbox
   [`FormApprovalTest.anApprovalForTheSandboxDoesNotCarryOverWhenTheJenkinsfileDropsTheSandbox`,
@@ -153,7 +167,25 @@ runs on the controller, on every path that creates a value
 | The form, and `buildWithParameters` | JSON limits and schema, on the request. Refused with HTTP 400 and the reason | `UiParameterTest.formSubmissionGoesThroughTheSameValidation`, `UiParameterTest.restBuildWithParametersRejectsAnInvalidValueWithTheReasonAndQueuesNothing` |
 | The `build` step of another Pipeline | The same check when the step converts the string. The calling build fails with the reason | `UiParameterTest.downstreamBuildStepConvertsAndValidatesTheStringValue` |
 | A value built in code (a plugin, a script, a timer using the default) | `QueueGuard` refuses to queue the build and logs the reason | `UiParameterTest.queueGuardRefusesAHandBuiltInvalidValue`, `SurfacesTest.anInvalidDefaultKeepsTheRestApiWorkingAndStillStartsNoBuild` |
-| A property with `x-git-ref`, and every value of a `formFrom` parameter | Checked against the repository. On a request, HTTP 400. For a queued build, `RefGuard` holds it in the queue, then lets it run or cancels it. An `input` step answered on a page that names no job is refused, because nothing could check the ref | `GitRefsProviderTest.xGitRefAcceptsARealTagAndRejectsAMissingOneOnSubmit`, `GitRefsProviderTest.xGitRefIsCheckedForBuildsThatDoNotComeFromAForm`, `GitRefsProviderTest.anInputStepAnsweredFromAPageThatNamesNoJobRefusesARefNothingCanCheck`, `FormFromTest.valuesAreValidatedAgainstTheCommittedSchemaAndAPushedSchemaChangesThatWithoutABuild` |
+| A property with `x-git-ref`, and every value of a `formFrom` parameter | Checked against the repository. On a request, HTTP 400. For a queued build, `RefGuard` holds it in the queue, then lets it run or cancels it; while the repository does not answer it is held for up to 10 minutes and then cancelled, never started unchecked. An `input` step answered on a page that names no job is refused, because nothing could check the ref | `GitRefsProviderTest.xGitRefAcceptsARealTagAndRejectsAMissingOneOnSubmit`, `GitRefsProviderTest.xGitRefIsCheckedForBuildsThatDoNotComeFromAForm`, `RefGuardTest`, `GitRefsProviderTest.anInputStepAnsweredFromAPageThatNamesNoJobRefusesARefNothingCanCheck`, `FormFromTest.valuesAreValidatedAgainstTheCommittedSchemaAndAPushedSchemaChangesThatWithoutABuild` |
+
+When a repository cannot be listed, the reason names its URL without the
+user part. Two of the places that show it need only Item/Read on the job:
+the reason a build waits in the queue, and *Builds that did not start* on
+the job's page. So everyone who can read the job learns the address of a
+repository it lists refs from, although reading the job's configuration
+needs Item/Configure or Item/ExtendedRead. If that address must stay
+private, do not give Item/Read to people who may not know it [`RefGuard`,
+`Refusals`].
+
+The form also asks `POST /build-ui/check` before it submits, so that a
+person reads the errors while the form is still there. That is help, not a
+check to rely on: the submit runs the checks above whatever it answered.
+The endpoint asks for Item/Build on the job, or for whatever an `input` step
+asks of the person who answers it. It checks the value against the
+definition Jenkins holds, takes no schema from the caller, contacts no
+repository for `x-git-ref`, and starts and stores nothing [`ValueCheck`,
+`ValueCheckTest`].
 
 What the check covers [`json/Json`, `json/Schema`, `JsonTest`, `SchemaTest`]:
 
@@ -203,7 +235,7 @@ can show which permission to ask for
 | Provider | Permission it checks | Credential it uses | What it returns |
 |---|---|---|---|
 | `jenkinsRuns` | The viewer must be able to read the job | none | Number, display name, description, result, building, timestamp, duration and URL of the latest builds. With `parameter`, also the value that build got from that form. Other parameters never |
-| `gitRefs` | Build permission on the job | The credential the job's Git configuration names, where a checkout of that job could use it. Jenkins looks it up as the identity the job's builds run as, not as the viewer | Names and commit IDs of branches and tags, and the repository URL without user or token |
+| `gitRefs` | Build permission on the job | The credential the job's Git configuration, or the `repositories` field of its `uiParameter`, names, where a checkout of that job could use it. Jenkins looks it up as the identity the job's builds run as, not as the viewer | Names and commit IDs of branches and tags, and the repository URL without user or token |
 | `argoCdApp` | Job/Read on the folder or job the server's *Visible to* names. None of its own when that field is empty. The application name must match the server's glob | The server's *Secret text* token | Name, project, namespace, health, sync, revision, operation, time of the last reconcile, images |
 | `dataSources` | None of its own | none | The IDs of the providers and data sources the viewer can query, and the names of the ArgoCD servers the viewer can ask |
 | A configured data source | Job/Read on the folder or job the source's *Visible to* names. None of its own when that field is empty | The source's credential | The fields the administrator listed, or the whole upstream answer when none are listed |
@@ -232,9 +264,15 @@ Four consequences:
   Give a credential only the rights every person who can query may have.
   [admin.md](./admin.md) has the list of things to do before you add a
   source.
-- `gitRefs` contacts only the remotes the job is configured with. The
+- `gitRefs` contacts only the remotes the job is configured with, and the
+  repositories its `uiParameter` declares (`repositories`). The
   `repository` argument picks among them and cannot name another URL
-  [`GitRefsProviderTest.repositoryPicksOneOfTheJobsOwnRemotesAndNeverAnyOtherUrl`].
+  [`GitRefsProviderTest.repositoryPicksOneOfTheJobsOwnRemotesAndNeverAnyOtherUrl`,
+  `DeclaredRepositoryTest.theBrowserCanNameNoUrlAndNoRepositoryTheJobDoesNotDeclare`].
+  Whoever writes the Jenkinsfile or may configure the job chooses those URLs
+  and credential IDs, as they choose what a build checks out. System-scoped
+  credentials and those of another folder are out of reach
+  [`DeclaredRepositoryTest.aCredentialThatNoBuildOfTheJobCouldUseIsNotSent`].
   Within the two limits below Jenkins uses the job's credential, so a person
   with Build permission sees the branch and tag names of the job's
   repositories even without an account on the Git server.
@@ -244,10 +282,16 @@ Four consequences:
   Jenkins looks the credential up as SYSTEM too only when that user has
   Credentials/UseItem on the job
   [`GitRefsProviderTest.aCredentialIsUsedOnlyWhereThisJobsBuildsMayUseIt`;
-  not tested against a remote that asks for the credential]. And it refuses
+  against a remote that asks for the credential,
+  `DeclaredRepositoryTest.itNeedsBuildPermissionAndTheIdentityTheJobsBuildsRunAs`].
+  With a wrong or a missing credential, no answer, page or log line of the
+  plugin holds the password, the key or the credential's ID
+  [`GitCredentialsTest`]. And it refuses
   a remote on the controller's own disk, a path or a `file:` URL, unless
   the Git plugin's `hudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT` is on
   [`GitRefsProviderTest.aRepositoryOnTheControllersDiskIsListedOnlyWhenTheGitPluginAllowsLocalCheckouts`].
+  It lists over `http`, `https`, `ssh` and `git` only
+  [`GitRefsProviderTest.aRemoteIsListedOnlyOverATransportACheckoutHasToo`].
 - A query is a `GET` a signed-in person can also send without any form.
   Treat what a provider returns as readable by everyone the "Permission"
   column lets through.
@@ -288,6 +332,11 @@ Where it stops:
   [`ArgoCdAppProviderTest.returnsASummaryOfTheApplicationAndSendsTheTokenOnlyToTheServer`,
   `DataSourcesTest.aNamedHeaderCarriesTheBareCredentialAndZeroSecondsSkipsTheCache`,
   `DataSourcesTest.aSecretHttpCannotCarryFailsWithoutReachingTheBrowser`].
+- **The Test button.** On the settings page it sends one request to the URL
+  on the page with a stored credential, before anything is saved. That
+  needs Overall/Administer and a `POST` with a crumb. An administrator can
+  save the same source and query it, so the button adds no reach
+  [`TestButtonTest.onlyAnAdministratorCanTestAndOnlyWithAPost`].
 - **Upstream URLs and secrets in errors.** A failed query names the source
   and the kind of failure
   [`DataSourcesTest.aRedirectIsNotFollowedAndARefusedCredentialIsNamedWithoutTheUrl`,
@@ -360,6 +409,6 @@ UI pages is enabled by default, and administrators can disable it"
 ("Configuring Content Security Policy", read 2026-12-10). On a controller
 where the policy is not enforced, form code can also load code and send data
 to other hosts. The plugin's browser tests run on Jenkins 2.541.1 and
-2.580.3, started in development mode, where Jenkins enforces the policy
-(`js/e2e/jenkins.mjs`, `.github/workflows/ci.yml`). A Jenkins line that
-enforces by default in production is not in the test matrix yet.
+2.580.3 in development mode, where Jenkins enforces the policy, and on 2.592
+in production mode with no setting changed, where it does so by default
+(`js/e2e/jenkins.mjs`, `.github/workflows/ci.yml`).

@@ -11,17 +11,23 @@
 /** JSON as the controller stores it. */
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
-/** The controller's JSON Schema subset (docs/reference.md, "Validation and limits"), plus annotations and x- extensions. */
+/**
+ * The controller's JSON Schema subset (docs/reference.md, "Validation and limits"), plus annotations and x- extensions.
+ * Typed for a form that reads its own schema (ui.schema.properties.env.enum.map(...)): its values are any, and the
+ * boolean schemas that properties and items may hold are left out.
+ */
 export interface JsonSchema {
   type?: JsonSchemaType | JsonSchemaType[];
-  enum?: Json[];
-  const?: Json;
+  enum?: any[];
+  const?: any;
+  /** The choices of a field, each with its label; no other use of oneOf is supported. */
+  oneOf?: Choice[];
   required?: string[];
-  properties?: { [name: string]: JsonSchema | boolean };
+  properties?: { [name: string]: JsonSchema };
   additionalProperties?: JsonSchema | boolean;
   minProperties?: number;
   maxProperties?: number;
-  items?: JsonSchema | boolean;
+  items?: JsonSchema;
   minItems?: number;
   maxItems?: number;
   uniqueItems?: boolean;
@@ -34,8 +40,8 @@ export interface JsonSchema {
   exclusiveMaximum?: number;
   title?: string;
   description?: string;
-  default?: Json;
-  examples?: Json[];
+  default?: any;
+  examples?: any[];
   format?: string;
   readOnly?: boolean;
   writeOnly?: boolean;
@@ -44,9 +50,32 @@ export interface JsonSchema {
   $id?: string;
   $comment?: string;
   'x-git-ref'?: true | 'branch' | 'tag' | 'any';
-  'x-show-if'?: { [sibling: string]: Json };
+  /** Next to `x-git-ref`: which repository to look in, as {@link GitRefsArgs.repository}. */
+  'x-git-repository'?: string;
+  /** On a property: shown, and required if `required` names it, only while this holds. */
+  'x-show-if'?: ShowIf;
+  /** schema-form offers these choices; the controller does not check the value against them. */
+  'x-enum-from'?: EnumFrom;
   'x-widget'?: 'textarea';
   [extension: `x-${string}`]: unknown;
+}
+/** Properties of the same object and the value, or one of the values, each must have. */
+export interface ShowIf { [sibling: string]: Scalar | Scalar[] }
+type Scalar = null | boolean | number | string;
+/** One choice of `oneOf`. With x-show-if the controller allows it only while that holds. */
+export interface Choice { const: any; title?: string; $comment?: string; 'x-show-if'?: ShowIf; [extension: `x-${string}`]: unknown }
+/** Where schema-form asks for the choices of a field. */
+export interface EnumFrom {
+  /** A provider or a configured data source, as for `ui.query`. */
+  query: string;
+  /** `{name}` in a string is the value of the property `name` of the same object. */
+  args?: { [name: string]: string | number | boolean };
+  /** JSON Pointer to the list in the answer; the answer itself without it. */
+  items?: string;
+  /** JSON Pointer to the value in each entry of the list; the entry itself without it. */
+  value?: string;
+  /** JSON Pointer to the label in each entry; the value without it. */
+  label?: string;
 }
 export type JsonSchemaType = 'string' | 'number' | 'integer' | 'boolean' | 'object' | 'array' | 'null';
 
@@ -69,6 +98,7 @@ export interface JenkinsRun {
 
 export interface GitRefsArgs {
   job: string;
+  /** A repository's name from the parameter's `repositories` field, or a glob (`*`, `?`) of the URL of one the job checks out. */
   repository?: string;
   branches?: string;
   tags?: string;
@@ -130,7 +160,10 @@ export interface Ui<V = any> {
    * leaves the value as it was; pass `null` or `{}` for an empty value. Does nothing once `signal` has fired.
    */
   setValue(next: V): void;
-  /** Calls a data provider on the controller as the current user; rejects with the provider's error message. */
+  /**
+   * Calls a data provider on the controller as the current user. Rejects with an Error whose message is for the
+   * person at the form (the provider's own reason, where it gave one) and whose cause is the technical line.
+   */
   query<P extends keyof Providers>(provider: P, ...rest: {} extends Providers[P]['args']
     ? [args?: Providers[P]['args'], options?: QueryOptions]
     : [args: Providers[P]['args'], options?: QueryOptions]): Promise<Providers[P]['answer']>;
@@ -209,7 +242,8 @@ export interface Preact11Htm3 {
 
 /** Alpine 3.17.6's global object; only the parts forms use are typed. */
 export interface AlpineGlobal {
-  data(name: string, factory: (...args: any[]) => object): void;
+  /** `this` in the object's methods is the component with Alpine's own members ($watch, $refs), untyped here. */
+  data(name: string, factory: (...args: any[]) => object & ThisType<any>): void;
   store(name: string, value?: unknown): any;
   /** Throws in build-ui: it would start Alpine on the whole Jenkins page. Return start(root) instead. */
   start(): never;

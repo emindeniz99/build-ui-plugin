@@ -2,7 +2,7 @@
 // nobody's browser until an administrator approved that exact code.
 // FormApprovalTest reads the page Jenkins renders; here a signed-in browser
 // shows what it was sent.
-import { groovy, waitForBuild, consoleText } from '../e2e/jenkins.mjs';
+import { pipelineJob, build, groovy, waitForBuild, consoleText } from '../e2e/jenkins.mjs';
 import { test, expect, run, keyOf, formJob, requireApproval, received } from './secured.mjs';
 
 const NOTICE = 'waits for approval by an administrator';
@@ -107,7 +107,7 @@ test('while code waits, a form with a schema is drawn from it by the plugin, wit
   const got = received(dev);
   await dev.goto('job/secured-simpler/build?delay=0sec');
   await expect(dev.locator('.build-ui-pending')).toContainText(NOTICE);
-  await expect(dev.locator('.build-ui-pending')).toContainText('a simpler form drawn from its schema is shown');
+  await expect(dev.locator('.build-ui-pending')).toContainText('you can use the simpler form below');
   await dev.getByLabel('Environment').selectOption('prod');
   await dev.waitForLoadState('networkidle');
   expect(got.urls.filter((url) => FORM_CODE.test(url)), 'the browser must not ask for unapproved form code').toEqual([]);
@@ -141,9 +141,39 @@ test('markup in a schema stays text in the simpler form: none of it runs or beco
   await dev.goto('job/secured-markup/build?delay=0sec');
   const form = dev.locator('.build-ui-root');
   await expect(form.getByLabel(markup, { exact: true }), 'the property name labels its field').toBeVisible();
-  await expect(form.locator('.help')).toHaveText(`${markup} description`);
+  await expect(form.getByText(`${markup} description`, { exact: true })).toBeVisible();
   await form.getByLabel(`${markup} title`).selectOption(markup);
   await expect.poll(() => dev.locator('textarea.build-ui-value').inputValue()).toContain(`"env": "${markup}"`);
   await expect(form.locator('img')).toHaveCount(0);
   expect(await dev.evaluate(() => window.buildUiRan), 'the handler must not have run').toBeUndefined();
+});
+
+test('a form that asks a provider for choices asks nothing until an administrator approved the query, code or no code', async ({ admin, as }) => {
+  // The query runs with the viewer's permissions as soon as the page opens. Here the list shows build numbers, and what
+  // Build would send is the result: an author can point the label and the value at different parts of an answer.
+  // The job's name puts `run` into the query: an earlier run's approval would cover the same query.
+  const job = `secured-query-${run}`;
+  const schema = JSON.stringify({ type: 'object', properties: { run: { type: 'string', title: 'Run',
+    'x-enum-from': { query: 'jenkinsRuns', args: { job, limit: 5 }, value: '/result', label: '/displayName' } } } });
+  await pipelineJob(admin, job, `
+    pipeline { agent none
+      parameters { uiParameter(name: 'CFG', schema: '${schema}') }
+      stages { stage('s') { steps { echo "CFG=\${params.CFG}" } } } }`);
+  await build(admin, job);
+  await formJob(admin, 'secured-query-code', shows(`query-${run}`), `schema: '${schema}',`);
+  const dev = await as('dev');
+  const got = received(dev);
+  const queries = () => got.urls.filter((url) => url.includes('/build-ui/query/'));
+  for (const name of ['secured-query-code', job]) {
+    await dev.goto(`job/${name}/build?delay=0sec`);
+    await expect(dev.locator('.build-ui-pending')).toContainText('until then. To get the full form');
+    await dev.getByRole('textbox', { name: 'Run', exact: true }).fill('typed');
+    await expect(dev.locator('textarea.build-ui-value')).toHaveValue(/"run": "typed"/);
+    await dev.waitForLoadState('networkidle');
+    expect(queries(), name).toEqual([]);
+  }
+  await approve(await as('admin'), job);
+  await dev.goto(`job/${job}/build?delay=0sec`);
+  await expect(dev.getByRole('combobox', { name: 'Run', exact: true }).locator('option', { hasText: '#1' })).toHaveAttribute('value', /.+/);
+  expect(queries().length).toBeGreaterThan(0);
 });

@@ -1,0 +1,290 @@
+{
+  "about": "Run by SchemaTest (the controller) and js/test/schema-vectors.test.mjs (the checker and the preview), so both say the same. 'values': each value against its schema and the errors it gets, in order. 'refused': schemas that must fail when the job is configured, each with one mistake, and the whole message.",
+  "values": [
+    {
+      "name": "a value with more than 20 errors gets the first 20 and a last line that says so",
+      "schema": { "items": { "type": "string" } },
+      "cases": [
+        { "value": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "errors": ["/0: expected string, got number", "/1: expected string, got number", "/2: expected string, got number", "/3: expected string, got number", "/4: expected string, got number", "/5: expected string, got number", "/6: expected string, got number", "/7: expected string, got number", "/8: expected string, got number", "/9: expected string, got number", "/10: expected string, got number", "/11: expected string, got number", "/12: expected string, got number", "/13: expected string, got number", "/14: expected string, got number", "/15: expected string, got number", "/16: expected string, got number", "/17: expected string, got number", "/18: expected string, got number", "/19: expected string, got number"] },
+        { "value": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "errors": ["/0: expected string, got number", "/1: expected string, got number", "/2: expected string, got number", "/3: expected string, got number", "/4: expected string, got number", "/5: expected string, got number", "/6: expected string, got number", "/7: expected string, got number", "/8: expected string, got number", "/9: expected string, got number", "/10: expected string, got number", "/11: expected string, got number", "/12: expected string, got number", "/13: expected string, got number", "/14: expected string, got number", "/15: expected string, got number", "/16: expected string, got number", "/17: expected string, got number", "/18: expected string, got number", "/19: expected string, got number", "and more"] }
+      ]
+    },
+    {
+      "name": "missing, unknown and nested properties count towards the same 20 errors",
+      "schema": { "required": ["p00", "p01", "p02", "p03", "p04", "p05", "p06", "p07", "p08", "p09", "p10", "p11", "p12", "p13", "p14", "p15", "p16", "p17", "p18", "p19", "p20", "p21"], "additionalProperties": false, "properties": { "a": { "items": { "type": "string" } }, "b": { "items": { "type": "string" } } } },
+      "cases": [
+        { "value": {}, "errors": ["/p00: is required", "/p01: is required", "/p02: is required", "/p03: is required", "/p04: is required", "/p05: is required", "/p06: is required", "/p07: is required", "/p08: is required", "/p09: is required", "/p10: is required", "/p11: is required", "/p12: is required", "/p13: is required", "/p14: is required", "/p15: is required", "/p16: is required", "/p17: is required", "/p18: is required", "/p19: is required", "and more"] },
+        { "value": {"p00": 1, "p01": 1, "p02": 1, "p03": 1, "p04": 1, "p05": 1, "p06": 1, "p07": 1, "p08": 1, "p09": 1, "p10": 1, "p11": 1, "p12": 1, "p13": 1, "p14": 1, "p15": 1, "p16": 1, "p17": 1, "p18": 1, "p19": 1, "p20": 1, "p21": 1}, "errors": ["/p00: no value is allowed here", "/p01: no value is allowed here", "/p02: no value is allowed here", "/p03: no value is allowed here", "/p04: no value is allowed here", "/p05: no value is allowed here", "/p06: no value is allowed here", "/p07: no value is allowed here", "/p08: no value is allowed here", "/p09: no value is allowed here", "/p10: no value is allowed here", "/p11: no value is allowed here", "/p12: no value is allowed here", "/p13: no value is allowed here", "/p14: no value is allowed here", "/p15: no value is allowed here", "/p16: no value is allowed here", "/p17: no value is allowed here", "/p18: no value is allowed here", "/p19: no value is allowed here", "and more"] }
+      ]
+    },
+    {
+      "name": "a list that is not full goes on with the next property",
+      "schema": { "properties": { "a": { "items": { "type": "string" } }, "b": { "items": { "type": "string" } } } },
+      "cases": [
+        { "value": {"a": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "b": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, "errors": ["/a/0: expected string, got number", "/a/1: expected string, got number", "/a/2: expected string, got number", "/a/3: expected string, got number", "/a/4: expected string, got number", "/a/5: expected string, got number", "/a/6: expected string, got number", "/a/7: expected string, got number", "/a/8: expected string, got number", "/a/9: expected string, got number", "/a/10: expected string, got number", "/a/11: expected string, got number", "/b/0: expected string, got number", "/b/1: expected string, got number", "/b/2: expected string, got number", "/b/3: expected string, got number", "/b/4: expected string, got number", "/b/5: expected string, got number", "/b/6: expected string, got number", "/b/7: expected string, got number", "and more"] }
+      ]
+    },
+    {
+      "name": "types, and a mismatch stops the checks below it",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "s": { "type": "string", "minLength": 3 }, "i": { "type": "integer" }, "n": { "type": ["number", "null"] },
+          "b": { "type": "boolean" }, "a": { "type": "array" }, "o": { "type": "object", "required": ["x"] }
+        }
+      },
+      "cases": [
+        { "value": { "s": "abc", "i": 1, "n": null, "b": false, "a": [], "o": { "x": 1 } }, "errors": [] },
+        { "value": { "s": 1, "i": 1.5, "n": "1", "b": 0, "a": {}, "o": [] }, "errors": [
+          "/s: expected string, got number", "/i: expected integer, got number", "/n: expected one of [\"number\",\"null\"], got string",
+          "/b: expected boolean, got number", "/a: expected array, got object", "/o: expected object, got array"] },
+        { "value": [], "errors": ["/: expected object, got array"] }
+      ]
+    },
+    {
+      "name": "enum and const",
+      "schema": { "properties": { "e": { "enum": ["a", 5, null] }, "c": { "const": { "n": [1] } } } },
+      "cases": [
+        { "value": { "e": 5, "c": { "n": [1] } }, "errors": [] },
+        { "value": { "e": null }, "errors": [] },
+        { "value": { "e": "5", "c": { "n": [2] } }, "errors": ["/e: must be one of [\"a\",5,null]", "/c: must be {\"n\":[1]}"] }
+      ]
+    },
+    {
+      "name": "a count of one is written as English writes it",
+      "schema": {
+        "properties": {
+          "one": { "minLength": 1, "minItems": 1, "minProperties": 1 },
+          "most": { "maxLength": 1, "maxItems": 1, "maxProperties": 1 },
+          "two": { "minLength": 2, "minItems": 2, "minProperties": 2 }
+        }
+      },
+      "cases": [
+        { "value": { "one": "", "most": "ab", "two": "a" }, "errors": [
+          "/one: must have at least 1 character", "/most: must have at most 1 character", "/two: must have at least 2 characters"] },
+        { "value": { "one": [], "most": [1, 2], "two": [1] }, "errors": [
+          "/one: must have at least 1 item", "/most: must have at most 1 item", "/two: must have at least 2 items"] },
+        { "value": { "one": {}, "most": { "a": 1, "b": 2 }, "two": { "a": 1 } }, "errors": [
+          "/one: must have at least 1 property", "/most: must have at most 1 property", "/two: must have at least 2 properties"] }
+      ]
+    },
+    {
+      "name": "pattern, and length in characters rather than UTF-16 units",
+      "schema": { "type": "string", "pattern": "^[a-z\ud83d\ude00]+$", "maxLength": 2 },
+      "cases": [
+        { "value": "ab", "errors": [] },
+        { "value": "\ud83d\ude00\ud83d\ude00", "errors": [] },
+        { "value": "ABC", "errors": ["/: must have at most 2 characters", "/: must match ^[a-z\ud83d\ude00]+$"] }
+      ]
+    },
+    {
+      "name": "number ranges",
+      "schema": { "properties": { "a": { "minimum": 1, "maximum": 5 }, "b": { "exclusiveMinimum": 1, "exclusiveMaximum": 5 } } },
+      "cases": [
+        { "value": { "a": 1, "b": 2 }, "errors": [] },
+        { "value": { "a": 0, "b": 1 }, "errors": ["/a: must be >= 1", "/b: must be > 1"] },
+        { "value": { "a": 6, "b": 5 }, "errors": ["/a: must be <= 5", "/b: must be < 5"] }
+      ]
+    },
+    {
+      "name": "items, uniqueItems and additionalProperties",
+      "schema": {
+        "properties": { "list": { "type": "array", "uniqueItems": true, "items": { "enum": ["api", "web"] } } },
+        "additionalProperties": false
+      },
+      "cases": [
+        { "value": { "list": ["web", "api"] }, "errors": [] },
+        { "value": { "list": ["api", "db", "api"], "a/b~c": 1 }, "errors": [
+          "/list: has duplicate item \"api\"", "/list/1: must be one of [\"api\",\"web\"]", "/a~1b~0c: no value is allowed here"] }
+      ]
+    },
+    {
+      "name": "a missing property is named by its pointer and by the title its field is labelled with",
+      "schema": {
+        "type": "object",
+        "required": ["env", "reason", "a/b~c", "blank", "count", "nested"],
+        "properties": {
+          "env": { "type": "string" },
+          "reason": { "type": "string", "title": "Reason for the deploy" },
+          "blank": { "title": "" },
+          "count": { "title": 3 },
+          "nested": { "type": "object", "required": ["ticket"], "properties": { "ticket": { "title": "Ticket" } } }
+        }
+      },
+      "cases": [
+        { "value": {}, "errors": ["/env: is required", "/reason: Reason for the deploy is required", "/a~1b~0c: is required",
+          "/blank: is required", "/count: is required", "/nested: is required"] },
+        { "value": { "env": "x", "reason": "y", "a/b~c": 1, "blank": 1, "count": 1, "nested": {} }, "errors": ["/nested/ticket: Ticket is required"] }
+      ]
+    },
+    {
+      "name": "oneOf: the value is one const, never a title",
+      "schema": {
+        "properties": {
+          "region": { "type": "string", "oneOf": [{ "const": "eu-1", "title": "Europe (Dublin)" }, { "const": "us-1" }] },
+          "size": { "oneOf": [{ "const": 1, "title": "Small" }, { "const": 4, "title": "Large" }] },
+          "zones": { "type": "array", "items": { "oneOf": [{ "const": "a", "title": "Zone A" }, { "const": "b", "title": "Zone B" }] } }
+        }
+      },
+      "cases": [
+        { "value": { "region": "eu-1", "size": 4, "zones": ["b", "a"] }, "errors": [] },
+        { "value": { "region": "Europe (Dublin)", "size": "4", "zones": ["a", "c"] }, "errors": [
+          "/region: must be one of [\"eu-1\",\"us-1\"]", "/size: must be one of [1,4]", "/zones/1: must be one of [\"a\",\"b\"]"] }
+      ]
+    },
+    {
+      "name": "x-show-if on a choice: allowed only while the condition holds, on every path that sends a value",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "environment": { "enum": ["dev", "staging", "production"] },
+          "tier": { "type": "integer" },
+          "cluster": {
+            "oneOf": [
+              { "const": "any" , "x-show-if": { "environment": ["staging", "production"] } },
+              { "const": "staging-1", "x-show-if": { "environment": "staging" } },
+              { "const": "prod-1", "title": "Production 1", "x-show-if": { "environment": "production", "tier": 1 } }
+            ]
+          }
+        }
+      },
+      "cases": [
+        { "value": { "environment": "staging", "cluster": "staging-1" }, "errors": [] },
+        { "value": { "environment": "production", "cluster": "any" }, "errors": [] },
+        { "value": { "environment": "production", "tier": 1, "cluster": "prod-1" }, "errors": [] },
+        { "value": { "environment": "production", "cluster": "prod-1" }, "errors": [
+          "/cluster: must be one of [\"any\"] while environment is \"production\" and tier is not set"] },
+        { "value": { "environment": "staging", "tier": 1, "cluster": "prod-1" }, "errors": [
+          "/cluster: must be one of [\"any\",\"staging-1\"] while environment is \"staging\" and tier is 1"] },
+        { "value": { "environment": "dev", "cluster": "any" }, "errors": [
+          "/cluster: no choice is allowed while environment is \"dev\" and tier is not set"] },
+        { "value": { "cluster": "any" }, "errors": ["/cluster: no choice is allowed while environment is not set and tier is not set"] },
+        { "value": { "environment": ["staging"], "cluster": "any" }, "errors": [
+          "/environment: must be one of [\"dev\",\"staging\",\"production\"]",
+          "/cluster: no choice is allowed while environment is an array and tier is not set"] }
+      ]
+    },
+    {
+      "name": "x-show-if on a choice of an array looks at the properties next to the array",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "beta": { "type": "boolean" },
+          "features": { "type": "array", "items": { "oneOf": [{ "const": "search" }, { "const": "chat", "x-show-if": { "beta": true } }] } }
+        }
+      },
+      "cases": [
+        { "value": { "beta": true, "features": ["search", "chat"] }, "errors": [] },
+        { "value": { "beta": false, "features": ["search", "chat"] }, "errors": ["/features/1: must be one of [\"search\"] while beta is false"] }
+      ]
+    },
+    {
+      "name": "required asks for a property with x-show-if only while its condition holds",
+      "schema": {
+        "type": "object",
+        "required": ["environment", "ticket", "confirm"],
+        "properties": {
+          "environment": { "enum": ["dev", "staging", "production"] },
+          "ticket": { "type": "string", "title": "Change ticket", "pattern": "^OPS-[0-9]+$", "x-show-if": { "environment": ["staging", "production"] } },
+          "confirm": { "const": true, "x-show-if": { "environment": "production" } }
+        }
+      },
+      "cases": [
+        { "value": { "environment": "dev" }, "errors": [] },
+        { "value": { "environment": "staging" }, "errors": ["/ticket: Change ticket is required"] },
+        { "value": { "environment": "production", "ticket": "OPS-1" }, "errors": ["/confirm: is required"] },
+        { "value": { "environment": "production", "ticket": "OPS-1", "confirm": false }, "errors": ["/confirm: must be true"] },
+        { "value": { "environment": "production", "ticket": "OPS-1", "confirm": true }, "errors": [] },
+        { "value": { "environment": "dev", "ticket": "OPS-1" }, "errors": [] },
+        { "value": { "environment": "dev", "ticket": "x" }, "errors": ["/ticket: must match ^OPS-[0-9]+$"] },
+        { "value": {}, "errors": ["/environment: is required"] }
+      ]
+    },
+    {
+      "name": "x-show-if belongs to its own object, and null and numbers compare as JSON",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "mode": { "type": "string" },
+          "inner": {
+            "type": "object",
+            "required": ["a", "b"],
+            "properties": {
+              "mode": { "type": ["null", "integer"] },
+              "a": { "x-show-if": { "mode": null } },
+              "b": { "x-show-if": { "mode": 2 } }
+            }
+          }
+        }
+      },
+      "cases": [
+        { "value": { "mode": "x", "inner": { "mode": null } }, "errors": ["/inner/a: is required"] },
+        { "value": { "mode": "x", "inner": { "mode": 2.0 } }, "errors": ["/inner/b: is required"] },
+        { "value": { "mode": "x", "inner": {} }, "errors": [] }
+      ]
+    },
+    {
+      "name": "x-enum-from is not a check: the property's own rules are, and nothing else",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "service": { "type": "string" },
+          "version": { "type": "string", "pattern": "^v", "x-enum-from": { "query": "versions", "args": { "service": "{service}", "limit": 50 }, "items": "/list", "value": "/name", "label": "/title" } }
+        }
+      },
+      "cases": [
+        { "value": { "service": "api", "version": "v-nobody-listed" }, "errors": [] },
+        { "value": { "service": "api", "version": "1" }, "errors": ["/version: must match ^v"] }
+      ]
+    }
+  ],
+  "refused": [
+    { "schema": { "properties": { "a": { "type": "strng" } } }, "error": "schema at /properties/a: unknown type \"strng\"" },
+    { "schema": { "enum": [] }, "error": "schema: enum must be a non-empty array" },
+    { "schema": { "required": "a" }, "error": "schema: required must be an array of names" },
+    { "schema": { "properties": [] }, "error": "schema: properties must be an object" },
+    { "schema": { "items": 1 }, "error": "schema at /items: a schema must be an object or a boolean" },
+    { "schema": { "uniqueItems": 1 }, "error": "schema: uniqueItems must be a boolean" },
+    { "schema": { "minimum": "1" }, "error": "schema: minimum must be a number" },
+    { "schema": { "maxLength": 4294967296 }, "error": "schema: maxLength must be an integer from 0 to 2147483647" },
+    { "schema": { "requried": ["a"] }, "error": "schema: keyword 'requried' is not supported (did you mean 'required'?)" },
+    { "schema": { "x-git-ref": "tga" }, "error": "schema: x-git-ref must be true, \"branch\", \"tag\" or \"any\"" },
+    { "schema": { "x-git-repository": "*/app.git" }, "error": "schema: x-git-repository needs x-git-ref next to it" },
+
+    { "schema": { "properties": { "a": { "oneOf": [] } } }, "error": "schema at /properties/a: oneOf must be a non-empty array of choices, each {\"const\": value, \"title\": \"label\"}" },
+    { "schema": { "properties": { "a": { "oneOf": ["x"] } } }, "error": "schema at /properties/a/oneOf/0: a choice in oneOf must be an object with \"const\"; the subset has no other use of oneOf" },
+    { "schema": { "oneOf": [{ "required": ["a"] }] }, "error": "schema at /oneOf/0: a choice in oneOf must be an object with \"const\"; the subset has no other use of oneOf" },
+    { "schema": { "properties": { "a": { "oneOf": [{ "const": 1, "minimum": 1 }] } } }, "error": "schema at /properties/a/oneOf/0: a choice in oneOf takes const, title and x-show-if, not 'minimum'" },
+    { "schema": { "properties": { "a": { "oneOf": [{ "const": 1, "title": 1 }] } } }, "error": "schema at /properties/a/oneOf/0: title must be a string" },
+    { "schema": { "properties": { "a": { "oneOf": [{ "const": "x" }, { "const": "y" }, { "const": "x" }] } } }, "error": "schema at /properties/a/oneOf/2: oneOf lists \"x\" twice; give one choice a list of values in x-show-if instead" },
+    { "schema": { "properties": { "a": { "enum": ["x"], "oneOf": [{ "const": "x" }] } } }, "error": "schema at /properties/a: enum and oneOf both list the choices; keep one" },
+    { "schema": { "properties": { "a": { "type": "string", "oneOf": [{ "const": 1 }] } } }, "error": "schema at /properties/a/oneOf/0: the choice 1 does not have the type of its field" },
+
+    { "schema": { "properties": { "a": {}, "b": { "x-show-if": "a" } } }, "error": "schema at /properties/b: x-show-if must be an object such as {\"environment\": \"production\"} or {\"environment\": [\"staging\", \"production\"]}" },
+    { "schema": { "properties": { "a": {}, "b": { "x-show-if": {} } } }, "error": "schema at /properties/b: x-show-if must be an object such as {\"environment\": \"production\"} or {\"environment\": [\"staging\", \"production\"]}" },
+    { "schema": { "properties": { "a": {}, "b": { "x-show-if": { "a": [] } } } }, "error": "schema at /properties/b: x-show-if must be an object such as {\"environment\": \"production\"} or {\"environment\": [\"staging\", \"production\"]}" },
+    { "schema": { "properties": { "a": {}, "b": { "x-show-if": { "a": { "const": 1 } } } } }, "error": "schema at /properties/b: x-show-if must be an object such as {\"environment\": \"production\"} or {\"environment\": [\"staging\", \"production\"]}" },
+    { "schema": { "properties": { "environment": {}, "b": { "x-show-if": { "enviroment": "dev" } } } }, "error": "schema at /properties/b: x-show-if names 'enviroment', which is not another property next to it" },
+    { "schema": { "properties": { "b": { "x-show-if": { "b": "dev" } } } }, "error": "schema at /properties/b: x-show-if names 'b', which is not another property next to it" },
+    { "schema": { "properties": { "env": { "enum": ["dev", "prod"] }, "b": { "x-show-if": { "env": "production" } } } }, "error": "schema at /properties/b: x-show-if waits for \"production\", a value that 'env' cannot have" },
+    { "schema": { "properties": { "env": { "oneOf": [{ "const": "dev" }] }, "b": { "oneOf": [{ "const": 1, "x-show-if": { "env": ["dev", "prod"] } }] } } }, "error": "schema at /properties/b/oneOf/0: x-show-if waits for \"prod\", a value that 'env' cannot have" },
+    { "schema": { "properties": { "list": { "type": "array" }, "b": { "x-show-if": { "list": "api" } } } }, "error": "schema at /properties/b: x-show-if waits for \"api\", a value that 'list' cannot have" },
+    { "schema": { "x-show-if": { "a": 1 } }, "error": "schema: x-show-if belongs on a property, or on a choice in its oneOf" },
+    { "schema": { "properties": { "a": {}, "b": { "items": { "x-show-if": { "a": 1 } } } } }, "error": "schema at /properties/b/items: x-show-if belongs on a property, or on a choice in its oneOf" },
+    { "schema": { "oneOf": [{ "const": 1, "x-show-if": { "a": 1 } }] }, "error": "schema at /oneOf/0: x-show-if belongs on a property, or on a choice in its oneOf" },
+    { "schema": { "properties": { "b": { "x-shwo-if": { "a": 1 } } } }, "error": "schema at /properties/b: keyword 'x-shwo-if' is not supported (did you mean 'x-show-if'?)" },
+
+    { "schema": { "properties": { "a": { "type": "string", "x-enum-from": "versions" } } }, "error": "schema at /properties/a: x-enum-from must be an object with \"query\", such as {\"query\": \"versions\", \"args\": {\"service\": \"{service}\"}, \"value\": \"/name\"}" },
+    { "schema": { "properties": { "a": { "type": "string", "x-enum-from": { "query": "" } } } }, "error": "schema at /properties/a: x-enum-from must be an object with \"query\", such as {\"query\": \"versions\", \"args\": {\"service\": \"{service}\"}, \"value\": \"/name\"}" },
+    { "schema": { "properties": { "a": { "type": "string", "x-enum-from": { "query": "q", "lable": "/n" } } } }, "error": "schema at /properties/a: x-enum-from has no 'lable'; it takes query, args, items, value and label" },
+    { "schema": { "properties": { "a": { "type": "string", "x-enum-from": { "query": "q", "value": "name" } } } }, "error": "schema at /properties/a: value of x-enum-from must be a JSON Pointer such as \"/name\"" },
+    { "schema": { "properties": { "a": { "type": "string", "x-enum-from": { "query": "q", "args": { "x": null } } } } }, "error": "schema at /properties/a: args of x-enum-from must be an object of strings, numbers and booleans" },
+    { "schema": { "properties": { "a": { "type": "string", "x-enum-from": { "query": "q", "args": ["x"] } } } }, "error": "schema at /properties/a: args of x-enum-from must be an object of strings, numbers and booleans" },
+    { "schema": { "properties": { "service": {}, "a": { "type": "string", "x-enum-from": { "query": "q", "args": { "x": "{servce}" } } } } }, "error": "schema at /properties/a: args of x-enum-from name '{servce}', which is not another property next to it" },
+    { "schema": { "properties": { "service": {}, "a": { "type": "string", "x-enum-from": { "query": "q", "args": { "x": "{service" } } } } }, "error": "schema at /properties/a: args of x-enum-from have a brace that is not part of a {property}" },
+    { "schema": { "properties": { "s": { "type": "array" }, "a": { "type": "string", "x-enum-from": { "query": "q", "args": { "x": "{s}" } } } } }, "error": "schema at /properties/a: args of x-enum-from name '{s}', which is an array or an object" },
+    { "schema": { "properties": { "a": { "x-enum-from": { "query": "q" } } } }, "error": "schema at /properties/a: x-enum-from needs \"type\": \"string\", \"integer\" or \"number\" next to it" },
+    { "schema": { "properties": { "a": { "type": "string", "enum": ["x"], "x-enum-from": { "query": "q" } } } }, "error": "schema at /properties/a: x-enum-from and enum both give the choices; keep one" },
+    { "schema": { "properties": { "a": { "type": "array", "items": { "type": "string", "x-enum-from": { "query": "q" } } } } }, "error": "schema at /properties/a/items: x-enum-from belongs on a property" }
+  ]
+}

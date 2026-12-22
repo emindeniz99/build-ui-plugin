@@ -28,6 +28,8 @@ public final class Contract {
     public static final List<String> SCHEMA_ANNOTATIONS = strings("schemaAnnotations");
     /** In contract.json's order, which the controller's and the checker's messages both list. */
     public static final List<String> SCHEMA_VALIDATIONS = strings("schemaValidations");
+    /** The {@code x-} keywords this plugin reads; any other is the author's. */
+    public static final List<String> SCHEMA_EXTENSIONS = strings("schemaExtensions");
     public static final Set<String> SCHEMA_TYPES = Set.copyOf(strings("schemaTypes"));
     public static final int MAX_PATTERN_LENGTH = CONTRACT.get("maxPatternLength").asInt();
 

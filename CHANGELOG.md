@@ -42,6 +42,21 @@ history.
   input; a checkbox group or a nested object says it in its legend. A
   boolean is not marked, because its box always sends `true` or `false`.
   The marks do not stop a submit; the controller still checks the value.
+- A choice in a schema can have a label (`oneOf` with `const` and `title`)
+  and can depend on another field (`x-show-if` on the choice), and a field can
+  be required only while another has a certain value (`required` with
+  `x-show-if`). The controller enforces all three. When the other field
+  changes, `schema-form` clears a choice that no longer applies and says which
+  one. A malformed `x-show-if`, or a misspelled `x-` keyword of the plugin,
+  fails when the job is configured.
+- `x-enum-from` fills a field's choices from a data provider or a data
+  source, with other fields as arguments, and a value can always be typed.
+  The controller does not check that the value was in the list. A string with
+  `x-git-ref` gets a picker of the repository's branches or tags, and that
+  value is checked.
+- A select in `schema-form` without a value shows "Choose…" or "(none)", not
+  its first choice.
+- `schema-form` ties a property's `description` to its field for screen readers.
 - An empty required text field in `schema-form` sends no key, so the
   controller refuses it as missing, whether the person cleared it or never
   typed in it. Before, a cleared field sent `""`, which `required` accepts.
@@ -98,6 +113,17 @@ history.
   `/reason: Reason for the deploy is required`, or `/env: is required`.
   Before, it read `/: is missing required property 'env'`. Jenkins, the
   checker and the preview word it the same.
+- Build, and an input step's Proceed, first ask Jenkins what it would refuse
+  and show the errors under the form, while the page and the value are still
+  there. No answer within 3 s, a failed check or a second press on the same
+  value lets the submit go; the controller then decides as always. The check
+  looks up no Git refs. Once the value changes, the page says that the reasons
+  are from before. The answer names at most 20 errors.
+- A double click on Build starts one build: a form that has been sent takes no
+  further press until the page is left or 10 s have passed.
+- A form, a panel or a query that fails says what happened and what the person
+  can do, with the technical text under "Technical details". `ui.query`
+  rejects with that sentence as `message` and the technical line in `cause`.
 - After a refused submit, the form opens again with what the user had
   entered, from the Back button or from the job's page, and again after a
   reload, in a sandboxed frame too, with the reason for the refusal above
@@ -155,6 +181,12 @@ history.
   plugin, and says so when it is missing, and Build
   permission. A test compares its lists with Git Parameter's for
   equivalent settings; docs/data-providers.md lists where they differ.
+- `repositories` on `uiParameter` names Git repositories the job does not
+  check out, each with a URL and a credential ID, at most 20. Forms and
+  `x-git-ref` use them by name, also before the first build. The browser sends
+  only the name.
+- A user name or password inside a remote's URL reaches no answer, error or
+  log line, also where the password holds an unencoded `#`, `?` or `/`.
 - Works next to Git Parameter and Active Choices on one form, and after a
   job is renamed or moved into a folder (tested).
 - `argoCdApp` (experimental: it may change or be removed in a later
@@ -183,6 +215,12 @@ history.
   credential, a pattern that does not compile comes with the regular
   expression's error, and a wrong line with its number and the form a line
   takes. An ArgoCD server without a name is flagged.
+- A Test button on each data source and ArgoCD server asks the server with
+  the settings on the page and shows what a form would get, or the reason in
+  plain words. It needs Overall/Administer.
+- *Calls per minute* (`callsPerMinute`) on a data source or an ArgoCD server
+  limits the new calls Jenkins makes to it; one signed-in user takes at most
+  half. No limit by default.
 - `ui.query('dataSources')` lists what the viewer can query, so a form shows
   live data where it is configured and stays quiet elsewhere.
 - `ui.watch(id, args, onAnswer)` polls a provider (every 10 s by default, 5 s
@@ -211,7 +249,10 @@ history.
   own: at most 16 Git listings in flight, 8 for one repository, a listing
   that hangs giving its place back after 60 seconds. A queued build over
   it is not cancelled; it waits in the queue as "Waiting to check its
-  parameters" and is checked again a few seconds later. Setting
+  parameters" and is checked again a few seconds later. A build whose
+  repository does not answer waits too, with that reason: Jenkins asks again
+  every 30 s and cancels the build after 10 minutes without an answer.
+  Waiting builds hold no thread each. Setting
   `io.jenkins.plugins.buildui.SharedCalls.maxWaiting` to 0 pauses the calls
   forms make to other servers. A build someone starts during the pause, or
   while a limit is reached, is not refused for an `x-git-ref` value nobody
@@ -241,6 +282,7 @@ history.
 #### Safety and quality
 
 - Works with Jenkins's enforced Content Security Policy and never loosens it.
+  CI also runs every test on Jenkins 2.592, which enforces it by default.
 - JSON limits: 256 KiB, depth 32, 1000 items or properties; regular
   expressions in schemas run with a 50 ms budget per value, and so does a
   data source's argument pattern. A pattern that recurses too deep for a
@@ -257,7 +299,8 @@ history.
   a `schema-form` form, the error fallback, a form's notices and panels on a
   build page. The JSON field a form falls back to has a name for screen
   readers. Forms work with the keyboard, typing "/" included, and a field
-  that takes focus scrolls clear of Jenkins's sticky Build bar; colors follow
+  that takes focus scrolls clear of Jenkins's sticky Build bar, on a phone and
+  in a sandboxed frame too; colors follow
   the Jenkins theme and meet 4.5:1 contrast, and focus keeps an outline in
   forced-colours mode (Windows High Contrast).
 - A Jenkinsfile checker: `pnpm --dir js check <file>`. It warns when a
@@ -266,7 +309,7 @@ history.
   that reads `params` without one fails. It reports what Jenkins
   cannot compile: a field name it does not know, a missing comma between two
   fields, and JavaScript in the `${...}` of a `"..."` string. For a
-  conditional schema keyword such as `if` or `oneOf` it says what to do
+  conditional schema keyword such as `if` or `allOf` it says what to do
   instead. It warns when a form's module never mentions `setValue`, since
   that form would always submit the default. `--help` prints the usage. A
   schema error points at the line and column of its keyword. For a keyword
@@ -275,7 +318,8 @@ history.
   line counts the warnings, so a reader of that line alone sees them.
 - A local preview: `pnpm --dir js preview <Jenkinsfile or
   formFrom folder>` renders the forms with the plugin's own `host.js` and
-  runtimes under Jenkins's enforced CSP, answers `ui.query` from a JSON file,
+  runtimes under Jenkins's enforced CSP and theme colours, with a switch for
+  the dark theme, answers `ui.query` from a JSON file,
   shows the value with the controller's verdict, and reloads when a file
   changes. No Jenkins needed. `--help` prints the usage and the options.
   The page's heading names the Jenkinsfile or folder relative to where you
@@ -300,12 +344,14 @@ history.
   Jenkins always sends, and a query for an id the file does not have asks
   whether you meant the nearest known id.
 - Types for form modules (`js/types/build-ui.d.ts`) for editors, and
-  `pnpm --dir js typecheck <files>`.
+  `pnpm --dir js typecheck <files>`, which also checks a module inside a
+  Jenkinsfile or a `form.html` and reports a missing default export.
 - The checker, the preview and the type check run in the repository that
   holds your Jenkinsfile. From the first release on, a Release carries
   `build-ui-tools.tar.gz` with its SHA-256: unpack it, run `npm ci`, and run
   the three tools with Node 22.13 or newer and no pnpm; see "In your own
   repository" in docs/tools.md.
+- `build-ui.hpi` holds the licence texts of the libraries it bundles.
 - A Release carries `build-ui.hpi` with its SHA-256, and its notes start
   with how to install it: check the file with `sha256sum -c`, upload it
   with *Deploy Plugin*, on Jenkins 2.541.1 or newer, with the minimum
@@ -351,6 +397,9 @@ history.
   object is drawn from the schema by `schema-form`, with a button that leads
   to the JSON field, and any other form shows its JSON field. Configuration
   as Code: `unclassified.buildUi.requireApproval`.
+- The queries of a schema (`x-enum-from`) wait for approval too, because they
+  run with the viewer's permissions. Until then those fields take a typed
+  value, and the notice says so.
 - Opening a form approves nothing, also for an admin on a Jenkins where
   script-security approves what admins save.
 
@@ -363,6 +412,8 @@ history.
   panels.
 - *Run all form code in a sandbox*, off by default, sandboxes every form with
   code. Configuration as Code: `unclassified.buildUi.sandboxAll`.
+- A sandboxed form follows a change of the Jenkins theme while it is open, and
+  a frame that cannot start names the URL that failed.
 - With approval on, sandboxed forms still need it; an approval given only for
   the sandbox does not carry over when a Jenkinsfile drops `sandbox: true`.
 - The sandbox's own scripts (the boot script and the runtimes) answer with

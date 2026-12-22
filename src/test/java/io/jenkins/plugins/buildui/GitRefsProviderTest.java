@@ -29,6 +29,7 @@ import hudson.model.RootAction;
 import hudson.model.StringParameterValue;
 import hudson.model.User;
 import hudson.model.queue.QueueTaskFuture;
+import hudson.plugins.git.BranchSpec;
 import hudson.plugins.git.GitSCM;
 import hudson.plugins.git.UserRemoteConfig;
 import java.io.IOException;
@@ -44,11 +45,14 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.stream.StreamSupport;
@@ -65,6 +69,7 @@ import org.jenkinsci.plugins.workflow.job.WorkflowJob;
 import org.jenkinsci.plugins.workflow.job.WorkflowRun;
 import org.jenkinsci.plugins.workflow.support.steps.input.InputAction;
 import org.jenkinsci.plugins.workflow.support.steps.input.InputStepExecution;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -110,6 +115,13 @@ class GitRefsProviderTest {
         gitIn(tools, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "first");
         gitIn(tools, "branch", "hotfix/1");
         gitIn(tools, "tag", "tools-2.0");
+    }
+
+    private static final long GIVE_UP_MILLIS = RefGuard.giveUpMillis;
+
+    @AfterEach
+    void restoreTheWait() {
+        RefGuard.giveUpMillis = GIVE_UP_MILLIS;
     }
 
     private static void git(String... args) throws Exception {
@@ -563,6 +575,7 @@ class GitRefsProviderTest {
     void aSlowGitServerHoldsOnlyItsOwnBuildAndNotTheWholeQueue(JenkinsRule j) throws Exception {
         // Jenkins asks QueueDecisionHandlers while it holds the lock for the whole queue. Listing refs
         // there let one slow or unreachable Git server stop every job on the controller from scheduling.
+        RefGuard.giveUpMillis = 0;
         ScheduledExecutorService closer = Executors.newSingleThreadScheduledExecutor();
         List<Socket> held = new CopyOnWriteArrayList<>();
         try (ServerSocket tarpit = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
@@ -598,7 +611,7 @@ class GitRefsProviderTest {
 
             held.forEach(GitRefsProviderTest::close);
             tarpit.close();
-            // The refs cannot be listed, so the build is cancelled and never starts.
+            // The refs cannot be listed, so the build never starts. RefGuardTest covers the wait before it is cancelled.
             assertThrows(CancellationException.class, () -> queued.get(60, TimeUnit.SECONDS));
             assertNull(slow.getLastBuild());
         } finally {
@@ -616,6 +629,7 @@ class GitRefsProviderTest {
         waitFor(() -> GitRefsProvider.listingsRunning() == 0, () -> GitRefsProvider.listingsRunning() + " listings of earlier tests still run");
         int places = GitRefsProvider.MAX_LISTINGS;
         int half = places / 2;
+        RefGuard.giveUpMillis = 0;
         List<Socket> held = new CopyOnWriteArrayList<>();
         List<QueueTaskFuture<FreeStyleBuild>> onTheHungServer = new ArrayList<>();
         try (ServerSocket tarpit = new ServerSocket(0, 100, InetAddress.getLoopbackAddress())) {
@@ -795,7 +809,7 @@ class GitRefsProviderTest {
         // repository and x-git-repository match the URL as the browser sees it, so a glob cannot probe the token.
         assertEquals(List.of("main"), names(query(wc, "{\"job\":\"app\",\"repository\":\"https://git.example.invalid/*\"}").get("branches")));
         assertEquals(400, rawQuery(j, "{\"job\":\"app\",\"repository\":\"*s3cr3t*\"}").getWebResponse().getStatusCode());
-        assertTrue(new GitRefsProvider().hasRef(job, "v1.0", "tag", "https://git.example.invalid/app.git"));
+        assertTrue(new GitRefsProvider().hasRef(job, "v1.0", "tag", "https://git.example.invalid/app.git", List.of()));
 
         // A remote that cannot be listed names its URL in the error, without the token.
         FreeStyleProject down = j.createFreeStyleProject("down");
@@ -916,10 +930,14 @@ class GitRefsProviderTest {
         j.createFreeStyleProject("path").setScm(new GitSCM(repo.toString()));
         j.createFreeStyleProject("url").setScm(new GitSCM(repo.toUri().toString()));
         j.createFreeStyleProject("short-url").setScm(new GitSCM("FILE:" + repo));
+        // JGit also opens <path>.git and <path>/.git for <path>. No file has the name the remote gives, so a check
+        // that asked whether it exists let the listing through.
+        gitIn(repo, "clone", "-q", "--bare", repo.toString(), repo.resolveSibling(repo.getFileName() + "-bare.git").toString());
+        j.createFreeStyleProject("without-git").setScm(new GitSCM(repo + "-bare"));
         boolean before = GitSCM.ALLOW_LOCAL_CHECKOUT;
         GitSCM.ALLOW_LOCAL_CHECKOUT = false;
         try {
-            for (String job : List.of("path", "url", "short-url")) {
+            for (String job : List.of("path", "url", "short-url", "without-git")) {
                 Page refused = rawQuery(j, "{\"job\":\"" + job + "\"}");
                 String body = refused.getWebResponse().getContentAsString();
                 assertEquals(400, refused.getWebResponse().getStatusCode(), job + ": " + body);
@@ -929,8 +947,20 @@ class GitRefsProviderTest {
         } finally {
             GitSCM.ALLOW_LOCAL_CHECKOUT = before;
         }
-        assertTrue(names(query(j.createWebClient(), "{\"job\":\"path\"}").get("branches")).contains("feature/login"),
-                "with the switch on, as in this test class, a local repository is listed");
+        for (String job : List.of("path", "without-git")) {
+            assertTrue(names(query(j.createWebClient(), "{\"job\":\"" + job + "\"}").get("branches")).contains("feature/login"),
+                    "with the switch on, as in this test class, a local repository is listed");
+        }
+    }
+
+    @Test
+    void aRemoteIsListedOnlyOverATransportACheckoutHasToo(JenkinsRule j) throws Exception {
+        // JGit registers amazon-s3 and reads the keys for it from a file named in the URL, on the controller.
+        j.createFreeStyleProject("s3").setScm(new GitSCM("amazon-s3://.keys@bucket/app.git"));
+        Page refused = rawQuery(j, "{\"job\":\"s3\"}");
+        assertEquals(400, refused.getWebResponse().getStatusCode());
+        assertEquals("{\"error\":\"gitRefs lists repositories over http, https, ssh and git, not over amazon-s3\"}",
+                refused.getWebResponse().getContentAsString());
     }
 
     @Test
@@ -959,13 +989,50 @@ class GitRefsProviderTest {
     }
 
     @Test
+    void aValueWithManyRefsIsCheckedWithoutAWalkThroughTheRepositoryForEach(JenkinsRule j) throws Exception {
+        // 1000 names against 100 000 tags took 12 s, and four such builds held every thread that checks queued builds.
+        AtomicInteger walks = new AtomicInteger();
+        FreeStyleProject job = j.createFreeStyleProject("app");
+        job.setScm(new GitSCM(TOKEN_URL));
+        GitRefsProvider.remember("app\n" + TOKEN_URL + "\nnull", new TreeMap<>(Map.of("refs/heads/main", "0".repeat(40), "refs/tags/v1.0", "1".repeat(40))) {
+            @Override
+            public Set<Map.Entry<String, String>> entrySet() {
+                walks.incrementAndGet();
+                return super.entrySet();
+            }
+        });
+        UiParameterDefinition d = new UiParameterDefinition("CFG");
+        d.setSchema("{\"type\":\"object\",\"properties\":{\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"x-git-ref\":\"tag\"}}}}");
+        List<String> wrong = new ArrayList<>();
+        d.checkQueued("{\"tags\":[\"v1.0\",\"main\",\"v1.0\",\"v2.0\"]}", job, wrong, wrong);
+        assertEquals(List.of("/tags/1: 'main' is not a tag of app's repository", "/tags/3: 'v2.0' is not a tag of app's repository"), wrong);
+        assertEquals(0, walks.get());
+    }
+
+    @Test
+    void aJobWhoseRepositoryUrlIsBlankSaysSo(JenkinsRule j) throws Exception {
+        // The git plugin keeps a Repository URL left blank as null, and the query ended in a NullPointerException.
+        FreeStyleProject job = j.createFreeStyleProject("blank");
+        job.setScm(new GitSCM(List.of(new UserRemoteConfig("", null, null, null)), List.of(new BranchSpec("*/main")), null, null, List.of()));
+        assertEquals("job 'blank' has a Git repository without a URL", errorOf(j, "blank"));
+    }
+
+    @Test
     void userInfoIsTakenOutOfUrlsWithASchemeOnly() {
         assertEquals("https://git.example.invalid/app.git", GitRefsProvider.withoutUserInfo(TOKEN_URL));
         assertEquals("https://git.example.invalid/app.git", GitRefsProvider.withoutUserInfo("https://ghp_token@git.example.invalid/app.git"));
         // An unencoded '@' in the password: the host starts after the last one.
         assertEquals("https://git.example.invalid:8443/a@b.git", GitRefsProvider.withoutUserInfo("https://u:p@ss@git.example.invalid:8443/a@b.git"));
         assertEquals("ssh://git.example.invalid/app.git", GitRefsProvider.withoutUserInfo("ssh://git@git.example.invalid/app.git"));
-        // scp-like syntax has a user name and no password, and file paths have neither: both stay as they are.
+        // JGit logs in with an unencoded '#' or '?' in the password too, so such a URL works and gets shown.
+        assertEquals("https://git.example.invalid/app.git", GitRefsProvider.withoutUserInfo("https://u:p#ss@git.example.invalid/app.git"));
+        assertEquals("https://git.example.invalid/app.git", GitRefsProvider.withoutUserInfo("https://u:p?ss@git.example.invalid/app.git"));
+        // With a '/' it cannot work, and the error names the URL.
+        assertEquals("https://git.example.invalid/app.git", GitRefsProvider.withoutUserInfo("https://u:p/ss@git.example.invalid/app.git"));
+        assertEquals("https://[::1]:8443/a@b.git", GitRefsProvider.withoutUserInfo("https://[::1]:8443/a@b.git"));
+        assertEquals("https://git.example.invalid/a@b.git", GitRefsProvider.withoutUserInfo("https://git.example.invalid/a@b.git"));
+        assertEquals("git@git.example.invalid:org/app.git", GitRefsProvider.withoutUserInfo("git:s3cr3t@git.example.invalid:org/app.git"));
+        // scp-like syntax without a password and file paths stay as they are.
         assertEquals("git@git.example.invalid:org/app.git", GitRefsProvider.withoutUserInfo("git@git.example.invalid:org/app.git"));
         assertEquals("file:///srv/git/app.git", GitRefsProvider.withoutUserInfo("file:///srv/git/app.git"));
         assertEquals("https://git.example.invalid/app.git?a=b@c", GitRefsProvider.withoutUserInfo("https://git.example.invalid/app.git?a=b@c"));

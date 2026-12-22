@@ -48,6 +48,16 @@ class JsonTest {
     }
 
     @Test
+    void saysWhereATextOfSeveralLinesIsBrokenAndSparesAOneLineValueThat() {
+        // The author of a 40-line schema gets only this sentence, in a build log; "was expecting comma" alone names no line.
+        String missingComma = "{\n  \"type\": \"object\"\n  \"properties\": {}\n}";
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> Json.parse(missingComma, "schema"));
+        assertTrue(e.getMessage().startsWith("schema is not valid JSON at line 3, column "), e.getMessage());
+        IllegalArgumentException oneLine = assertThrows(IllegalArgumentException.class, () -> Json.parse("main", "value"));
+        assertTrue(oneLine.getMessage().startsWith("value is not valid JSON: Unrecognized token 'main'"), oneLine.getMessage());
+    }
+
+    @Test
     void writesCompactJsonForTheBuild() {
         assertEquals("{\"a\":[1,2]}", Json.write(Json.parse("{ \"a\" : [ 1, 2 ] }", "value")));
     }

@@ -111,22 +111,16 @@ class ReadUiParameterStepTest {
         }
         // Each first build reads the recipe's default; the line is what its Pipeline prints for it.
         Map<String, String> printed = Map.of(
-                "Dependent options (cascade)", "Deploying to cluster dev-1 in dev",
-                "Required when another field has a value", "Deploying to staging");
+                "Dependent options (cascade)", "Deploying to cluster dev-1 in dev");
         assertEquals(printed.keySet(), recipes.keySet());
-        Map<String, WorkflowJob> jobs = new LinkedHashMap<>();
+        int jobs = 0;
         for (Map.Entry<String, String> recipe : recipes.entrySet()) {
             // This test has Pipeline Utility Steps; a reader's Jenkins may not.
             assertFalse(recipe.getValue().contains("readJSON"), recipe.getKey() + " needs no other plugin to read the value");
-            WorkflowJob job = j.createProject(WorkflowJob.class, "recipe-" + jobs.size());
+            WorkflowJob job = j.createProject(WorkflowJob.class, "recipe-" + jobs++);
             job.setDefinition(new CpsFlowDefinition(recipe.getValue(), true));
             j.assertLogContains(printed.get(recipe.getKey()), j.buildAndAssertSuccess(job));
-            jobs.put(recipe.getKey(), job);
         }
-        // The schema lets a caller that skips the form send production with an empty ticket; the Pipeline refuses it.
-        WorkflowRun refused = j.assertBuildStatus(Result.FAILURE, jobs.get("Required when another field has a value").scheduleBuild2(0,
-                new ParametersAction(new StringParameterValue("DEPLOY", "{\"environment\":\"production\",\"ticket\":\"\"}"))));
-        j.assertLogContains("A production deploy needs a ticket", refused);
         assertTrue(ScriptApproval.get().getPendingSignatures().isEmpty(), "the recipes must need no approval");
     }
 

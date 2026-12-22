@@ -8,6 +8,10 @@
   form that cannot be read (formFrom), with the reason. While code waits for
   approval, a form with an object schema is drawn from that schema by
   schema-form, the plugin's own code, with a button that leads to the textarea.
+  That form asks no provider: x-enum-from is part of what waits.
+  Each notice first says what happened and what the person at the form can do
+  now; what only the form's author or an administrator can use waits in a
+  closed "details", as in the messages host.js writes (errorBox).
 -->
 <j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form">
   <!-- As core's own parameters do: the description is already formatted markup, so the entry
@@ -36,10 +40,25 @@
       <j:set var="simpler" value="${allowed and formError == null and !approved and it.drawnFromSchema}"/>
       <j:choose>
         <j:when test="${!allowed}">
-          <p class="build-ui-pending">${%The runtime of this form needs eval, which an administrator has not allowed under Manage Jenkins » System » Build UI. Enter the value as JSON.} <code>runtime: ${it.runtime}</code></p>
+          <div class="build-ui-pending jenkins-alert">
+            <strong>${%This Jenkins does not let a form of this kind run.}</strong>
+            ${%You can still go on without the form: edit the value below, which is JSON.}
+            <details>
+              <summary>${%Technical details}</summary>
+              ${%The runtime of this form needs eval, which an administrator has not allowed under Manage Jenkins » System » Build UI.} <code>runtime: ${it.runtime}</code>
+            </details>
+          </div>
         </j:when>
         <j:when test="${formError != null}">
-          <p class="build-ui-pending build-ui-form-error">${%This form could not be read, so enter the value as JSON.} ${formError}</p>
+          <div class="build-ui-pending build-ui-form-error jenkins-alert">
+            <strong>${%This form could not be read.}</strong>
+            ${%Reload the page once; if that does not help, tell whoever maintains this job.}
+            ${%You can still go on without the form: edit the value below, which is JSON.}
+            <details>
+              <summary>${%Technical details}</summary>
+              ${formError}
+            </details>
+          </div>
         </j:when>
         <j:when test="${approved}">
           <div class="build-ui-root"
@@ -54,22 +73,37 @@
                data-sandbox="${it.sandboxed}"
                data-refused="${refused}"/>
         </j:when>
-        <j:when test="${simpler}">
-          <p class="build-ui-pending">${%The code of this form waits for approval by an administrator under In-process Script Approval. Until then, a simpler form drawn from its schema is shown.}</p>
-          <!-- The runtime is schema-form whatever the form declares, and the waiting module, html and css get no
-               key here: asking for a key would put the code in the content store. -->
-          <div class="build-ui-root"
-               data-name="${it.name}"
-               data-job="${it.jobFullName}"
-               data-runtime="schema-form"
-               data-eval="false"
-               data-schema="${it.formSchema}"
-               data-sandbox="false"
-               data-refused="${refused}"/>
-          <button type="button" class="jenkins-button jenkins-!-margin-top-2 build-ui-as-json">${%Enter the value as JSON instead}</button>
-        </j:when>
         <j:otherwise>
-          <p class="build-ui-pending">${%The code of this form waits for approval by an administrator under In-process Script Approval. Until then, enter the value as JSON.}</p>
+          <div class="build-ui-pending jenkins-alert">
+            <!-- Jelly drops the blanks around its tags, and two sentences ran together. -->
+            <strong>${%The code of this form waits for approval by an administrator.}</strong>
+            <j:out value=" "/>
+            <j:choose>
+              <j:when test="${simpler}">${%Until then you can use the simpler form below, drawn from the form's schema.}</j:when>
+              <j:otherwise>${%You can still go on without the form: edit the value below, which is JSON.}</j:otherwise>
+            </j:choose>
+            <j:if test="${simpler and it.missingChoices}">
+              <j:out value=" "/>${%A field whose choices come from a server takes a typed value until then.}
+            </j:if>
+            <j:out value=" "/>
+            <j:choose>
+              <j:when test="${h.hasPermission(app.ADMINISTER)}"><a href="${rootURL}/manage/scriptApproval/">${%Review the code}</a></j:when>
+              <j:otherwise>${%To get the full form, ask a Jenkins administrator to approve it under Manage Jenkins » In-process Script Approval.}</j:otherwise>
+            </j:choose>
+          </div>
+          <j:if test="${simpler}">
+            <!-- The runtime is schema-form whatever the form declares, and the waiting module, html and css get no
+                 key here: asking for a key would put the code in the content store. -->
+            <div class="build-ui-root"
+                 data-name="${it.name}"
+                 data-job="${it.jobFullName}"
+                 data-runtime="schema-form"
+                 data-eval="false"
+                 data-schema="${it.schemaWithoutQueries}"
+                 data-sandbox="false"
+                 data-refused="${refused}"/>
+            <button type="button" class="jenkins-button jenkins-!-margin-top-2 build-ui-as-json">${%Enter the value as JSON instead}</button>
+          </j:if>
         </j:otherwise>
       </j:choose>
       <!-- The entry's title is not a label element, so the field carries its own name for screen readers. -->

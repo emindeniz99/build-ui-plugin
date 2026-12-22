@@ -1,8 +1,22 @@
 // The preview's own page script, outside every form: it shows each parameter's
 // value and the controller's verdict on it, says what JSON dropped from a value
 // passed to ui.setValue, lists CSP violations, and reloads the page when the
-// server reports a changed file. host.js writes the value into the textarea
-// without an event, so this polls the textarea.
+// server reports a changed file. It also switches Jenkins's dark theme on and
+// off. host.js writes the value into the textarea without an event, so this
+// polls the textarea.
+
+// data-theme on <html>, as Jenkins's Dark Theme plugin has it. The page starts as the system is set and then
+// remembers the choice.
+const dark = document.querySelector('.preview-theme input');
+let chosen = null;
+try { chosen = localStorage.getItem('theme'); } catch { /* storage is blocked: nothing is remembered */ }
+dark.checked = chosen ? chosen === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+const applyTheme = () => { document.documentElement.dataset.theme = dark.checked ? 'dark' : 'light'; };
+applyTheme();
+dark.addEventListener('change', () => {
+  try { localStorage.setItem('theme', dark.checked ? 'dark' : 'light'); } catch { /* not remembered */ }
+  applyTheme();
+});
 
 const cspList = document.querySelector('.preview-csp ul');
 document.addEventListener('securitypolicyviolation', (e) => {
@@ -26,7 +40,7 @@ JSON.stringify = function (value, replacer, space) {
 };
 
 // host.js catches what a form throws while it loads, shows the message in the form and hands the Error to
-// console.error only. Its stack has the line of the module; the server turns that into the line of the file.
+// console.error only. Its stack has the module's line and column; the server turns them into the line of the file.
 const consoleError = console.error;
 const formErrors = new Map(); // parameter name -> what to do with its error
 console.error = function (...args) {
@@ -69,12 +83,13 @@ function follow(form) {
   });
   formErrors.set(name, async (error) => {
     const key = form.querySelector('.build-ui-root')?.dataset.module;
-    const line = key ? Number(new RegExp(`/build-ui/${key}:(\\d+)`).exec(error?.stack)?.[1] ?? 0) : 0;
+    const [, line, column] = (key && new RegExp(`/build-ui/${key}:(\\d+):(\\d+)`).exec(error?.stack)) || [];
     const res = await fetch('/_preview/form-error', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: stringify({ name, message: error?.message ?? String(error), line }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: stringify({ name, message: error?.message ?? String(error), line: Number(line), column: Number(column) }),
     });
     const { at } = await res.json();
-    if (line) panel.querySelector('.preview-thrown').textContent = `The form threw this error at ${at ?? `line ${line} of its module`}.`;
+    if (at) panel.querySelector('.preview-thrown').textContent = `The form threw this error at ${at}.`;
   });
   let shown = null;
   let asked = 0;

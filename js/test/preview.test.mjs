@@ -320,6 +320,7 @@ test('the fields the preview expects of a shipped provider are the ones the type
 });
 
 test('the value verdict uses the controller\'s schema subset and messages', () => {
+  // schema-vectors.test.mjs compares every keyword with the controller; these are the cases only JavaScript has.
   const schema = {
     type: 'object', required: ['branch', 'services'], additionalProperties: false,
     properties: {
@@ -345,36 +346,9 @@ test('the value verdict uses the controller\'s schema subset and messages', () =
   ]);
   assert.deepEqual(validate(schema, { services: ['api'] }), ['/branch: is required']);
 
-  // The same lines as SchemaTest.namesAMissingPropertyByItsPointerAndByTheTitleItsFieldIsLabelledWith.
-  const titled = {
-    type: 'object', required: ['env', 'reason', 'a/b~c', 'blank', 'count', 'nested'],
-    properties: {
-      env: { type: 'string' },
-      reason: { type: 'string', title: 'Reason for the deploy' },
-      blank: { title: '' },
-      count: { title: 3 },
-      nested: { type: 'object', required: ['ticket'], properties: { ticket: { title: 'Ticket' } } },
-    },
-  };
-  assert.deepEqual(validate(titled, {}), ['/env: is required', '/reason: Reason for the deploy is required', '/a~1b~0c: is required',
-    '/blank: is required', '/count: is required', '/nested: is required']);
-  assert.deepEqual(validate(titled, { env: 'x', reason: 'y', 'a/b~c': 1, blank: 1, count: 1, nested: {} }), ['/nested/ticket: Ticket is required']);
   // A key that only the prototype has is not a property of the schema: no title from Object.prototype.
   assert.deepEqual(validate({ required: ['constructor'] }, {}), ['/constructor: is required']);
 
-  // The same lines as SchemaTest.aCountOfOneIsWrittenAsEnglishWritesIt: one wording in Jenkins, the preview and the checker.
-  const counts = { properties: {
-    one: { minLength: 1, minItems: 1, minProperties: 1 },
-    most: { maxLength: 1, maxItems: 1, maxProperties: 1 },
-    two: { minLength: 2, minItems: 2, minProperties: 2 } } };
-  assert.deepEqual(validate(counts, { one: '', most: 'ab', two: 'a' }),
-    ['/one: must have at least 1 character', '/most: must have at most 1 character', '/two: must have at least 2 characters']);
-  assert.deepEqual(validate(counts, { one: [], most: [1, 2], two: [1] }),
-    ['/one: must have at least 1 item', '/most: must have at most 1 item', '/two: must have at least 2 items']);
-  assert.deepEqual(validate(counts, { one: {}, most: { a: 1, b: 2 }, two: { a: 1 } }),
-    ['/one: must have at least 1 property', '/most: must have at most 1 property', '/two: must have at least 2 properties']);
-  assert.deepEqual(validate(schema, []), ['/: expected object, got array'], 'a type mismatch stops further checks, as in Schema.java');
-  assert.deepEqual(validate({ type: ['string', 'null'] }, 1), ['/: expected one of ["string","null"], got number']);
   assert.deepEqual(validate({ uniqueItems: true }, [{ a: 1, b: 2 }, { b: 2, a: 1 }]), ['/: has duplicate item {"b":2,"a":1}'], 'key order does not matter');
 
   // Before the schema, the controller's JSON rules (Json.parse): empty, invalid, duplicate keys.
@@ -383,6 +357,37 @@ test('the value verdict uses the controller\'s schema subset and messages', () =
   assert.match(valueErrors(param, '{"branch": ')[0], /^value of CFG is not valid JSON: /);
   assert.deepEqual(valueErrors(param, '{"branch":"a","branch":"b","services":["api"]}'), ['value of CFG has the key "branch" twice in one object']);
   assert.deepEqual(valueErrors({ ...param, schema: null }, '{"anything": true}'), [], 'without a schema the controller checks only that the value is JSON');
+});
+
+test('a repository name that no uiParameter declares is refused with the checker\'s reason', async () => {
+  // "The controller would accept this value if its Git refs exist" promised what the checker and Jenkins refuse.
+  const open = `uiParameter(name: 'OPEN', schema: '{"type":"object","properties":{"tag":{"type":"string","x-git-ref":"tag","x-git-repository":"service"}}}')`;
+  const dir = tempDir({
+    Jenkinsfile: open,
+    // Another parameter of the job may declare it.
+    Declared: `${open}\nuiParameter(name: 'OTHER', schema: '{"type":"object"}', repositories: [[name: 'service', url: 'https://git.example.com/service.git']])`,
+    // A folder alone does not show the Jenkinsfile that may declare it.
+    'schema.json': '{"type":"object","properties":{"tag":{"type":"string","x-git-ref":"tag","x-git-repository":"service"}}}',
+  });
+  const ask = async (target) => {
+    let answer;
+    await withPreview({ target }, async ({ url }) => {
+      const name = target === dir ? path.basename(dir) : 'OPEN';
+      answer = await (await fetch(new URL('_preview/validate', url), { method: 'POST', body: JSON.stringify({ name, value: '{"tag":"v1"}' }) })).json();
+    });
+    return answer;
+  };
+  try {
+    assert.deepEqual(await ask(path.join(dir, 'Jenkinsfile')), { errors: ["/tag: x-git-repository 'service' names a repository, and no uiParameter here has a"
+      + " repositories field that declares it; Jenkins refuses every value then. To match a remote's URL, write a glob such as '*/service.git'"], notes: [] });
+    for (const target of [path.join(dir, 'Declared'), dir]) {
+      const { errors, notes } = await ask(target);
+      assert.deepEqual(errors, [], target);
+      assert.match(notes[0], /^\/tag: x-git-ref is not checked here/);
+    }
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });
 
 test('the verdict checks x-git-ref against the data file\'s gitRefs answers, and says when it has none', async () => {
@@ -408,7 +413,7 @@ test('the verdict checks x-git-ref against the data file\'s gitRefs answers, and
     { answer: { branches: [{ name: 'dev', sha: 'c', repository: 'https://git.example.com/tools.git' }], tags: [], total: { branches: 1, tags: 0 } } },
   ] } };
   const verdict = (value, f = fixtures, source = 'data.json') => valueVerdict(param, JSON.stringify(value), f, source);
-  const by = ', going by the gitRefs answers in data.json';
+  const by = ', going by the gitRefs answers in data.json. Jenkins asks the repository itself; if the ref exists there, add it to data.json';
 
   // Every case's answer counts; a case that fails gives nothing.
   assert.deepEqual(verdict({ branch: 'dev', tag: 'v1.0.0', any: 'main', tools: 'dev', list: ['main', 'dev'], 'a/b': 'main', extra: 'v1.0.0' }),
@@ -440,6 +445,20 @@ test('the verdict checks x-git-ref against the data file\'s gitRefs answers, and
   assert.deepEqual(verdict({ list: ['main'] }, null, null).notes,
     ["/list/0: x-git-ref is not checked here, because the preview has no data file (--data). Jenkins refuses a branch that the job's repository does not have"]);
 
+  // A repository the uiParameter declares: x-git-repository is its name, and the data file's case has that name in its args.
+  const service = { type: 'object', properties: {
+    own: { type: 'string', 'x-git-ref': 'tag' }, theirs: { type: 'string', 'x-git-ref': 'tag', 'x-git-repository': 'service' } } };
+  const tags = (name, repository) => ({ branches: [], tags: [{ name, sha: 'a', repository }], total: { branches: 0, tags: 1 } });
+  const two = { gitRefs: { $cases: [
+    { args: { repository: 'service' }, answer: tags('v2', 'https://git.example.com/service.git') }, { answer: tags('ops-1', repo) } ] } };
+  const named = (value, f) => valueVerdict({ name: 'CFG', schema: service, error: null }, JSON.stringify(value), f, 'data.json');
+  assert.deepEqual(named({ own: 'ops-1', theirs: 'v2' }, two), { errors: [], notes: [] });
+  assert.deepEqual(named({ own: 'v2', theirs: 'ops-1' }, two).errors,
+    [`/own: 'v2' is not a tag of the repository${by}`, `/theirs: 'ops-1' is not a tag of the repository 'service'${by}`]);
+  assert.deepEqual(named({ theirs: 'v2' }, { gitRefs: tags('ops-1', repo) }), { errors: [], notes: [
+    '/theirs: x-git-ref is not checked here, because data.json has no gitRefs answer for "repository": "service".'
+    + " Jenkins refuses a tag that the repository 'service' does not have"] });
+
   // Through the page's endpoint, on the shipped release example.
   const target = path.join(examples, 'release.Jenkinsfile');
   const dir = tempDir({ 'gone.json': JSON.stringify({ gitRefs: {
@@ -452,7 +471,7 @@ test('the verdict checks x-git-ref against the data file\'s gitRefs answers, and
   try {
     await withPreview({ target, data: path.join(examples, 'preview-data.json') }, async ({ url }) => assert.deepEqual(await ask(url), { errors: [], notes: [] }));
     await withPreview({ target, data: path.join(dir, 'gone.json') }, async ({ url }) => assert.deepEqual(await ask(url), {
-      errors: ["/baseTag: 'v1.0.0' is not a tag of the repository, going by the gitRefs answers in gone.json"], notes: [],
+      errors: ["/baseTag: 'v1.0.0' is not a tag of the repository, going by the gitRefs answers in gone.json. Jenkins asks the repository itself; if the ref exists there, add it to gone.json"], notes: [],
     }));
     await withPreview({ target }, async ({ url }) => assert.deepEqual((await ask(url)).notes, [
       "/branch: x-git-ref is not checked here, because the preview has no data file (--data). Jenkins refuses a branch that the job's repository does not have",
@@ -587,7 +606,7 @@ test('a page on another site cannot POST to the preview, and no request writes c
   });
 });
 
-test('a module line becomes a Jenkinsfile line only when the lines of the literal are the lines of the module', async () => {
+test('a line and column of a module become the line of the Jenkinsfile, whatever the lines of the literal are', async () => {
   // A wrong line sends the author to the wrong statement, which is worse than no line.
   const dir = tempDir({
     Jenkinsfile: [
@@ -597,6 +616,10 @@ test('a module line becomes a Jenkinsfile line only when the lines of the litera
       "}''')",
       // \n inside the quotes is one Jenkinsfile line and two module lines.
       "uiParameter(name: 'ESCAPED', module: 'const a = 1\\nexport default function mount() { throw new Error(a) }')",
+      // A backslash at the end of a line makes one module line of two Jenkinsfile lines.
+      "uiParameter(name: 'JOINED', html: '''<p>x</p>\\",
+      '<script type="module">const a = 1; \\',
+      "export default function mount() { throw new Error(a) }</script>''')",
       '',
     ].join('\n'),
   });
@@ -609,19 +632,25 @@ test('a module line becomes a Jenkinsfile line only when the lines of the litera
         return res.status === 200 ? (await res.json()).at : res.status;
       };
       // Line 1 of the module is what follows the opening quotes; the throw is on its line 3.
-      assert.equal(await report({ name: 'EXACT', message: 'x', line: 3 }), 'Jenkinsfile:3');
-      assert.equal(await report({ name: 'EXACT', message: 'x', line: 99 }), null, 'a line the module does not have');
-      assert.equal(await report({ name: 'EXACT', message: 'not from the module', line: 0 }), null);
-      assert.equal(await report({ name: 'ESCAPED', message: '1', line: 2 }), null);
+      assert.equal(await report({ name: 'EXACT', message: 'x', line: 3, column: 9 }), 'Jenkinsfile:3');
+      assert.equal(await report({ name: 'EXACT', message: 'x', line: 99, column: 1 }), null, 'a line the module does not have');
+      assert.equal(await report({ name: 'EXACT', message: 'x', line: 'a', column: {} }), null);
+      assert.equal(await report({ name: 'EXACT', message: 'not from the module' }), null);
+      assert.equal(await report({ name: 'ESCAPED', message: '1', line: 2, column: 35 }), 'Jenkinsfile:5');
+      assert.equal(await report({ name: 'JOINED', message: '1', line: 1, column: 5 }), 'Jenkinsfile:7');
+      assert.equal(await report({ name: 'JOINED', message: '1', line: 1, column: 48 }), 'Jenkinsfile:8');
       assert.equal(await report({ name: 'NOPE', message: 'x', line: 1 }), 404);
       assert.deepEqual(logged.splice(0), [
         'Jenkinsfile:3: EXACT: this form could not load: x',
         'EXACT: this form could not load: x',
+        'EXACT: this form could not load: x',
         'EXACT: this form could not load: not from the module',
-        'ESCAPED: this form could not load: 1 (line 2 of its module)',
+        'Jenkinsfile:5: ESCAPED: this form could not load: 1',
+        'Jenkinsfile:7: JOINED: this form could not load: 1',
+        'Jenkinsfile:8: JOINED: this form could not load: 1',
       ]);
       // The message is the form's own text, and the endpoint is a POST like the others.
-      await report({ name: 'EXACT', message: 'a\nFAKE LINE\u001b[2K', line: 3 });
+      await report({ name: 'EXACT', message: 'a\nFAKE LINE\u001b[2K', line: 3, column: 1 });
       assert.deepEqual(logged.splice(0), ['Jenkinsfile:3: EXACT: this form could not load: a?FAKE LINE?[2K']);
       assert.equal(await report({ name: 'EXACT', message: 'x', line: 3 }, 'https://evil.example'), 403);
       assert.deepEqual(logged, []);
@@ -707,4 +736,40 @@ test('preview --help prints the usage and every option, and exits 0', async () =
   assert.equal(wrong.status, 2);
   assert.match(wrong.stderr, /^Unknown option '--nope'/);
   assert.ok(wrong.stderr.endsWith(`\n${USAGE}\n`), wrong.stderr);
+});
+
+test('the preview defines every Jenkins variable that the plugin\'s own look, runtimes, examples and docs use', () => {
+  // A variable the preview lacks falls back in silence, so the form looks right here and different on Jenkins.
+  const defined = new Set(readFileSync(at('../preview/client.css'), 'utf8').match(/--[\w-]+(?=:)/g));
+  const files = ['src/main/webapp/jenkins-look.css', 'src/main/webapp/host.js', 'js/runtimes/schema-form.mjs', 'docs/cookbook.md', 'docs/reference.md',
+    'examples/form-from/forms/deploy/form.html', ...['reference', 'parallel-envs', 'release', 'deploy-console', 'cascade'].map((name) => `examples/${name}.Jenkinsfile`)];
+  let used = 0;
+  for (const file of files) {
+    const text = readFileSync(at(`../../${file}`), 'utf8');
+    const own = new Set(text.match(/--[\w-]+(?='?\s*:)/g));
+    const names = [...new Set([...text.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]))].filter((name) => !own.has(name));
+    used += names.length;
+    assert.deepEqual(names.filter((name) => !defined.has(name)), [], file);
+  }
+  assert.ok(used > 30, `${used} uses found`);
+});
+
+test('a preview on a port that is in use says how to pick another', async () => {
+  const { spawnSync } = await import('node:child_process');
+  // It printed "listen EADDRINUSE: address already in use 127.0.0.1:4380", which names no way out.
+  await withPreview({ target: path.join(examples, 'reference.Jenkinsfile') }, async ({ url }) => {
+    const { port } = new URL(url);
+    const second = spawnSync(process.execPath, [at('../preview/server.mjs'), path.join(examples, 'reference.Jenkinsfile'), '--port', port], { encoding: 'utf8' });
+    assert.equal(second.status, 1);
+    assert.match(second.stderr, new RegExp(`^preview: port ${port} is in use, perhaps by another preview; pass --port N, or --port 0 for a free one\n`));
+  });
+});
+
+test('validate stops reading a value once it has the errors it reports, unless it is asked for all', () => {
+  let read = 0;
+  const value = new Proxy(new Array(10_000).fill(1), { get(target, key) { if (/^\d+$/.test(String(key))) read++; return target[key]; } });
+  assert.equal(validate({ items: { type: 'string' } }, value).length, 21);
+  assert.ok(read <= 21, `read ${read} items`);
+  // The checker weighs every error of a default.
+  assert.equal(validate({ items: { type: 'string' } }, value, Infinity).length, 10_000);
 });

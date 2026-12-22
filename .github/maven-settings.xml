@@ -1,0 +1,15 @@
+<!-- CI's Maven settings (ci.yml copies them to ~/.m2/settings.xml). Maven Central answers GitHub's
+     runners with 429 at times, and a job that needs one missing file then fails before any test. Google
+     serves a copy of Central (https://storage-download.googleapis.com/maven-central/). The mirror
+     keeps the ID "central", so files a CI cache already holds from Central still count.
+     repo.jenkins-ci.org is no way round it: it does not serve Central's files. release.yml keeps to
+     Central itself and may be started again. -->
+<settings>
+  <mirrors>
+    <mirror>
+      <id>central</id>
+      <mirrorOf>central</mirrorOf>
+      <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+    </mirror>
+  </mirrors>
+</settings>

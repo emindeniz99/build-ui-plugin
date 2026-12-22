@@ -76,7 +76,9 @@ test('plain inputs look like Jenkins\'s own fields, and the form\'s css still wi
   const props = ['border-top-width', 'border-top-color', 'border-top-left-radius', 'padding-left', 'min-height', 'background-color', 'font-size'];
   const look = (locator) => locator.evaluate((el, names) => names.map((n) => `${n}: ${getComputedStyle(el).getPropertyValue(n)}`), props);
   expect(await look(page.locator('.build-ui-root input[name="name"]'))).toEqual(await look(page.locator('input.jenkins-input[name="value"]')));
-  await expect(page.locator('.build-ui-root button')).toHaveCSS('border-top-left-radius', '10px');
+  // A button has the fields' corners, whose size Jenkins sets: 10px up to 2.580, 11px on 2.592.
+  const corners = await page.locator('input.jenkins-input[name="value"]').evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
+  await expect(page.locator('.build-ui-root button')).toHaveCSS('border-top-left-radius', corners);
   await expect(page.locator('.build-ui-root input.mine')).toHaveCSS('border-top-left-radius', '2px');
   expect(problems, problems.join('\n')).toEqual([]);
 });
@@ -90,7 +92,7 @@ test('a module that throws shows the error and the JSON textarea still builds', 
   await build(request, 'broken');
   await page.goto('job/broken/build?delay=0sec');
 
-  await expect(page.getByRole('alert')).toContainText('boom');
+  await expect(page.locator('.build-ui-error')).toContainText('boom');
   const textarea = page.locator('textarea.build-ui-value');
   await expect(textarea).toBeVisible();
 
@@ -224,8 +226,8 @@ test('a panel gets the same ui.job as a form, and a failing panel does not ask f
   await page.goto(`job/panel-job/${n}/`);
   await expect(page.locator('.build-ui-container')).toHaveText('job=panel-job');
   // The panel's textarea is read-only and submits nothing, so the message must not say "edit".
-  await expect(page.getByRole('alert')).toContainText('This panel could not load; its data is shown below.');
-  await expect(page.getByRole('alert')).toContainText('boom');
+  await expect(page.getByRole('alert')).toContainText(/This panel could not load\..* Its data is shown below\.$/);
+  await expect(page.locator('.build-ui-error')).toContainText('boom');
 });
 
 test('two panels on a build page are set apart, so a title does not read as the end of the panel above', async ({ page, request }) => {
@@ -294,21 +296,21 @@ test('the host refuses a runtime ID that is a path, so data-runtime cannot load 
       + '<textarea class="build-ui-value">{}</textarea>';
     document.querySelector('.build-ui').after(box);
   });
-  await expect(page.getByRole('alert')).toContainText('unknown runtime');
+  await expect(page.locator('.build-ui-error')).toContainText('unknown runtime');
   expect(fetched).toEqual([]);
   expect(await page.evaluate(() => window.__evil)).toBeUndefined();
 });
 
-test('ui.query reports the HTTP status when Jenkins answers with an HTML error page', async ({ page, request }) => {
+test('ui.query says what a person can do, and keeps the HTTP status, when Jenkins answers with an HTML error page', async ({ page, request }) => {
   await moduleJob(request, 'query-error', `
     export default async function mount({ root, ui }) {
-      try { await ui.query('jenkinsRuns', { job: ui.job }) } catch (e) { root.textContent = e.message }
+      try { await ui.query('jenkinsRuns', { job: ui.job }) } catch (e) { root.textContent = e.message + ' [' + e.cause + ']' }
     }`);
   // Jenkins answers a missing permission, a stale session or a provider crash with HTML.
   await page.route('**/build-ui/query/**', (route) =>
     route.fulfill({ status: 403, contentType: 'text/html', body: '<html><body>Access denied</body></html>' }));
   await page.goto('job/query-error/build?delay=0sec');
-  await expect(page.locator('.build-ui-container')).toHaveText('query jenkinsRuns failed: HTTP 403');
+  await expect(page.locator('.build-ui-container')).toHaveText('Jenkins refused the request. You may have to sign in again, or you may lack a permission. [query jenkinsRuns failed: HTTP 403]');
 });
 
 test('a form removed while its module is still loading is never mounted', async ({ page, request }) => {

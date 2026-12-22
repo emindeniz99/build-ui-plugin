@@ -71,6 +71,67 @@ test('parallel-envs: the controller rejects an empty environment list', async ({
   expect(await res.text()).toContain('/envs: must have at least 1 item');
 });
 
+test('cascade: the choices follow the environment, and the controller refuses what the form does not offer', async ({ page, request }) => {
+  await pipelineJob(request, 'cascade', example('cascade.Jenkinsfile'));
+  await build(request, 'cascade');
+  const problems = await watch(page);
+  await page.goto('job/cascade/build?delay=0sec');
+  const cluster = page.getByLabel('Cluster');
+  await expect(cluster.locator('option')).toHaveText(['Shared development cluster']);
+  await expect(page.getByLabel('Change ticket')).toHaveCount(0);
+
+  await page.getByLabel('Environment').selectOption({ label: 'Production' });
+  await expect(page.getByRole('status').filter({ hasText: '“Shared development cluster” is not one of these choices, so it was cleared.' })).toBeVisible();
+  await cluster.selectOption({ label: 'Europe (Dublin)' });
+  await page.getByLabel('Change ticket').fill('OPS-12');
+  const log = await submit(page, request, 'cascade');
+  expect(log).toContain('Deploying to cluster prod-eu-1 in production');
+  expect(problems, problems.join('\n')).toEqual([]);
+
+  // Nobody has to use the form, so the controller holds each rule by itself.
+  for (const [value, answer] of [
+    [{ environment: 'staging', cluster: 'prod-eu-1' }, '/cluster: must be one of ["staging-eu","staging-us"] while environment is "staging"'],
+    [{ environment: 'production', cluster: 'prod-eu-1' }, '/ticket: Change ticket is required'],
+  ]) {
+    const res = await buildWithParameters(request, 'cascade', { TARGET: JSON.stringify(value) });
+    expect(res.status()).toBe(400);
+    expect((await res.text()).replaceAll('&quot;', '"').replaceAll('&#034;', '"')).toContain(answer);
+  }
+  expect((await buildWithParameters(request, 'cascade', { TARGET: '{"environment":"staging","cluster":"staging-eu"}' })).status()).toBe(201);
+});
+
+test('schema-form lists refs for x-git-ref and builds for x-enum-from, from the real providers', async ({ page, request }) => {
+  const repo = mkdtempSync(path.join(tmpdir(), 'build-ui-schema-refs-'));
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' });
+  git('init', '-q', '-b', 'main');
+  writeFileSync(path.join(repo, 'Jenkinsfile'), `pipeline { agent none
+    parameters { uiParameter(name: 'CFG', defaultJson: '{"ref":"main"}', schema: '''{"type": "object", "required": ["ref"], "properties": {
+      "ref": {"type": "string", "title": "Ref", "x-git-ref": true},
+      "tag": {"type": "string", "title": "Tag", "x-git-ref": "tag"},
+      "back": {"type": "integer", "title": "Roll back to", "x-enum-from":
+        {"query": "jenkinsRuns", "args": {"limit": 20}, "value": "/number", "label": "/displayName"}}}}''') }
+    stages { stage('s') { steps { echo "CFG=\${params.CFG}" } } } }`);
+  git('add', 'Jenkinsfile');
+  git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'refs');
+  git('branch', 'release/1.x');
+  for (const tag of ['v1.2.0', 'v1.10.0']) git('tag', tag);
+  await scmPipelineJob(request, 'schema-refs', pathToFileURL(repo).href);
+  await build(request, 'schema-refs');
+  const problems = await watch(page);
+  await page.goto('job/schema-refs/build?delay=0sec');
+
+  const options = (name) => page.getByRole('combobox', { name, exact: true }).locator('option');
+  await expect(options('Ref')).toHaveText(['main', 'release/1.x', /^v1.*\(tag\)$/, /^v1.*\(tag\)$/]);
+  await expect(options('Tag')).toHaveText(['(none)', 'v1.10.0', 'v1.2.0']);
+  await expect(options('Roll back to')).toHaveText(['(none)', '#1']);
+  await page.getByRole('combobox', { name: 'Ref', exact: true }).selectOption('release/1.x');
+  await page.getByRole('combobox', { name: 'Tag', exact: true }).selectOption('v1.10.0');
+  await page.getByRole('combobox', { name: 'Roll back to', exact: true }).selectOption({ label: '#1' });
+  const log = await submit(page, request, 'schema-refs');
+  expect(log).toContain('CFG={"ref":"release/1.x","tag":"v1.10.0","back":1}');
+  expect(problems, problems.join('\n')).toEqual([]);
+});
+
 test('release: refs come from the job\'s repository, newest version first, and x-git-ref guards the value', async ({ page, request }) => {
   const repo = mkdtempSync(path.join(tmpdir(), 'build-ui-release-'));
   const git = (...args) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' });

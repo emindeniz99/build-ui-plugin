@@ -789,7 +789,7 @@ class FormFromTest {
         List<ScriptApproval.PendingScript> waiting = pending();
         assertEquals(1, waiting.size());
         // The admin reviews the split parts, the same text inline fields would give.
-        assertEquals(FormApproval.text(Runtimes.PREACT, module("v1"), "<p>x</p>", null, false), waiting.get(0).script);
+        assertEquals(FormApproval.text(Runtimes.PREACT, module("v1"), "<p>x</p>", null, null, false), waiting.get(0).script);
         ScriptApproval.get().approveScript(waiting.get(0).getHash());
         assertTrue(formPage(dev, "job/p/").contains("data-module=\"" + key(module("v1"), "mjs") + "\""));
 
@@ -813,6 +813,8 @@ class FormFromTest {
     void aSlowRepositoryHoldsOnlyItsOwnBuildAndNotTheQueueOrTheUpstreamBuild() throws Exception {
         // Jenkins asks QueueDecisionHandlers and QueueTaskDispatchers with the lock for the whole
         // queue held. Reading schema.json there would let one slow server stop every job.
+        long giveUp = RefGuard.giveUpMillis;
+        RefGuard.giveUpMillis = 0;
         ScheduledExecutorService closer = Executors.newSingleThreadScheduledExecutor();
         List<Socket> held = new CopyOnWriteArrayList<>();
         try (ServerSocket tarpit = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
@@ -850,7 +852,7 @@ class FormFromTest {
 
             held.forEach(FormFromTest::close);
             tarpit.close();
-            // The schema cannot be read, so the build is cancelled and never starts.
+            // The schema cannot be read, so the build never starts. RefGuardTest covers the wait before it is cancelled.
             long deadline = System.currentTimeMillis() + 90_000;
             while (!Queue.getInstance().getItems(slow).isEmpty() && System.currentTimeMillis() < deadline) {
                 Thread.sleep(200);
@@ -858,6 +860,7 @@ class FormFromTest {
             assertTrue(Queue.getInstance().getItems(slow).isEmpty(), "the item must leave the queue");
             assertNull(slow.getLastBuild());
         } finally {
+            RefGuard.giveUpMillis = giveUp;
             closer.shutdownNow();
             held.forEach(FormFromTest::close);
         }

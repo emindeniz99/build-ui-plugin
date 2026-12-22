@@ -35,6 +35,7 @@ import org.htmlunit.Page;
 import org.htmlunit.html.DomElement;
 import org.htmlunit.html.DomNode;
 import org.htmlunit.html.HtmlForm;
+import org.htmlunit.html.HtmlInput;
 import org.htmlunit.html.HtmlPage;
 import org.jenkinsci.plugins.plaincredentials.impl.StringCredentialsImpl;
 import org.junit.jupiter.api.AfterEach;
@@ -218,7 +219,7 @@ class DataSourcesTest {
 
     @Test
     void theLogSaysOnceWhichSourceFailsAndWhyButNeverItsQueryOrCredential() throws Exception {
-        // A form shows "could not reach data source 'down' (ConnectException)" and no more. The
+        // A form shows "could not reach data source 'down' (could not connect)" and no more. The
         // administrator needs the cause to act on it, and the log is the one place that may hold it.
         int closed;
         try (ServerSocket socket = new ServerSocket(0)) {
@@ -229,7 +230,7 @@ class DataSourcesTest {
         BuildUiConfiguration.get().setDataSources(List.of(down, new HttpDataSource("gone", base + "/gone/{x}")));
         try (LogRecorder log = new LogRecorder().record(SharedCalls.class, Level.FINE).capture(100)) {
             for (int i = 0; i < 2; i++) {
-                assertEquals("{\"error\":\"could not reach data source 'down' (ConnectException)\"}", body(query("down", "{}")));
+                assertEquals("{\"error\":\"could not reach data source 'down' (could not connect)\"}", body(query("down", "{}")));
                 HttpJson.CALLS.forgetFailures();
             }
             // The source answered; that it has no 'a' is not an outage.
@@ -239,10 +240,10 @@ class DataSourcesTest {
             List<String> warnings = lines.stream().filter(line -> !line.startsWith("FINE")).toList();
             assertEquals(1, warnings.size(), warnings.toString());
             assertTrue(warnings.get(0).startsWith("WARNING asking data source 'down' started to fail: could not reach data source 'down'"
-                    + " (ConnectException); java.util.concurrent.ExecutionException: java.net.ConnectException"), warnings.get(0));
+                    + " (could not connect); java.util.concurrent.ExecutionException: java.net.ConnectException"), warnings.get(0));
             assertTrue(warnings.get(0).endsWith(". Its next failures are logged at FINE until it works again."), warnings.get(0));
             String all = String.join("\n", lines);
-            assertTrue(all.contains("FINE asking data source 'down' failed: could not reach data source 'down' (ConnectException);"
+            assertTrue(all.contains("FINE asking data source 'down' failed: could not reach data source 'down' (could not connect);"
                     + " java.util.concurrent.ExecutionException: java.net.ConnectException"), all);
             assertTrue(all.contains("FINE asking data source 'gone' was told: data source 'gone' answered HTTP 404"), all);
             assertFalse(all.contains("s3cret") || all.contains("t0ken"), all);
@@ -255,6 +256,26 @@ class DataSourcesTest {
         query("keyed", "{\"service\":\"web\"}");
         assertEquals(List.of("t0ken", "t0ken"), apiKeys);
         assertEquals(List.of("null", "null"), authorizations);
+    }
+
+    @Test
+    void aSourceWithALimitPerMinuteTurnsAwayAFormThatLoopsAndLeavesOtherSourcesAlone() throws Exception {
+        HttpDataSource limited = new HttpDataSource("limited", base + "/limited/{x}");
+        limited.setCallsPerMinute(2);
+        BuildUiConfiguration.get().setDataSources(List.of(limited, new HttpDataSource("other", base + "/other/{x}")));
+        for (int i = 0; i < 2; i++) {
+            assertEquals(200, query("limited", "{\"x\":\"" + i + "\"}").getWebResponse().getStatusCode());
+        }
+        Page refused = query("limited", "{\"x\":\"2\"}");
+        assertEquals(503, refused.getWebResponse().getStatusCode(), "a form that uses ui.watch asks again later");
+        assertEquals("{\"error\":\"Jenkins has reached its limit for asking data source 'limited': 2 calls a minute,"
+                + " at most 1 of them for one person. Try again in a minute.\"}", body(refused));
+        assertEquals(200, query("limited", "{\"x\":\"0\"}").getWebResponse().getStatusCode(), "a cached answer costs no call");
+        assertEquals(200, query("other", "{\"x\":\"0\"}").getWebResponse().getStatusCode());
+        assertEquals(List.of("/limited/0", "/limited/1", "/other/0"), requests);
+
+        j.configRoundtrip();
+        assertEquals(2, BuildUiConfiguration.get().dataSource("limited").getCallsPerMinute());
     }
 
     @Test
@@ -321,7 +342,7 @@ class DataSourcesTest {
     void aRedirectIsNotFollowedAndARefusedCredentialIsNamedWithoutTheUrl() throws Exception {
         Page moved = query("moved", "{\"x\":\"a\"}");
         assertEquals(400, moved.getWebResponse().getStatusCode());
-        assertEquals("{\"error\":\"data source 'moved' answered HTTP 302\"}", body(moved));
+        assertEquals("{\"error\":\"data source 'moved' answered HTTP 302, a redirect, and Jenkins follows none\"}", body(moved));
         assertEquals(List.of("/moved/a"), requests);
         Page locked = query("locked", "{}");
         assertEquals("{\"error\":\"data source 'locked' refused the credential (HTTP 401)\"}", body(locked));
@@ -548,6 +569,23 @@ class DataSourcesTest {
         Page page = wc.goTo("build-ui/query/pods?args=" + URLEncoder.encode("{\"namespace\":\"shop\",\"app\":\"web\"}", StandardCharsets.UTF_8), null);
         assertEquals(403, page.getWebResponse().getStatusCode());
         assertEquals(List.of(), requests);
+    }
+
+    /** An emptied Cache seconds was saved as 0, so the upstream got a call for every query and nothing on the page said so. */
+    @Test
+    void anEmptiedCacheSecondsMeansTheDefaultAndNotZero() throws Exception {
+        BuildUiConfiguration.get().setDataSources(List.of(new HttpDataSource("pods", base + "/pods"), new HttpDataSource("nodes", base + "/nodes")));
+        HtmlPage page = j.createWebClient().goTo("manage/configure");
+        ((HtmlInput) page.getElementsByName("_.cacheSeconds").get(0)).setValue("");
+        ((HtmlInput) page.getElementsByName("_.cacheSeconds").get(1)).setValue("0");
+        j.submit(page.getFormByName("config"));
+        assertEquals(List.of(10, 0), BuildUiConfiguration.get().getDataSources().stream().map(HttpDataSource::getCacheSeconds).toList());
+
+        BuildUiConfiguration.get().setDataSources(List.of(new HttpDataSource("pods", base + "/pods")));
+        HtmlPage alone = j.createWebClient().goTo("manage/configure");
+        ((HtmlInput) alone.getElementByName("_.cacheSeconds")).setValue("");
+        j.submit(alone.getFormByName("config"));
+        assertEquals(10, BuildUiConfiguration.get().getDataSources().get(0).getCacheSeconds(), "one source comes as an object, not a list");
     }
 
     @Test

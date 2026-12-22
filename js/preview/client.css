@@ -1,26 +1,104 @@
-/* The preview page around the forms. Jenkins's own stylesheets are not loaded,
-   so forms see the fallbacks of the Jenkins variables they use. */
-:root { color-scheme: light dark; font: 15px/1.45 system-ui, sans-serif; }
-body { margin: 0 auto; padding: 0 16px 32px; max-width: 1200px; }
+/* Jenkins's theme as a form sees it: the variables of Jenkins 2.541.1's styles.css (:root) that colour, space
+   and round text, fields, buttons, cards and alerts, and below them the values the Dark Theme plugin
+   (652.vea_da_dfea_e769) sets. Copied as they are; 2.580.3 differs in border and alert details. Both are MIT
+   licensed. The variables of Jenkins's own page parts (header, tables, dialogs, side panel) are left out, so
+   a form that uses one sees its fallback. */
+:root {
+  --font-family-sans: system-ui,"Segoe UI",roboto,"Noto Sans",oxygen,ubuntu,cantarell,"Fira Sans","Droid Sans","Helvetica Neue",arial,sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol";
+  --font-family-mono: ui-monospace,sfmono-regular,sf mono,jetbrainsmono,consolas,monospace; --font-size-base: 1rem;
+  --font-size-sm: 0.875rem; --font-size-xs: 0.75rem; --font-bold-weight: 450; --secondary: oklch(from var(--black) 60% c h);
+  --focus-input-border: var(--accent-color); --focus-input-glow: color-mix(in sRGB,var(--accent-color) 15%,transparent);
+  --background: #fefefe; --alert-success-text-color: var(--success-color);
+  --alert-success-bg-color: color-mix(in sRGB,var(--success-color) 10%,transparent); --alert-info-text-color: var(--blue);
+  --alert-info-bg-color: color-mix(in sRGB,var(--blue) 10%,transparent);
+  --alert-warning-text-color: color-mix(in sRGB,var(--warning-color) 80%,var(--text-color));
+  --alert-warning-bg-color: color-mix(in sRGB,var(--warning-color) 10%,transparent); --alert-danger-text-color: var(--error-color);
+  --alert-danger-bg-color: color-mix(in sRGB,var(--error-color) 10%,transparent); --text-color-secondary: var(--secondary);
+  --jenkins-border-width: 1.5px; --jenkins-border-color: color-mix(in sRGB,var(--text-color-secondary) 17.5%,var(--card-background));
+  --jenkins-border-color--subtle: color-mix(in sRGB,var(--text-color) 3.5%,transparent);
+  --jenkins-border-color--inherit-subtle: oklch(from currentColor l c h/0.08);
+  --jenkins-border: var(--jenkins-border-width) solid var(--jenkins-border-color);
+  --jenkins-border--subtle: var(--jenkins-border-width) solid var(--jenkins-border-color--subtle);
+  --jenkins-border--inherit-subtle: var(--jenkins-border-width) solid var(--jenkins-border-color--inherit-subtle);
+  --jenkins-border--subtle-shadow: 0 0 0 var(--jenkins-border-width) var(--jenkins-border-color--subtle);
+  --table-background: color-mix(in oklch,var(--text-color-secondary) 7.5%,var(--white)); --table-border-radius: 0.75rem;
+  --link-color: var(--accent-color); --card-background: var(--white); --card-border-color: var(--jenkins-border-color);
+  --card-border-width: var(--jenkins-border-width); --input-color: var(--white);
+  --input-border: color-mix(in sRGB,var(--text-color-secondary) 25%,transparent);
+  --input-border-hover: color-mix(in sRGB,var(--text-color-secondary) 50%,transparent); --form-label-font-weight: var(--font-bold-weight);
+  --form-input-padding: 0.5rem 0.625rem; --form-input-border-radius: 0.625rem; --form-input-glow: 0 0 0 0.5rem transparent;
+  --form-input-glow--focus: 0 0 0 0.25rem var(--focus-input-glow); --standard-transition: 0.25s ease;
+  --button-background: oklch(from var(--text-color-secondary) l c h/0.075);
+  --button-background--hover: oklch(from var(--text-color-secondary) l c h/0.125);
+  --button-background--active: oklch(from var(--text-color-secondary) l c h/0.175);
+  --button-box-shadow--focus: oklch(from var(--text-color-secondary) l c h/0.1); --button-color--primary: var(--background);
+  --primary: var(--accent-color); --success: var(--green); --danger: var(--red); --warning: var(--orange);
+  --blue: oklch(55% 0.2308 256.91deg); --light-blue: oklch(75% 0.2308 256.91deg); --dark-blue: oklch(35% 0.2308 256.91deg);
+  --brown: oklch(60% 0.0941 72.67deg); --light-brown: oklch(80% 0.0941 72.67deg); --dark-brown: oklch(40% 0.0941 72.67deg);
+  --cyan: oklch(60% 0.1497 234.48deg); --light-cyan: oklch(80% 0.1497 234.48deg); --dark-cyan: oklch(40% 0.1497 234.48deg);
+  --green: oklch(70% 0.2155 150deg); --light-green: oklch(90% 0.2155 150deg); --dark-green: oklch(50% 0.2155 150deg);
+  --indigo: oklch(60% 0.191 278.34deg); --light-indigo: oklch(80% 0.191 278.34deg); --dark-indigo: oklch(40% 0.191 278.34deg);
+  --orange: oklch(70% 0.2001 50.74deg); --light-orange: oklch(90% 0.2001 50.74deg); --dark-orange: oklch(50% 0.2001 50.74deg);
+  --pink: oklch(60% 0.2601 12.28deg); --light-pink: oklch(80% 0.2601 12.28deg); --dark-pink: oklch(40% 0.2601 12.28deg);
+  --purple: oklch(60% 0.2308 314.6deg); --light-purple: oklch(80% 0.2308 314.6deg); --dark-purple: oklch(40% 0.2308 314.6deg);
+  --red: oklch(60% 0.2671 30deg); --light-red: oklch(80% 0.2671 30deg); --dark-red: oklch(40% 0.2671 30deg);
+  --yellow: oklch(80% 0.17 76deg); --light-yellow: oklch(100% 0.17 76deg); --dark-yellow: oklch(60% 0.17 76deg);
+  --teal: oklch(60% 0.1122 216.72deg); --light-teal: oklch(80% 0.1122 216.72deg); --dark-teal: oklch(40% 0.1122 216.72deg); --white: #fff;
+  --black: oklch(from var(--accent-color) 5% 0.075 h); --accent-color: var(--blue); --text-color: var(--black); --error-color: var(--red);
+  --warning-color: var(--orange); --success-color: var(--green); --info-color: var(--blue);
+}
+@media (max-resolution: 1dppx) { :root { --jenkins-border-width: 2px; } }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: oklch(from var(--white) 0.175 0.013 h); --accent-color: oklch(65.13% 0.1987 265); --text-color: var(--white);
+  --text-color-secondary: oklch(from var(--white) 0.7 0.038 h); --table-background: var(--card-background);
+  --input-color: color-mix(in oklch, var(--text-color-secondary) 5%, var(--background));
+  --input-border: color-mix(in oklch, var(--text-color-secondary) 30%, var(--background));
+  --input-border-hover: color-mix(in oklch, var(--text-color-secondary) 40%, var(--background));
+  --focus-input-glow: oklch(from var(--focus-input-border) l c h / 0.2);
+  --button-background: oklch(from var(--text-color-secondary) l c h / 0.075);
+  --button-background--hover: oklch(from var(--text-color-secondary) l c h / 0.125);
+  --button-background--active: oklch(from var(--text-color-secondary) l c h / 0.175);
+  --button-box-shadow--focus: oklch(from var(--text-color-secondary) l c h / 0.1);
+  --card-background: color-mix(in oklch, var(--text-color-secondary) 7.5%, var(--background));
+  --card-border-color: color-mix(in oklch, var(--text-color-secondary) 10%, var(--card-background)); --blue: oklch(64.23% 0.3 252.93deg);
+  --light-blue: oklch(82.115% 0.3 252.93deg); --dark-blue: oklch(32.115% 0.3 252.93deg); --brown: oklch(63.14% 0.1 65.44deg);
+  --light-brown: oklch(81.57% 0.1 65.44deg); --dark-brown: oklch(31.57% 0.1 65.44deg); --cyan: oklch(80.37% 0.1296 232.62deg);
+  --light-cyan: oklch(90.185% 0.1296 232.62deg); --dark-cyan: oklch(40.185% 0.1296 232.62deg); --green: oklch(80.25% 0.2197 147.09deg);
+  --light-green: oklch(90.125% 0.2197 147.09deg); --dark-green: oklch(40.125% 0.2197 147.09deg); --indigo: oklch(57.48% 0.26 281.95deg);
+  --light-indigo: oklch(78.74% 0.26 281.95deg); --dark-indigo: oklch(28.74% 0.26 281.95deg); --orange: oklch(79.58% 0.1862 62.09deg);
+  --light-orange: oklch(89.79% 0.1862 62.09deg); --dark-orange: oklch(39.79% 0.1862 62.09deg); --pink: oklch(70.1% 0.25 13.88deg);
+  --light-pink: oklch(85.05% 0.25 13.88deg); --dark-pink: oklch(35.05% 0.25 13.88deg); --purple: oklch(62.75% 0.2634 311.52deg);
+  --light-purple: oklch(81.375% 0.2634 311.52deg); --dark-purple: oklch(31.375% 0.2634 311.52deg); --red: oklch(66.82% 0.2393 29.84deg);
+  --light-red: oklch(83.41% 0.2393 29.84deg); --dark-red: oklch(33.41% 0.2393 29.84deg); --yellow: oklch(90.35% 0.1872 95.31deg);
+  --light-yellow: oklch(95.175% 0.1872 95.31deg); --dark-yellow: oklch(45.175% 0.1872 95.31deg); --teal: oklch(73.05% 0.1217 216.13deg);
+  --light-teal: oklch(86.525% 0.1217 216.13deg); --dark-teal: oklch(36.525% 0.1217 216.13deg);
+  --white: oklch(from var(--accent-color) 98% 0.015 h);
+}
+
+/* The preview page around the forms. Text in a form is what it is on a Jenkins page: 0.875rem, line height 1.5. */
+:root { --preview-bad: #b00020; --preview-good: #1b6e2a; }
+:root[data-theme="dark"] { --preview-bad: #ff8a80; --preview-good: #81c995; }
+body {
+  margin: 0 auto; padding: 0 16px 32px; max-width: 1200px;
+  font: 0.875rem/1.5 var(--font-family-sans); color: var(--text-color); background: var(--background);
+}
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; }
 /* The heading is a file path, which has no space to break at. */
 h1 { font-size: 1.3rem; margin: 16px 0 8px; overflow-wrap: anywhere; }
 h2 { font-size: 0.95rem; margin: 0 0 6px; }
 section { margin: 0 0 16px; }
 .preview-findings ul, .preview-csp ul, .preview-errors, .preview-lost { margin: 0; padding-left: 1.2rem; }
-.preview-csp, .preview-lost, .preview-thrown { color: #b00020; }
+.preview-csp, .preview-lost, .preview-thrown { color: var(--preview-bad); }
 .preview-thrown { margin: 0 0 8px; }
 .preview-thrown:empty { display: none; }
 .preview-lost:not(:empty) { margin-bottom: 8px; }
 .preview-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; border-top: 1px solid #8884; padding: 16px 0; }
 @media (max-width: 720px) { .preview-row { grid-template-columns: minmax(0, 1fr); } }
-.jenkins-form-label { font-weight: 600; margin-bottom: 6px; }
-.jenkins-form-description { opacity: 0.8; margin-bottom: 6px; }
+.jenkins-form-label { font-weight: var(--form-label-font-weight); margin-bottom: .5rem; }
+.jenkins-form-description { color: var(--text-color-secondary); line-height: 1.66; margin: -.2rem 0 .5rem; }
 .build-ui-value { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; }
-.build-ui-form-error { color: #b00020; }
-.preview-json { margin: 0 0 8px; padding: 8px; background: #8881; border-radius: 4px; overflow: auto; max-height: 24rem; }
-.preview-value[data-valid="true"] .preview-verdict { color: #1b6e2a; }
-.preview-value[data-valid="false"] .preview-verdict, .preview-value[data-valid="false"] .preview-errors { color: #b00020; }
-@media (prefers-color-scheme: dark) {
-  .preview-csp, .preview-lost, .preview-thrown, .build-ui-form-error, .preview-value[data-valid="false"] .preview-verdict, .preview-value[data-valid="false"] .preview-errors { color: #ff8a80; }
-  .preview-value[data-valid="true"] .preview-verdict { color: #81c995; }
-}
+.build-ui-form-error { color: var(--preview-bad); }
+.preview-json { margin: 0 0 8px; padding: 8px; background: #8881; border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; max-height: 24rem; }
+.preview-value[data-valid="true"] .preview-verdict { color: var(--preview-good); }
+.preview-value[data-valid="false"] .preview-verdict, .preview-value[data-valid="false"] .preview-errors { color: var(--preview-bad); }
