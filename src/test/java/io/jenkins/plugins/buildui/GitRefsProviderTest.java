@@ -29,6 +29,7 @@ import hudson.model.RootAction;
 import hudson.model.StringParameterValue;
 import hudson.model.User;
 import hudson.model.queue.QueueTaskFuture;
+import hudson.plugins.git.BranchSpec;
 import hudson.plugins.git.GitSCM;
 import hudson.plugins.git.UserRemoteConfig;
 import java.io.IOException;
@@ -982,6 +983,14 @@ class GitRefsProviderTest {
         authenticators.clear();
         authenticators.add(new MockQueueItemAuthenticator().authenticate("app", User.getById("releaser", true).impersonate2()));
         assertNotNull(GitRefsProvider.credentials(job, remote), "a build identity with Credentials/UseItem may use it, as in a checkout");
+    }
+
+    @Test
+    void aJobWhoseRepositoryUrlIsBlankSaysSo(JenkinsRule j) throws Exception {
+        // The git plugin keeps a Repository URL left blank as null, and the query ended in a NullPointerException.
+        FreeStyleProject job = j.createFreeStyleProject("blank");
+        job.setScm(new GitSCM(List.of(new UserRemoteConfig("", null, null, null)), List.of(new BranchSpec("*/main")), null, null, List.of()));
+        assertEquals("job 'blank' has a Git repository without a URL", errorOf(j, "blank"));
     }
 
     @Test

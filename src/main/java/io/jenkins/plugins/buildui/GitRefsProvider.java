@@ -227,7 +227,7 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
     private static List<Ref> refs(Job<?, ?> job, List<UserRemoteConfig> remotes) {
         List<Ref> out = new ArrayList<>();
         for (UserRemoteConfig remote : remotes) {
-            String shown = withoutUserInfo(remote.getUrl());
+            String shown = withoutUserInfo(url(job, remote));
             for (Map.Entry<String, String> e : remoteRefs(job, remote).entrySet()) {
                 String refName = e.getKey();
                 if (refName.startsWith("refs/heads/")) {
@@ -240,8 +240,17 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
         return out;
     }
 
-    private static Map<String, String> remoteRefs(Job<?, ?> job, UserRemoteConfig remote) {
+    /** The git plugin keeps a Repository URL left blank as null. */
+    private static String url(Job<?, ?> job, UserRemoteConfig remote) {
         String url = remote.getUrl();
+        if (url == null) {
+            throw new IllegalArgumentException("job '" + job.getFullName() + "' has a Git repository without a URL");
+        }
+        return url;
+    }
+
+    private static Map<String, String> remoteRefs(Job<?, ?> job, UserRemoteConfig remote) {
+        String url = url(job, remote);
         checkTransport(url);
         String key = job.getFullName() + "\n" + url + "\n" + remote.getCredentialsId();
         Map<String, String> cached = cached(key);
@@ -298,7 +307,7 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
 
     /** Runs on a pool thread, as SYSTEM. */
     private static Map<String, String> list(String key, Job<?, ?> job, UserRemoteConfig remote) {
-        String url = remote.getUrl();
+        String url = url(job, remote);
         String id = remote.getCredentialsId();
         boolean missing = false;
         try {
