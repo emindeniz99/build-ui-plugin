@@ -897,6 +897,9 @@ async function checkFolder(root, rel, runtime, report) {
 // nor html is drawn by schema-form, whatever runtime says.
 const NO_MODULE = "a form needs a module, unless it has a schema and no html: 'schema-form' then draws it";
 const IMPLIED = "a form with a schema and no module or html is drawn by 'schema-form': ";
+/** Why a value fails whose x-git-repository names a repository while no uiParameter of the file has a repositories field. The preview says it too. */
+export const undeclaredRepository = (name) => `x-git-repository '${name}' names a repository, and no uiParameter here has a repositories field that declares it;`
+  + ` Jenkins refuses every value then. To match a remote's URL, write a glob such as '*/${name}.git'`;
 const NO_CALLS = 'no uiParameter or uiPanel call found';
 // Added to JSON.parse's "Bad escaped character" for a '...' or "..." string: '\\d' reaches JSON as \d.
 const GROOVY_BACKSLASH = ". Groovy reads \\\\ in a '...' string as one backslash, and JSON needs two for one:"
@@ -984,8 +987,7 @@ export async function checkSource(src, { root } = {}) {
       if (schema !== undefined && !declares) {
         JSON.stringify(schema, (key, value) => {
           if (key === 'x-git-repository' && isRepositoryName(value)) {
-            at('warning', `x-git-repository '${value}' names a repository, and no uiParameter here has a repositories field that declares it;`
-              + ` Jenkins refuses every value then. To match a remote's URL, write a glob such as '*/${value}.git'`);
+            at('warning', undeclaredRepository(value));
           }
           return value;
         });

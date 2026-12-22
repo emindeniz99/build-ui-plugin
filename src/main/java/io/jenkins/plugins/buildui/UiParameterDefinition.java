@@ -113,18 +113,22 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
      */
     @DataBoundSetter
     public void setFormFrom(@CheckForNull String formFrom) {
-        String f = Util.fixEmptyAndTrim(formFrom);
-        if (f != null) {
-            FormFrom.checkPath(f);
-        }
         String old = this.formFrom;
-        this.formFrom = f;
+        this.formFrom = Util.fixEmptyAndTrim(formFrom);
         try {
+            if (this.formFrom != null) {
+                FormFrom.checkPath(this.formFrom);
+            }
             rejectInlineFields();
         } catch (IllegalArgumentException e) {
             this.formFrom = old;
-            throw e;
+            throw named(e);
         }
+    }
+
+    /** What a setter throws ends the build that defines the form, and its log names no line: say which parameter it is. */
+    private IllegalArgumentException named(IllegalArgumentException e) {
+        return new IllegalArgumentException("uiParameter '" + getName() + "': " + e.getMessage(), e);
     }
 
     private void rejectInlineFields() {
@@ -138,7 +142,7 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         if (schema != null) set.add("schema");
         if (defaultJson != null) set.add("defaultJson");
         if (!set.isEmpty()) {
-            throw new IllegalArgumentException("parameter " + getName() + ": formFrom reads module, html, css, schema and defaultJson from '"
+            throw new IllegalArgumentException("formFrom reads module, html, css, schema and defaultJson from '"
                     + formFrom + "', so the Jenkinsfile must not set them too; remove " + String.join(", ", set));
         }
     }
@@ -223,7 +227,7 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
         } catch (IllegalArgumentException e) {
             undo.run();
             inline = null;
-            throw e;
+            throw named(e);
         }
     }
 
@@ -245,7 +249,11 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
     @DataBoundSetter
     public void setRepositories(@CheckForNull List<DeclaredRepository> repositories) {
         List<DeclaredRepository> declared = repositories == null ? List.of() : new ArrayList<>(repositories);
-        DeclaredRepository.check(declared);
+        try {
+            DeclaredRepository.check(declared);
+        } catch (IllegalArgumentException e) {
+            throw named(e);
+        }
         this.repositories = declared.isEmpty() ? null : declared;
     }
 

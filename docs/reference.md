@@ -648,10 +648,12 @@ match. A property that has no value matches nothing.
 
 When the property in an argument changes, the form clears the chosen value at
 once and reads the list again. The form always offers to type a value, and
-shows a text field by itself when the list is empty or cannot be read. When
-`args` has a `limit` and the answer reaches it, the form says that the list may
-be cut. The query runs with the permissions of the person who opened the form,
-and waits for [approval](#approval-of-form-code-optional) where that is on.
+shows a text field by itself when the list is empty or cannot be read. The
+form says when the list is cut: an answer with a `total`, as from `gitRefs`,
+gives "The list shows 200 of 340."; for any other, the form can tell only that
+the answer reached the `limit` in `args`. The query runs with the permissions
+of the person who opened the form, and waits for
+[approval](#approval-of-form-code-optional) where that is on.
 
 A keyword with a mistake in it fails when the job is configured: a condition on
 a property that does not exist or on a value it cannot have, a choice listed

@@ -65,10 +65,10 @@ class SizeLimitsTest {
         // The setter runs in the build that defines the form, so that build fails with the reason.
         UiParameterDefinition d = new UiParameterDefinition("CFG");
         d.setModule(MOUNT);
-        assertEquals("module is 600 KiB; the limit is 512 KiB",
+        assertEquals("uiParameter 'CFG': module is 600 KiB; the limit is 512 KiB",
                 assertThrows(IllegalArgumentException.class, () -> d.setModule(text(600 * 1024))).getMessage());
         assertEquals(MOUNT, d.getModule());
-        assertEquals("html is 600 KiB; the limit is 512 KiB",
+        assertEquals("uiParameter 'CFG': html is 600 KiB; the limit is 512 KiB",
                 assertThrows(IllegalArgumentException.class, () -> d.setHtml("<p>" + "x".repeat(600 * 1024 - 7) + "</p>")).getMessage());
         assertNull(d.getHtml());
     }
