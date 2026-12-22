@@ -80,7 +80,7 @@ test('a field that takes focus is not under Jenkins\'s sticky Build bar', async 
   await page.goto('job/mobile-sticky/build?delay=0sec');
   // On a phone the Builds list is above the form and loads after the page. WebKit does not keep the scroll
   // position when it arrives, so a field focused before that moves back under the bar.
-  await expect(page.getByText('#1', { exact: true }).first()).toBeVisible();
+  await expect(page.locator('.app-builds-container__item').first()).toBeVisible();
   const button = page.getByRole('button', { name: 'Build', exact: true });
   for (const name of ['f12', 'f24']) {
     const field = page.locator(`input[name="${name}"]`);
