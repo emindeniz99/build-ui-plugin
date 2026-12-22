@@ -42,26 +42,28 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
+      - run: cp .github/maven-settings.xml ~/.m2/settings.xml
       # One cache per job and line. setup-java's `cache: maven` keys on pom.xml
       # alone, so the first job to finish saved its downloads for all four and
       # the others fetched the rest from Maven Central on every run; on
       # 2026-12-03 Central answered 429 and the 2.580 browser job could not
-      # start Jenkins.
+      # start Jenkins. The key holds the BOM too: a cache is saved only under a
+      # new key, so after a bump of the versions in this file every run would
+      # fetch the new plugins again (the same 429 on 2026-12-18).
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository
-          key: maven-plugin-${{ matrix.line }}-${{ hashFiles('pom.xml') }}
-          # The second key warms a new cache from setup-java's old shared one.
+          key: maven-plugin-${{ matrix.line }}-${{ matrix.version }}-${{ matrix.bom }}-${{ hashFiles('pom.xml') }}
           restore-keys: |
             maven-plugin-${{ matrix.line }}-
-            setup-java-Linux-x64-maven-
       - name: Build, test, SpotBugs
         run: |
           versions=()
           if [ -n "$BOM_VERSION" ]; then
             versions=(-Djenkins.baseline="$JENKINS_LINE" -Djenkins.version="$JENKINS_VERSION" -Dbom.version="$BOM_VERSION")
           fi
-          mvn -B -ntp "${versions[@]}" verify
+          # Three test classes at a time: 7 minutes instead of 17 to 20 (2026-12-22).
+          mvn -B -ntp "${versions[@]}" -DforkCount=3 verify
       # README's Install, docs/admin.md and the install notes of a Release
       # list the minimum Jenkins and plugin versions of the plugin built on
       # the minimum line, which release.yml builds too. The versions come from
@@ -129,13 +131,12 @@ jobs:
         with:
           node-version-file: .tool-versions
       - run: pnpm --dir js install --frozen-lockfile
-      - run: pnpm --dir js exec playwright install --with-deps ${BROWSERS//,/ }
-        timeout-minutes: 10
+      - run: .github/scripts/install-browsers.sh ${BROWSERS//,/ }
       - run: pnpm --dir js preview:e2e
 
   e2e:
     name: browser (Jenkins ${{ matrix.line }}, ${{ matrix.browsers }})
-    needs: [plugin, runtimes]
+    needs: [runtimes]
     # ubuntu-latest ran Ubuntu 26.04 on 2026-10-27. Playwright supports
     # 26.04 from 1.61 on (release notes); 1.56.1 had no browser builds for it.
     # Check the Playwright version again when ubuntu-latest moves.
@@ -161,15 +162,14 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      - run: cp .github/maven-settings.xml ~/.m2/settings.xml
       # hpi:run needs more than verify does, so this job keeps its own cache.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository
-          key: maven-e2e-${{ matrix.line }}-${{ hashFiles('pom.xml') }}
-          # The second key warms a new cache from setup-java's old shared one.
+          key: maven-e2e-${{ matrix.line }}-${{ matrix.version }}-${{ matrix.bom }}-${{ hashFiles('pom.xml') }}
           restore-keys: |
             maven-e2e-${{ matrix.line }}-
-            setup-java-Linux-x64-maven-
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: js/package.json
@@ -177,9 +177,7 @@ jobs:
         with:
           node-version-file: .tool-versions
       - run: pnpm --dir js install --frozen-lockfile
-      # One run hung here for 30 minutes; a normal install takes a few.
-      - run: pnpm --dir js exec playwright install --with-deps ${BROWSERS//,/ }
-        timeout-minutes: 10
+      - run: .github/scripts/install-browsers.sh ${BROWSERS//,/ }
       - name: Start Jenkins with the plugin (development mode enforces CSP)
         run: |
           versions=()
@@ -188,9 +186,10 @@ jobs:
           fi
           mvn -B -ntp "${versions[@]}" \
             hpi:run -Dport=8080 -Dhost=127.0.0.1 -Dhudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT=true > hpi-run.log 2>&1 &
+          maven=$!
           for _ in $(seq 1 300); do
             grep -q "Jenkins is fully up" hpi-run.log && exit 0
-            grep -q "BUILD FAILURE" hpi-run.log && break
+            kill -0 "$maven" 2>/dev/null || break # Maven gave up
             sleep 2
           done
           tail -100 hpi-run.log
@@ -224,7 +223,7 @@ jobs:
   # reads request headers and frames, checked in Chromium alone so far.
   e2e-secured:
     name: browser with logins (Jenkins ${{ matrix.line }})
-    needs: [plugin, runtimes]
+    needs: [runtimes]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -245,14 +244,14 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      - run: cp .github/maven-settings.xml ~/.m2/settings.xml
       # The same cache as the e2e job of this line: both run hpi:run.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository
-          key: maven-e2e-${{ matrix.line }}-${{ hashFiles('pom.xml') }}
+          key: maven-e2e-${{ matrix.line }}-${{ matrix.version }}-${{ matrix.bom }}-${{ hashFiles('pom.xml') }}
           restore-keys: |
             maven-e2e-${{ matrix.line }}-
-            setup-java-Linux-x64-maven-
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: js/package.json
@@ -260,8 +259,7 @@ jobs:
         with:
           node-version-file: .tool-versions
       - run: pnpm --dir js install --frozen-lockfile
-      - run: pnpm --dir js exec playwright install --with-deps ${BROWSERS//,/ }
-        timeout-minutes: 10
+      - run: .github/scripts/install-browsers.sh ${BROWSERS//,/ }
       - name: Start Jenkins with security on (users from js/e2e-secured/jenkins.yaml)
         run: |
           versions=()
@@ -271,6 +269,7 @@ jobs:
           # Both paths in full: hpi:run starts Jenkins inside its home.
           CASC_JENKINS_CONFIG="$PWD/js/e2e-secured/jenkins.yaml" mvn -B -ntp "${versions[@]}" \
             hpi:run -Dport=8081 -Dhost=127.0.0.1 -DJENKINS_HOME="$PWD/target/secured-home" > hpi-run-secured.log 2>&1 &
+          maven=$!
           for _ in $(seq 1 300); do
             if grep -q "Jenkins is fully up" hpi-run-secured.log; then
               # Without the YAML Jenkins has security off and answers 200 here.
@@ -278,7 +277,7 @@ jobs:
               echo "Jenkins is up but lets anonymous in: jenkins.yaml was not applied"
               break
             fi
-            grep -q "BUILD FAILURE" hpi-run-secured.log && break
+            kill -0 "$maven" 2>/dev/null || break # Maven gave up
             sleep 2
           done
           tail -100 hpi-run-secured.log
