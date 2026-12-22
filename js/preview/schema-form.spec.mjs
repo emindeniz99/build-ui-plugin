@@ -196,6 +196,19 @@ test('x-enum-from: a slow answer shows as loading, and a late one for an old que
   await expect(options(page, 'Version')).toHaveText(['Choose…', 'nine', '8', '7']);
 });
 
+test('x-enum-from: an answer that counts more entries than it lists says so, also without a limit', async ({ page }) => {
+  // gitRefs stops at 200 entries by itself. A person who misses their tag must learn that the list is cut, not that the tag is gone.
+  const tag = (args) => ({ type: 'string', title: `Tag ${args.tags}`, 'x-git-ref': 'tag', 'x-enum-from': { query: 'gitRefs', args, items: '/tags', value: '/name' } });
+  const tags = (n, total) => ({ branches: [], tags: Array.from({ length: n }, (_, i) => ({ name: `v${i}` })), total: { branches: 7, tags: total } });
+  await open(page, { schema: { type: 'object', properties: { cut: tag({ tags: 'cut' }), whole: tag({ tags: 'whole', limit: 3 }) } },
+    data: { gitRefs: { $cases: [{ args: { tags: 'cut' }, answer: tags(2, 340) }, { args: { tags: 'whole' }, answer: tags(3, 3) }] } } });
+  await expect(options(page, 'Tag cut')).toHaveCount(3);
+  await expect(field(page, 'Tag cut')).toHaveAccessibleDescription('The list shows 2 of 340. Type a value that is not in it.');
+  // The limit is reached and the total says nothing is missing.
+  await expect(options(page, 'Tag whole')).toHaveCount(4);
+  await expect(field(page, 'Tag whole')).toHaveAccessibleDescription('');
+});
+
 test('x-git-ref alone draws the job\'s refs, filters a long list and keeps the chosen one in it', async ({ page }) => {
   const names = (prefix, n) => Array.from({ length: n }, (_, i) => ({ name: `${prefix}${i}` }));
   await open(page, { value: { ref: 'b1' }, schema: { type: 'object', properties: {

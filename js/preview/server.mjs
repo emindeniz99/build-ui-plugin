@@ -20,7 +20,7 @@ import { parseArgs } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   blank, checkSchema, checkSource, codeSizeError, contract, findCalls, formFromPathError, isRepositoryName, lineOf, offsetAt, parseJson,
-  readFormFolder, repoRoot, sourceOffset, splitHtml, tokenize,
+  readFormFolder, repoRoot, sourceOffset, splitHtml, tokenize, undeclaredRepository,
 } from '../scripts/check.mjs';
 import { equal, validate } from './schema.mjs';
 
@@ -137,8 +137,11 @@ export async function loadForms({ target, param, root, runtime: folderRuntime })
     `${isDir ? target : path.basename(target)}${isDir ? '' : `:${p.line}:${p.column}`}: ${p.level}: ${p.message}`);
   const watched = new Set();
   const params = [];
-  for (const call of findCalls(tokenize(src), ['uiParameter'])) {
-    const p = { name: call.args.name?.value ?? '', description: null, runtime: 'preact11-htm3', sandbox: false, error: null };
+  const calls = findCalls(tokenize(src), ['uiParameter']);
+  // A folder on its own does not show the Jenkinsfile, which may declare repositories.
+  const declares = isDir || calls.some((call) => 'repositories' in call.args);
+  for (const call of calls) {
+    const p = { name: call.args.name?.value ?? '', description: null, runtime: 'preact11-htm3', sandbox: false, declares, error: null };
     try {
       p.name = literal(call, 'name') ?? '';
       if (param && p.name !== param) continue;
@@ -453,7 +456,8 @@ function globMatches(glob, name) {
 /**
  * UiParameterDefinition.checkRefs against the refs of the data file: each string under an x-git-ref keyword must
  * name a branch or tag there, of the repository that x-git-repository names or matches. refsOf(named) is
- * fixtureRefs; where it gives null, the pointer goes to the list of those not checked. Pointers are joined as the controller joins them, without escaping.
+ * fixtureRefs; where it gives null, the pointer goes to the list of those not checked. With out.undeclared, no
+ * uiParameter of the job declares a repository, so each name fails, as in DeclaredRepository.find. Pointers are joined as the controller joins them, without escaping.
  */
 function checkRefs(schema, value, at, refsOf, out) {
   if (!isObject(schema)) return;
@@ -465,7 +469,9 @@ function checkRefs(schema, value, at, refsOf, out) {
     const what = kind === 'any' ? 'branch or tag' : kind;
     const named = isRepositoryName(repository) ? repository : null;
     const refs = refsOf(named);
-    if (refs === null) {
+    if (named !== null && out.undeclared) {
+      out.undeclared.push(`${pointer}: ${undeclaredRepository(named)}`);
+    } else if (refs === null) {
       out.unchecked.push({ pointer, what, named });
     } else if (!refs.some((r) => r.name === value && (kind === 'any' || r.kind === kind)
         && (repository === null || named !== null || (typeof r.repository === 'string' && globMatches(repository, r.repository))))) {
@@ -762,10 +768,11 @@ export function valueVerdict(param, text, fixtures, source) {
   const errors = valueErrors(param, text);
   const notes = [];
   if (errors.length === 0 && param.schema !== null) {
-    const out = { missing: [], unchecked: [] };
+    const out = { missing: [], unchecked: [], undeclared: param.declares === false ? [] : null };
     checkRefs(param.schema, JSON.parse(text), '', (named) => fixtureRefs(fixtures, named), out);
     errors.push(...out.missing.map((message) => `${message}, going by the gitRefs answers in ${source}.`
       + ` Jenkins asks the repository itself; if the ref exists there, add it to ${source}`));
+    errors.push(...out.undeclared ?? []);
     const why = source === null ? 'the preview has no data file (--data)' : `${source} has no gitRefs answer`;
     notes.push(...out.unchecked.map(({ pointer, what, named }) => {
       const whose = named === null ? "the job's repository" : `the repository '${named}'`;

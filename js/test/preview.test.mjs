@@ -359,6 +359,37 @@ test('the value verdict uses the controller\'s schema subset and messages', () =
   assert.deepEqual(valueErrors({ ...param, schema: null }, '{"anything": true}'), [], 'without a schema the controller checks only that the value is JSON');
 });
 
+test('a repository name that no uiParameter declares is refused with the checker\'s reason', async () => {
+  // "The controller would accept this value if its Git refs exist" promised what the checker and Jenkins refuse.
+  const open = `uiParameter(name: 'OPEN', schema: '{"type":"object","properties":{"tag":{"type":"string","x-git-ref":"tag","x-git-repository":"service"}}}')`;
+  const dir = tempDir({
+    Jenkinsfile: open,
+    // Another parameter of the job may declare it.
+    Declared: `${open}\nuiParameter(name: 'OTHER', schema: '{"type":"object"}', repositories: [[name: 'service', url: 'https://git.example.com/service.git']])`,
+    // A folder alone does not show the Jenkinsfile that may declare it.
+    'schema.json': '{"type":"object","properties":{"tag":{"type":"string","x-git-ref":"tag","x-git-repository":"service"}}}',
+  });
+  const ask = async (target) => {
+    let answer;
+    await withPreview({ target }, async ({ url }) => {
+      const name = target === dir ? path.basename(dir) : 'OPEN';
+      answer = await (await fetch(new URL('_preview/validate', url), { method: 'POST', body: JSON.stringify({ name, value: '{"tag":"v1"}' }) })).json();
+    });
+    return answer;
+  };
+  try {
+    assert.deepEqual(await ask(path.join(dir, 'Jenkinsfile')), { errors: ["/tag: x-git-repository 'service' names a repository, and no uiParameter here has a"
+      + " repositories field that declares it; Jenkins refuses every value then. To match a remote's URL, write a glob such as '*/service.git'"], notes: [] });
+    for (const target of [path.join(dir, 'Declared'), dir]) {
+      const { errors, notes } = await ask(target);
+      assert.deepEqual(errors, [], target);
+      assert.match(notes[0], /^\/tag: x-git-ref is not checked here/);
+    }
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
 test('the verdict checks x-git-ref against the data file\'s gitRefs answers, and says when it has none', async () => {
   // The page said "The controller would accept this value" for a tag the form itself marked "(not in the list)",
   // which Jenkins then refused (round-3 author review, R3-AUTHOR-5).

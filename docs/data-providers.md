@@ -327,7 +327,7 @@ uiParameter(
 `params.TAG` in the Pipeline becomes `readUiParameter('RELEASE').tag`.
 `x-git-ref` alone lists the tags too, up to 1000 and the newest version
 first; `x-enum-from` next to it adds the filter. Keep `limit`: without it the
-answer stops at 200 tags. The controller checks
+answer stops at 200 tags, and the form says that the list is cut. The controller checks
 `x-git-ref` and not the filter, so it accepts any tag the repository has, also
 one that `v1.*` leaves out. Add a `pattern` to refuse those. The arguments in
 the table below work in `args` as they do in `ui.query`.

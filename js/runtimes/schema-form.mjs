@@ -160,7 +160,10 @@ function readChoices(source, schema, answer) {
     const label = at(entry, source.label ?? source.value);
     choices.push({ value: schema.type === 'string' ? String(value) : value, label: String(label ?? found) });
   }
-  return { choices: once(choices), cut: list.length >= Number(source.args?.limit) && `The list shows the first ${list.length}.` };
+  // gitRefs counts each of its lists under "total", by the same name; a limit that was reached is only a guess.
+  const total = at(answer.total, source.items);
+  return { choices: once(choices), cut: typeof total === 'number' ? total > list.length && `The list shows ${list.length} of ${total}.`
+    : list.length >= Number(source.args?.limit) && `The list shows the first ${list.length}.` };
 }
 
 // A field whose choices come from ui.query. The controller does not check the value against them (x-git-ref is
