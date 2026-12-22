@@ -390,16 +390,22 @@ public class GitRefsProvider extends DataProvider implements RefLookup {
         return " (" + innermost.getClass().getSimpleName() + ")";
     }
 
-    private static final Pattern USER_INFO = Pattern.compile("^([A-Za-z][A-Za-z0-9+.-]*://)[^/?#]*@");
+    /** After {@code ://}: up to the last {@code @} before a slash, or, where no port follows the colon, up to the last one of all. */
+    private static final Pattern USER_INFO = Pattern.compile("^([A-Za-z][A-Za-z0-9+.-]*://)(?:[^/]*@|[^/@:\\[]*:(?!\\d*(?:/|$)).*@)");
+    private static final Pattern SCP_PASSWORD = Pattern.compile("^([^/:@]+):[^/]*@(?=[^/@]*:)");
 
     /**
      * A remote URL as the browser may see it: {@code https://user:token@host/repo}
      * becomes {@code https://host/repo}. A user name in such a URL can be the
-     * token itself, so the whole user part goes, up to the last {@code @} before
-     * the path. scp-like {@code git@host:repo} has no password and stays as it is.
+     * token itself, so the whole user part goes. It is what JGit takes for one:
+     * a password may hold {@code #} and {@code ?}. One with a {@code /} is a
+     * URL nobody can use, and an error would show it. scp-like
+     * {@code git@host:repo} stays as it is, without the password JGit would
+     * read in {@code git:password@host:repo}.
      */
     static String withoutUserInfo(String url) {
-        return USER_INFO.matcher(url).replaceFirst("$1");
+        String shown = USER_INFO.matcher(url).replaceFirst("$1");
+        return url.contains("://") ? shown : SCP_PASSWORD.matcher(shown).replaceFirst("$1@");
     }
 
     static void remember(String key, Map<String, String> refs) {

@@ -177,6 +177,19 @@ class DeclaredRepositoryTest {
     }
 
     @Test
+    void aPasswordInTheUrlStaysOnTheControllerWhateverCharactersItHas() throws Exception {
+        // The answer showed https://deploy:s3cr3t#1@... whole: the part before the '#' was not taken for a password.
+        try (GitHttpServer hash = new GitHttpServer(repositories, 0, "deploy", "s3cr3t#1")) {
+            with(j.createFreeStyleProject("deploy"), parameter("CFG", "service",
+                    repository("service", hash.url("service.git").replace("http://", "http://deploy:s3cr3t#1@"), null)));
+            String answer = body(200, "{\"job\":\"deploy\",\"repository\":\"service\"}");
+            assertTrue(answer.contains("v2.0") && hash.authorizations.contains("deploy:s3cr3t#1"), answer);
+            assertTrue(answer.contains("\"repository\":\"" + hash.url("service.git") + "\""), answer);
+            assertFalse(answer.contains("s3cr3t"), answer);
+        }
+    }
+
+    @Test
     void aDeclaredRepositoryIsListedOnlyByItsName() throws Exception {
         global(credential(CredentialsScope.GLOBAL, "service-read"));
         FreeStyleProject job = with(j.createFreeStyleProject("deploy"),
