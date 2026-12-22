@@ -788,7 +788,7 @@ public class HttpDataSource implements Describable<HttpDataSource> {
         public FormValidation doCheckFields(@QueryParameter String value) {
             Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             if (Util.fixEmptyAndTrim(value) == null) {
-                return FormValidation.warning("Without fields, the whole answer reaches anyone with Overall/Read");
+                return FormValidation.warning("Without fields, the whole answer reaches everyone who can query this source");
             }
             return check(() -> fieldLines(value.trim(), "this source"));
         }

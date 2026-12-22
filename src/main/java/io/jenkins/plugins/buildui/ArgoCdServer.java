@@ -140,14 +140,14 @@ public class ArgoCdServer implements Describable<ArgoCdServer> {
         }
 
         @POST
-        public FormValidation doCheckUrl(@QueryParameter String value) {
+        public FormValidation doCheckUrl(@QueryParameter String value, @QueryParameter String credentialsId) {
             Jenkins.get().checkPermission(Jenkins.ADMINISTER);
             String url = value.trim();
             String problem = urlProblem(url);
             if (problem != null) {
                 return FormValidation.error("Cannot use this URL: " + problem);
             }
-            return url.startsWith("http:")
+            return url.startsWith("http:") && Util.fixEmptyAndTrim(credentialsId) != null
                     ? FormValidation.warning("The token travels in clear text over http")
                     : FormValidation.ok();
         }

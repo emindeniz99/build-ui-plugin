@@ -173,6 +173,15 @@ class ArgoCdAppProviderTest {
         }
     }
 
+    /** As for a data source: an administrator who picked no token read that their token travels in clear text. */
+    @Test
+    void plainHttpWarnsAboutTheTokenOnlyWhenThereIsOne() {
+        ArgoCdServer.DescriptorImpl d = j.jenkins.getDescriptorByType(ArgoCdServer.DescriptorImpl.class);
+        assertEquals(hudson.util.FormValidation.Kind.WARNING, d.doCheckUrl("http://argocd.example.com", "argo-token").kind);
+        assertEquals(hudson.util.FormValidation.Kind.OK, d.doCheckUrl("http://argocd.example.com", "").kind);
+        assertEquals(hudson.util.FormValidation.Kind.ERROR, d.doCheckUrl("argocd.example.com", "").kind);
+    }
+
     @Test
     void aServerUrlThatHoldsAPasswordNeverReachesTheBrowserInAnError() throws Exception {
         // URI.create and Java's HTTP client quote the whole URL in their messages, and the query
@@ -188,7 +197,7 @@ class ArgoCdAppProviderTest {
             assertTrue(body.contains("ArgoCD server 'default' has a URL that is not valid"), body);
         }
         assertEquals(hudson.util.FormValidation.Kind.ERROR, j.jenkins.getDescriptorByType(ArgoCdServer.DescriptorImpl.class)
-                .doCheckUrl("https://deploy:p4ssword@argocd.example.com").kind, "the settings page should refuse such a URL");
+                .doCheckUrl("https://deploy:p4ssword@argocd.example.com", null).kind, "the settings page should refuse such a URL");
     }
 
     @Test
@@ -213,7 +222,7 @@ class ArgoCdAppProviderTest {
      */
     @Test
     void aBadUrlOnTheSettingsPageGetsTheFormAUrlTakes() {
-        hudson.util.FormValidation bad = j.jenkins.getDescriptorByType(ArgoCdServer.DescriptorImpl.class).doCheckUrl("ht!tp://x y");
+        hudson.util.FormValidation bad = j.jenkins.getDescriptorByType(ArgoCdServer.DescriptorImpl.class).doCheckUrl("ht!tp://x y", null);
         assertEquals(hudson.util.FormValidation.Kind.ERROR, bad.kind);
         assertEquals("Cannot use this URL: it is not a URL; use the form https://argocd.example.com", bad.getMessage());
     }
