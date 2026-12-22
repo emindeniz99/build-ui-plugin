@@ -523,8 +523,10 @@ did not mount and the test failed; with the fixed file served to Chromium
 - Build with Parameters and an `input` step's Proceed ask the controller
   before the page goes away (owner's list 2026-12, item C2; role review
   AUTHOR-1): `POST /build-ui/check` with the job, the parameter and the
-  value answers the errors, at most 20, and the page shows them under the
-  form and moves focus there. There is one validator, the controller's
+  value answers the errors, and the page shows them under the
+  form and moves focus there. The check of a value stops after 20 errors,
+  here and on the submit, and adds "and more": it wrote a text for every
+  wrong entry of a list before (Tested, `SchemaTest`). There is one validator, the controller's
   `Schema`; a copy of it in the browser would drift. The check informs and
   never decides. No answer within 3 s, any other status, or an answer of
   another shape lets the submit go, and so does a second press on the same
@@ -545,6 +547,15 @@ did not mount and the test failed; with the fixed file served to Chromium
     and, on 2.580, its in-page Build dialog work as without it (Tested,
     `e2e/check.spec.mjs`). Abort, leaving the page or closing the dialog
     while the question runs drops the submit it was for.
+  - Once a submit has left, the same form does not go again until the page
+    is left or comes back (review of 2026-12-22). A second click 40 to 80 ms
+    after the first came after the check, the browser posted the form again,
+    and one double click started two builds. No event tells a page that a
+    submit failed or was answered with a download, so the lock also ends
+    after 10 s; a failed POST in core's dialog waits that long too. Abort
+    still works at once, and a submit another script cancels does not lock
+    the form (Tested, `e2e/check.spec.mjs`). A second press after more than
+    10 s without an answer still sends the form twice.
   - The first change of the value marks the errors as old (review of
     2026-12-22): "Jenkins would refuse this value" had stayed under a value
     that was already right. The reasons stay, because there can be several to
@@ -2760,6 +2771,7 @@ files are in `js/e2e/` unless the path says otherwise.
 | The notice and the simpler form while code waits for approval | `js/e2e-secured/approval.spec.mjs`, "while code waits, a form with a schema is drawn from it by the plugin, with the JSON field one click away"; "form code that waits for approval reaches no browser"; "a form that asks a provider for choices asks nothing until an administrator approved the query, code or no code" |
 | The check before the submit, the second press, no answer in 3 seconds | `check.spec.mjs`, "Build says what is wrong with a value and stays on the page"; "an input step's Proceed is checked as well, and its Abort asks nothing"; "pressing Build again on the same value sends it, and the submit's own check decides"; "a check that fails in any way does not hold the submit" |
 | The reasons are marked as old once the value changes | `check.spec.mjs`, "once the value changes, the reasons Build gave are marked as old, politely and without asking Jenkins", in the page and in the sandbox frame |
+| Pressing twice sends the form once | `check.spec.mjs`, "Build pressed twice while the check runs starts one build"; "Build pressed again while the page still waits for the submit's answer starts no second build"; "after a submit that never left the page, or a page the browser kept for Back, Build works again" |
 | The error page, and what comes back after it | `host.spec.mjs`, "after a refused submit Jenkins shows the reason on a page of its own, and the form comes back with what was entered"; "the page keeps a submitted value per job and parameter, and none over 256 KiB"; "a value entered in the JSON field after 5 s comes back after a refused submit, as it was typed"; `UiParameterTest`, the tests on a refusal's page and on Back |
 | The error page of an `input` step | `UiParameterTest.anInputStepRefusalInABrowserIsAPageUnderThePausedBuild`; `GitRefsProviderTest.anInputStepAnsweredFromAPageThatNamesNoJobRefusesARefNothingCanCheck` |
 | *Builds that did not start* | `RefusalsTest.aReaderOfAJobSeesItsRefusalsAndNeverAnotherJobsOrWithoutItemRead`; `RefusalsTest.onlyTheLastFiveStayPerJobAndTheMemoryOverAllJobsIsBounded` |

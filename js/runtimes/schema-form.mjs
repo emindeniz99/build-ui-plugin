@@ -104,7 +104,7 @@ function NumberInput({ id, schema, value, onChange, need, control }) {
 
 // A select over { value, label } choices. unset is what it says while there is no value; a value that is not
 // among the choices stays, marked with `missing`, so the select never shows one value and sends another.
-function Select({ id, control, choices, value, onChange, unset, missing = '', need, describe, busy }) {
+function Select({ id, control, choices, value, onChange, unset, missing = '', need, busy }) {
   const own = useRef();
   const select = control ?? own;
   const wasUnset = useRef(false);
@@ -115,7 +115,7 @@ function Select({ id, control, choices, value, onChange, unset, missing = '', ne
   const index = value === undefined ? 0 : first + all.findIndex((c) => equal(c.value, value));
   // New options leave the browser's own idea of what is selected. Write it only when it differs.
   useLayoutEffect(() => { if (select.current.selectedIndex !== index) select.current.selectedIndex = index; });
-  return html`<select id=${id} ref=${select} ...${need} aria-describedby=${describe} aria-busy=${busy ? 'true' : undefined}
+  return html`<select id=${id} ref=${select} ...${need} aria-busy=${busy ? 'true' : undefined}
     onChange=${(e) => onChange(all[e.currentTarget.selectedIndex - first]?.value)}>
     ${first === 1 && html`<option value="">${unset}</option>`}
     ${all.map((c) => html`<option value=${text(c.value)}>${c.label}</option>`)}
@@ -169,7 +169,7 @@ function readChoices(source, schema, answer) {
 
 // A field whose choices come from ui.query. The controller does not check the value against them (x-git-ref is
 // its own check), and a list can be cut, empty or fail, so a value can always be typed.
-function QueryField({ ui, id, schema, source, value, onChange, required, need, describe, siblings, properties, label }) {
+function QueryField({ ui, id, schema, source, value, onChange, required, need, siblings, properties, label }) {
   const [state, setState] = useState({});
   const [typing, setTyping] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -218,15 +218,14 @@ function QueryField({ ui, id, schema, source, value, onChange, required, need, d
     : empty ? 'The list is empty, so type a value.'
     : cut && !typing ? `${cut} Type a value that is not in it.`
     : wanted && !typing ? `${shown.length} of ${choices.length} match the filter.` : '';
-  const describedBy = `${id}-status ${describe}`;
+  const described = { ...need, 'aria-describedby': `${id}-status ${need['aria-describedby']}` };
   const field = manual
     ? schema.type === 'string'
-      ? html`<input id=${id} ref=${control} ...${need} aria-describedby=${describedBy} value=${value ?? ''} spellcheck=${false}
+      ? html`<input id=${id} ref=${control} ...${described} value=${value ?? ''} spellcheck=${false}
           onInput=${(e) => onChange(e.currentTarget.value || undefined)} />`
-      : html`<${NumberInput} id=${id} control=${control} schema=${schema} value=${value} onChange=${onChange}
-          need=${{ ...need, 'aria-describedby': describedBy }} />`
-    : html`<${Select} id=${id} control=${control} choices=${shown} value=${value} onChange=${onChange} need=${need}
-        describe=${describedBy} busy=${loading} missing=${loading || waitFor ? '' : ' (not in the list)'}
+      : html`<${NumberInput} id=${id} control=${control} schema=${schema} value=${value} onChange=${onChange} need=${described} />`
+    : html`<${Select} id=${id} control=${control} choices=${shown} value=${value} onChange=${onChange} need=${described}
+        busy=${loading} missing=${loading || waitFor ? '' : ' (not in the list)'}
         unset=${waitFor ? `Choose ${titleOf(properties, waitFor)} first` : loading ? 'Loading\u2026' : emptyText(required)} />`;
   return html`${!manual && filtered && html`<input type="search" aria-label=${`Filter ${label}`} placeholder="Filter"
       value=${filter} onInput=${(e) => setFilter(e.currentTarget.value)} />`}
@@ -243,7 +242,6 @@ function Field({ ui, name, schema, value, onChange, required, siblings, properti
   // The input's own aria-required says "required" to a screen reader, so the label's word is for the eye only.
   const label = [schema.title || name, required && html`<span aria-hidden="true"> (required)</span>`];
   const legend = [schema.title || name, required && ' (required)'];
-  const need = required ? { required: true, 'aria-required': 'true' } : {};
   // Unique per field: nested objects may repeat a key, and a label must name its own input.
   const id = useId();
   const source = sourceOf(schema);
@@ -251,19 +249,22 @@ function Field({ ui, name, schema, value, onChange, required, siblings, properti
   const items = schema.type === 'array' && choicesOf(schema.items, siblings);
   // A live region has to be there before its text, so every field that can lose a value has one.
   const said = html`<small id=${`${id}-note`} class="help" role="status">${note}</small>`;
-  const help = [(source || choices || items) && said, schema.description && html`<small class="help">${schema.description}</small>`];
+  const clears = source || choices || items;
+  const help = [clears && said, schema.description && html`<small id=${`${id}-help`} class="help">${schema.description}</small>`];
+  const describe = [clears && `${id}-note`, schema.description && `${id}-help`].filter(Boolean).join(' ') || undefined;
+  const need = { 'aria-describedby': describe, ...(required && { required: true, 'aria-required': 'true' }) };
   if (source) {
     return html`<label for=${id}>${label}</label>
       <${QueryField} ui=${ui} id=${id} schema=${schema} source=${source} value=${value} onChange=${onChange} required=${required} need=${need}
-        describe=${`${id}-note`} siblings=${siblings} properties=${properties} label=${schema.title || name} />${help}`;
+        siblings=${siblings} properties=${properties} label=${schema.title || name} />${help}`;
   }
   if (choices) {
     return html`<label for=${id}>${label}</label>
-      <${Select} id=${id} choices=${choices} value=${value} onChange=${onChange} need=${need} describe=${`${id}-note`}
+      <${Select} id=${id} choices=${choices} value=${value} onChange=${onChange} need=${need}
         unset=${choices.length ? emptyText(required) : nothingYet(schema.oneOf, siblings, properties)} />${help}`;
   }
   if (schema.type === 'boolean') {
-    return html`<label><input id=${id} type="checkbox" checked=${!!value}
+    return html`<label><input id=${id} type="checkbox" aria-describedby=${describe} checked=${!!value}
       onChange=${(e) => onChange(e.currentTarget.checked)} /> ${schema.title || name}</label>${help}`;
   }
   if (schema.type === 'number' || schema.type === 'integer') {
@@ -273,14 +274,14 @@ function Field({ ui, name, schema, value, onChange, required, siblings, properti
   if (items) {
     const selected = Array.isArray(value) ? value : [];
     const has = (list, c) => list.some((v) => equal(v, c.value));
-    return html`<fieldset id=${id}><legend>${legend}</legend>
+    return html`<fieldset id=${id} aria-describedby=${describe}><legend>${legend}</legend>
       ${items.map((c) => html`<label class="choice" key=${text(c.value)}><input type="checkbox" value=${text(c.value)} checked=${has(selected, c)}
         onChange=${(e) => onChange(items.filter((o) => (o === c ? e.currentTarget.checked : has(selected, o))).map((o) => o.value))} /> ${c.label}</label>`)}
       ${items.length === 0 && html`<span>${nothingYet(schema.items.oneOf, siblings, properties)}</span>`}
       ${help}</fieldset>`;
   }
   if (schema.type === 'object') {
-    return html`<fieldset id=${id}><legend>${legend}</legend>
+    return html`<fieldset id=${id} aria-describedby=${describe}><legend>${legend}</legend>
       <${ObjectFields} ui=${ui} schema=${schema} value=${value || {}}
         onChange=${(next) => onChange(!required && Object.keys(next).length === 0 ? undefined : next)} />${help}</fieldset>`;
   }

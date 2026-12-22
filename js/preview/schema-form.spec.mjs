@@ -272,3 +272,34 @@ test('a boolean that may only be true starts unset, without a note about a value
   await field(page, 'I agree').selectOption('true');
   await accepted(page);
 });
+
+test('a description is read out with its field, for each kind of field and for a group', async ({ page }) => {
+  const tag = { type: 'string', 'x-enum-from': { query: 'tags', items: '/tags' } };
+  const properties = {
+    name: { type: 'string', title: 'Name', description: 'Lower case.' },
+    notes: { type: 'string', title: 'Notes', description: 'For the log.', 'x-widget': 'textarea' },
+    replicas: { type: 'integer', title: 'Replicas', description: 'One per zone.' },
+    dryRun: { type: 'boolean', title: 'Dry run', description: 'Changes nothing.' },
+    environment: { ...environment, description: 'Where it goes.' },
+    tag: { ...tag, title: 'Tag', description: 'Newest first.' },
+    typed: { ...tag, title: 'Typed', description: 'Type one.', 'x-enum-from': { query: 'none', items: '/tags' } },
+    zones: { type: 'array', title: 'Zones', description: 'At least one.', items: { enum: ['a', 'b'] } },
+    limits: { type: 'object', title: 'Limits', description: 'Per container.', properties: { cpu: { type: 'number', title: 'CPU' } } },
+  };
+  await open(page, { schema: { type: 'object', properties }, data: { tags: { tags: ['v1'] }, none: { tags: [] } } });
+  for (const name of ['Name', 'Notes', 'Environment', 'Tag']) {
+    await expect(field(page, name)).toHaveAccessibleDescription(properties[name.toLowerCase()].description);
+  }
+  await expect(page.getByRole('spinbutton', { name: 'Replicas' })).toHaveAccessibleDescription('One per zone.');
+  await expect(page.getByRole('checkbox', { name: 'Dry run' })).toHaveAccessibleDescription('Changes nothing.');
+  await expect(field(page, 'Typed')).toHaveAccessibleDescription('The list is empty, so type a value. Type one.');
+  // Swapping the list for the typed input keeps it.
+  await page.getByRole('button', { name: 'Type a value for Tag' }).click();
+  await expect(page.getByRole('textbox', { name: 'Tag', exact: true })).toHaveAccessibleDescription('Newest first.');
+  for (const [name, text] of [['Zones', 'At least one.'], ['Limits', 'Per container.']]) {
+    await expect(page.getByRole('group', { name })).toHaveAccessibleDescription(text);
+  }
+  // A field without one says nothing, and points at nothing.
+  await expect(page.getByRole('spinbutton', { name: 'CPU' })).not.toHaveAttribute('aria-describedby');
+  await accessible(page);
+});

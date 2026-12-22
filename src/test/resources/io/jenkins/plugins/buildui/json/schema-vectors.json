@@ -2,6 +2,29 @@
   "about": "Run by SchemaTest (the controller) and js/test/schema-vectors.test.mjs (the checker and the preview), so both say the same. 'values': each value against its schema and the errors it gets, in order. 'refused': schemas that must fail when the job is configured, each with one mistake, and the whole message.",
   "values": [
     {
+      "name": "a value with more than 20 errors gets the first 20 and a last line that says so",
+      "schema": { "items": { "type": "string" } },
+      "cases": [
+        { "value": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "errors": ["/0: expected string, got number", "/1: expected string, got number", "/2: expected string, got number", "/3: expected string, got number", "/4: expected string, got number", "/5: expected string, got number", "/6: expected string, got number", "/7: expected string, got number", "/8: expected string, got number", "/9: expected string, got number", "/10: expected string, got number", "/11: expected string, got number", "/12: expected string, got number", "/13: expected string, got number", "/14: expected string, got number", "/15: expected string, got number", "/16: expected string, got number", "/17: expected string, got number", "/18: expected string, got number", "/19: expected string, got number"] },
+        { "value": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "errors": ["/0: expected string, got number", "/1: expected string, got number", "/2: expected string, got number", "/3: expected string, got number", "/4: expected string, got number", "/5: expected string, got number", "/6: expected string, got number", "/7: expected string, got number", "/8: expected string, got number", "/9: expected string, got number", "/10: expected string, got number", "/11: expected string, got number", "/12: expected string, got number", "/13: expected string, got number", "/14: expected string, got number", "/15: expected string, got number", "/16: expected string, got number", "/17: expected string, got number", "/18: expected string, got number", "/19: expected string, got number", "and more"] }
+      ]
+    },
+    {
+      "name": "missing, unknown and nested properties count towards the same 20 errors",
+      "schema": { "required": ["p00", "p01", "p02", "p03", "p04", "p05", "p06", "p07", "p08", "p09", "p10", "p11", "p12", "p13", "p14", "p15", "p16", "p17", "p18", "p19", "p20", "p21"], "additionalProperties": false, "properties": { "a": { "items": { "type": "string" } }, "b": { "items": { "type": "string" } } } },
+      "cases": [
+        { "value": {}, "errors": ["/p00: is required", "/p01: is required", "/p02: is required", "/p03: is required", "/p04: is required", "/p05: is required", "/p06: is required", "/p07: is required", "/p08: is required", "/p09: is required", "/p10: is required", "/p11: is required", "/p12: is required", "/p13: is required", "/p14: is required", "/p15: is required", "/p16: is required", "/p17: is required", "/p18: is required", "/p19: is required", "and more"] },
+        { "value": {"p00": 1, "p01": 1, "p02": 1, "p03": 1, "p04": 1, "p05": 1, "p06": 1, "p07": 1, "p08": 1, "p09": 1, "p10": 1, "p11": 1, "p12": 1, "p13": 1, "p14": 1, "p15": 1, "p16": 1, "p17": 1, "p18": 1, "p19": 1, "p20": 1, "p21": 1}, "errors": ["/p00: no value is allowed here", "/p01: no value is allowed here", "/p02: no value is allowed here", "/p03: no value is allowed here", "/p04: no value is allowed here", "/p05: no value is allowed here", "/p06: no value is allowed here", "/p07: no value is allowed here", "/p08: no value is allowed here", "/p09: no value is allowed here", "/p10: no value is allowed here", "/p11: no value is allowed here", "/p12: no value is allowed here", "/p13: no value is allowed here", "/p14: no value is allowed here", "/p15: no value is allowed here", "/p16: no value is allowed here", "/p17: no value is allowed here", "/p18: no value is allowed here", "/p19: no value is allowed here", "and more"] }
+      ]
+    },
+    {
+      "name": "a list that is not full goes on with the next property",
+      "schema": { "properties": { "a": { "items": { "type": "string" } }, "b": { "items": { "type": "string" } } } },
+      "cases": [
+        { "value": {"a": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "b": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]}, "errors": ["/a/0: expected string, got number", "/a/1: expected string, got number", "/a/2: expected string, got number", "/a/3: expected string, got number", "/a/4: expected string, got number", "/a/5: expected string, got number", "/a/6: expected string, got number", "/a/7: expected string, got number", "/a/8: expected string, got number", "/a/9: expected string, got number", "/a/10: expected string, got number", "/a/11: expected string, got number", "/b/0: expected string, got number", "/b/1: expected string, got number", "/b/2: expected string, got number", "/b/3: expected string, got number", "/b/4: expected string, got number", "/b/5: expected string, got number", "/b/6: expected string, got number", "/b/7: expected string, got number", "and more"] }
+      ]
+    },
+    {
       "name": "types, and a mismatch stops the checks below it",
       "schema": {
         "type": "object",

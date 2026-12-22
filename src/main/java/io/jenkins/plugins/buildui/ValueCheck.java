@@ -8,7 +8,6 @@ import hudson.model.Job;
 import hudson.model.ParametersDefinitionProperty;
 import hudson.model.Run;
 import java.lang.reflect.InvocationTargetException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -26,9 +25,6 @@ import org.springframework.security.access.AccessDeniedException;
 final class ValueCheck {
 
     private static final Logger LOGGER = Logger.getLogger(ValueCheck.class.getName());
-
-    /** A person fixes a few at a time; a value can have a thousand. */
-    static final int MAX_ERRORS = 20;
 
     private ValueCheck() {}
 
@@ -53,13 +49,7 @@ final class ValueCheck {
         }
         for (Object definition : definitions) {
             if (definition instanceof UiParameterDefinition ui && ui.getName().equals(parameter)) {
-                List<String> errors = ui.schemaErrorsFor(value, input == null ? found : null);
-                if (errors.size() <= MAX_ERRORS) {
-                    return errors;
-                }
-                List<String> first = new ArrayList<>(errors.subList(0, MAX_ERRORS));
-                first.add("and " + (errors.size() - MAX_ERRORS) + " more");
-                return first;
+                return ui.schemaErrorsFor(value, input == null ? found : null);
             }
         }
         return null;

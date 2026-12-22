@@ -507,7 +507,7 @@ export function parseJson(field, text, report) {
  */
 function checkDefault(schema, value, name, report) {
   // checkSchema already reports a pattern that JavaScript cannot compile.
-  const messages = validate(schema, value === undefined ? {} : value)
+  const messages = validate(schema, value === undefined ? {} : value, Infinity)
     .filter((m) => !m.includes('does not compile as a JavaScript regular expression'));
   if (messages.length === 0) return;
   // The controller runs pattern as a Java regular expression, so a miss found here may not be one there.

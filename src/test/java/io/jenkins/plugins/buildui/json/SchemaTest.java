@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.DynamicTest.dynamicTest;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,6 +46,25 @@ class SchemaTest {
                 assertEquals(texts(c.get("errors")), schema.validate(c.get("value")), c.get("value")::toString);
             }
         }));
+    }
+
+    /** A value can be megabytes, and each error is a text of its own. */
+    @Test
+    void stopsReadingAValueOnceItHasTheErrorsItReports() {
+        int[] read = {0};
+        ArrayNode value = new ArrayNode(JsonNodeFactory.instance) {
+            @Override
+            public JsonNode get(int index) {
+                read[0]++;
+                return super.get(index);
+            }
+        };
+        for (int i = 0; i < 10_000; i++) {
+            value.add(i);
+        }
+        List<String> errors = Schema.compile(Json.parse("{\"items\":{\"type\":\"string\"}}", "schema")).validate(value);
+        assertEquals(Schema.MAX_ERRORS + 1, errors.size());
+        assertTrue(read[0] <= Schema.MAX_ERRORS + 1, "read " + read[0] + " items");
     }
 
     @TestFactory

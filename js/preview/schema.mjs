@@ -85,8 +85,14 @@ function compile(pattern) {
   return null;
 }
 
-/** `siblings` is the object that holds the property `v` belongs to (an array's items look at the array's), or undefined. */
-function check(s, v, at, errors, siblings) {
+/** How many errors the controller reports of one value. */
+const MAX_ERRORS = 20;
+
+/**
+ * Stops once there are more than `limit` errors. `siblings` is the object that holds the property `v` belongs to (an
+ * array's items look at the array's), or undefined.
+ */
+function check(s, v, at, errors, limit, siblings) {
   if (typeof s === 'boolean') {
     if (!s) errors.push(`${where(at)}no value is allowed here`);
     return;
@@ -127,7 +133,7 @@ function check(s, v, at, errors, siblings) {
       const dup = v.find((item, i) => v.slice(0, i).some((seen) => equal(seen, item)));
       if (dup !== undefined) errors.push(`${where(at)}has duplicate item ${JSON.stringify(dup)}`);
     }
-    if ('items' in s) v.forEach((item, i) => check(s.items, item, `${at}/${i}`, errors, siblings));
+    if ('items' in s) for (let i = 0; i < v.length && errors.length <= limit; i++) check(s.items, v[i], `${at}/${i}`, errors, limit, siblings);
   }
   if (isObject(v)) {
     const size = Object.keys(v).length;
@@ -135,6 +141,7 @@ function check(s, v, at, errors, siblings) {
     if ('maxProperties' in s && size > int(s.maxProperties)) errors.push(`${where(at)}must have at most ${count(s.maxProperties, 'property', 'properties')}`);
     const props = isObject(s.properties) ? s.properties : {};
     for (const name of s.required ?? []) {
+      if (errors.length > limit) break;
       // A property whose x-show-if fails is hidden, so nobody could have given it.
       if (Object.hasOwn(v, name) || (Object.hasOwn(props, name) && isObject(props[name]) && !holds(props[name]['x-show-if'], v))) continue;
       // At the missing property's own pointer, named by its title where it has one, as the controller words it.
@@ -142,9 +149,10 @@ function check(s, v, at, errors, siblings) {
       errors.push(`${where(childOf(at, name))}${typeof title === 'string' && title !== '' ? `${title} is required` : 'is required'}`);
     }
     for (const [key, child] of Object.entries(v)) {
+      if (errors.length > limit) break;
       const pointer = childOf(at, key);
-      if (Object.hasOwn(props, key)) check(props[key], child, pointer, errors, v);
-      else if ('additionalProperties' in s) check(s.additionalProperties, child, pointer, errors);
+      if (Object.hasOwn(props, key)) check(props[key], child, pointer, errors, limit, v);
+      else if ('additionalProperties' in s) check(s.additionalProperties, child, pointer, errors, limit);
     }
   }
 }
@@ -154,10 +162,11 @@ function check(s, v, at, errors, siblings) {
  * checkSchema reports the ones it refuses). Returns one message per
  * violation, each prefixed with a JSON Pointer (of the missing property for
  * `required`), in the controller's order except for integer-like property
- * names, which come first (see the top of this file).
+ * names, which come first (see the top of this file). After `limit` errors it
+ * stops and ends the list with "and more", as the controller does after 20.
  */
-export function validate(schema, value) {
+export function validate(schema, value, limit = MAX_ERRORS) {
   const errors = [];
-  check(schema, value, '', errors);
-  return errors;
+  check(schema, value, '', errors, limit);
+  return errors.length > limit ? [...errors.slice(0, limit), 'and more'] : errors;
 }
