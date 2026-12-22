@@ -432,7 +432,8 @@ Its `html` may hold the whole panel, split by the same rules as a
 single-file form.
 `ui.job` is the build's job; `ui.schema` is `null`, because a panel has no
 schema. When a panel's code fails, the page says "This panel could not
-load; its data is shown below." and shows `data` as indented JSON text.
+load.", why, and "Its data is shown below.", and shows `data` as indented JSON
+text.
 Each call stores its panel in the build's `build.xml`. The panels of one
 build hold at most 1 MiB together (titles, code and data); a call that would
 go over it fails the build, so a loop cannot fill the controller's disk.
