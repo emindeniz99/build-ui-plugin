@@ -294,7 +294,7 @@ send no value take the same path. Only the timer was run for this page.
 
 | Path | You sent a value the schema refuses | You sent no value and `defaultJson` fails the schema |
 |---|---|---|
-| *Build with Parameters* form | HTTP 400, a Jenkins page with the reason | does not apply: the form always sends a value |
+| *Build with Parameters* form | The page shows the reasons and sends nothing; when the value is sent all the same, HTTP 400 and a Jenkins page with the reason | does not apply: the form always sends a value |
 | `curl` to `buildWithParameters` | HTTP 400, `Invalid value for parameter '<name>': <reasons>` as plain text | HTTP 302 to the job page, no build. The job page lists the refusal, and the system log has one line |
 | `build` step | The calling build fails. Its log holds `InvalidValueException: Invalid value for parameter '<name>': <reasons>` | The calling build fails with `ERROR: Failed to trigger build of <job>`. The reason is on the page of `<job>` and in the system log |
 | Jenkins CLI `build -p` | `ERROR: Invalid value for parameter '<name>': <reasons>`, exit code 3 | `ERROR: Build scheduling Refused by an extension, hence not in Queue.`, exit code 4 |

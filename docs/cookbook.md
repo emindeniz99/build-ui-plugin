@@ -223,9 +223,10 @@ uiParameter(
   defaultJson: '{"environment": "staging"}')
 ```
 
-When someone presses Build for production without a ticket, Jenkins answers
-HTTP 400 with `Invalid value for parameter 'DEPLOY': /ticket: Change ticket is
-required; /confirm: must be true`.
+When someone presses Build for production without a ticket, the page shows
+`/ticket: Change ticket is required` and `/confirm: must be true` under the
+form and sends nothing. A caller without the page, such as
+`buildWithParameters`, gets HTTP 400 with the same reasons.
 
 `"const": true` makes a box that has to be ticked. A field that stays visible
 while it is optional is not covered: hide it, as here, or check it in the
