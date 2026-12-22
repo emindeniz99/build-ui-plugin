@@ -91,6 +91,36 @@ test('a field that takes focus is not under Jenkins\'s sticky Build bar', async 
   expect(await tapBuild(page, request, 'mobile-sticky')).toContain('CFG={"last":"typed"}');
 });
 
+for (const sandbox of [false, true]) {
+  test(`the host alone scrolls a focused field clear of the Build bar, ${sandbox ? 'in a sandbox frame' : 'in the page'}`, async ({ page, request }) => {
+    const name = `mobile-clear-${sandbox}`;
+    await pipelineJob(request, name, `
+      pipeline { agent none
+        parameters { uiParameter(name: 'CFG', sandbox: ${sandbox}, runtime: 'none', module: '''export default function mount({ root }) {
+          root.innerHTML = Array.from({ length: 40 }, (_, i) => '<p><label>Field ' + i + ' <input></label></p>').join('')
+        }''') }
+        stages { stage('s') { steps { echo 'x' } } } }`);
+    await build(request, name);
+    // On this screen the form starts below the window and the bar moves; on the Pixel 7 and the iPad it does not.
+    await page.setViewportSize({ width: 393, height: 659 });
+    await page.goto(`job/${name}/build?delay=0sec`);
+    const field = (sandbox ? page.frameLocator('.build-ui-root iframe') : page.locator('.build-ui-root')).getByLabel('Field 30', { exact: true });
+    await expect(field).toBeVisible();
+    const top = () => page.locator('#bottom-sticker').evaluate((bar) => bar.getBoundingClientRect().top);
+    const before = await top();
+    if (sandbox) {
+      // The page can learn that the frame has focus only after the frame's message, as here on its first look.
+      await page.locator('.build-ui-root').evaluate(({ shadowRoot }) => Object.defineProperty(shadowRoot, 'activeElement',
+        { configurable: true, get() { delete shadowRoot.activeElement; return null; } }));
+    }
+    // Chromium scrolls a focused field into view by itself and would hide a host that scrolls too little.
+    await field.evaluate((input) => input.focus({ preventScroll: true }));
+    const covered = async () => { const f = await field.boundingBox(); return f.y < 0 || f.y + f.height > await top(); };
+    await expect.poll(covered, 'the field is off the screen or under the Build bar').toBe(false);
+    expect(before - await top(), 'the bar did not move, so measuring once would do').toBeGreaterThan(16);
+  });
+}
+
 test('a sandboxed form takes taps inside its frame and fits the screen', async ({ page, request }) => {
   await pipelineJob(request, 'mobile-sandbox', `
     pipeline { agent none

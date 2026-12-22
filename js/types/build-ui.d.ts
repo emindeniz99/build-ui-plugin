@@ -160,7 +160,10 @@ export interface Ui<V = any> {
    * leaves the value as it was; pass `null` or `{}` for an empty value. Does nothing once `signal` has fired.
    */
   setValue(next: V): void;
-  /** Calls a data provider on the controller as the current user; rejects with the provider's error message. */
+  /**
+   * Calls a data provider on the controller as the current user. Rejects with an Error whose message is for the
+   * person at the form (the provider's own reason, where it gave one) and whose cause is the technical line.
+   */
   query<P extends keyof Providers>(provider: P, ...rest: {} extends Providers[P]['args']
     ? [args?: Providers[P]['args'], options?: QueryOptions]
     : [args: Providers[P]['args'], options?: QueryOptions]): Promise<Providers[P]['answer']>;

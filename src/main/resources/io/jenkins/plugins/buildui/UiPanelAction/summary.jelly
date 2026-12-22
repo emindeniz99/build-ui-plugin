@@ -11,7 +11,13 @@
       <h2>${it.title}</h2>
       <j:choose>
         <j:when test="${!it.runtimeAllowed}">
-          <p class="build-ui-pending">${%The runtime of this panel needs eval, which an administrator has not allowed under Manage Jenkins » System » Build UI.} <code>runtime: ${it.runtime}</code></p>
+          <div class="build-ui-pending jenkins-alert">
+            <strong>${%This Jenkins does not let a panel of this kind run.}</strong> ${%Its data is shown below.}
+            <details>
+              <summary>${%Technical details}</summary>
+              ${%The runtime of this panel needs eval, which an administrator has not allowed under Manage Jenkins » System » Build UI.} <code>runtime: ${it.runtime}</code>
+            </details>
+          </div>
           <pre class="build-ui-value">${it.data}</pre>
         </j:when>
         <j:when test="${it.approved}">
@@ -30,7 +36,13 @@
           <script type="module" src="${resURL}/plugin/build-ui/host.js"/>
         </j:when>
         <j:otherwise>
-          <p class="build-ui-pending">${%The code of this panel waits for approval by an administrator under In-process Script Approval.}</p>
+          <div class="build-ui-pending jenkins-alert">
+            <strong>${%The code of this panel waits for approval by an administrator.}</strong> ${%Its data is shown below.}
+            <j:choose>
+              <j:when test="${h.hasPermission(app.ADMINISTER)}"><a href="${rootURL}/manage/scriptApproval/">${%Review the code}</a></j:when>
+              <j:otherwise>${%To see the panel, ask a Jenkins administrator to approve it under Manage Jenkins » In-process Script Approval.}</j:otherwise>
+            </j:choose>
+          </div>
           <pre class="build-ui-value">${it.data}</pre>
         </j:otherwise>
       </j:choose>

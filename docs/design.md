@@ -95,10 +95,22 @@ Lifecycle rules:
    page, and `test/host.test.mjs`, which runs `makeUi` and `watch` from
    `host.js` and `start` and `watch` from the boot script in Node, since the
    button removes the frame and a `mount` there never returns).
-4. If `mount` throws or rejects, the host shows the error and the JSON
+4. If `mount` throws or rejects, the host shows a message and the JSON
    textarea, so the user can still start a build. The browser does not check
-   that JSON: the controller checks it against the schema when the build is
-   submitted and answers 400 with the errors. A panel has nothing to
+   that JSON: the controller does (section 5). The message speaks to the
+   person who starts the build: what happened and what they can do now. The
+   error's own text is for the form's author and waits in a closed
+   `<details>`, set as text (owner's list 2026-12, item C1c; role review
+   UX-2). A form whose own code failed says so and sends the person to
+   whoever maintains the job. A request that failed says what the status
+   means for them: sign in again or a missing permission (401, 403, or a
+   login page where JSON should be), gone (404), busy (408, 429, 502, 503,
+   504), an error in Jenkins (other 5xx), or no answer. The rejected
+   `ui.query` carries that sentence as its `message`, because forms print
+   it, and the technical line as its `cause`; a reason Jenkins gave as JSON
+   still comes first. Only the person's part is `role="alert"`, so a screen
+   reader does not read a stack of code words (Tested,
+   `e2e/messages.spec.mjs`, on the page and in the frame). A panel has nothing to
    submit, so the host shows its data as indented text in a `<pre>` that
    carries the panel's title as its name, and leaves the read-only
    textarea hidden (Tested, `e2e/host.spec.mjs`).
@@ -270,10 +282,11 @@ Lifecycle rules:
    below the window, and the bar then sticks 34 px higher than it sat
    (Measured 2026-12-22 on an emulated iPhone 15, Jenkins 2.541.1).
    It listens on the shadow root, because focus that moves inside it fires
-   no `focusin` on the host, which stays focused. It skips a sandboxed
-   frame (one tall element) and a focus that does not match
-   `:focus-visible` (a scroll under the pointer can lose a mouse click)
-   (Tested, `e2e/accessibility.spec.mjs`, in three engines).
+   no `focusin` on the host, which stays focused. A sandboxed frame reports
+   its focused field itself (section 13, mechanism 9). It skips a focus
+   that does not match `:focus-visible` (a scroll under the pointer can lose
+   a mouse click) (Tested, `e2e/accessibility.spec.mjs`, in three engines,
+   and `e2e/mobile.spec.mjs`).
 
 Authoring rule (Tested): `js/scripts/check.mjs` reports `import` statements in
 job code as errors. That is a dependency policy, not a security control; code
@@ -487,6 +500,43 @@ did not mount and the test failed; with the fixed file served to Chromium
   value: the form and `buildWithParameters` answer 400 with the reason, the
   `build` step fails with it, and `QueueGuard` (a `QueueDecisionHandler`)
   refuses to queue a hand-built invalid `ParametersAction`.
+- Build with Parameters and an `input` step's Proceed ask the controller
+  before the page goes away (owner's list 2026-12, item C2; role review
+  AUTHOR-1): `POST /build-ui/check` with the job, the parameter and the
+  value answers the errors, at most 20, and the page shows them under the
+  form and moves focus there. There is one validator, the controller's
+  `Schema`; a copy of it in the browser would drift. The check informs and
+  never decides. No answer within 3 s, any other status, or an answer of
+  another shape lets the submit go, and so does a second press on the same
+  value, so a wrong check locks nobody out. The submit is then checked as
+  if the question had not been asked.
+  - It asks for what the submit asks for: Item/Build on the job, and for an
+    `input` step the step's own rule (`preSubmissionCheck`: who may answer
+    it). The Input Step plugin is not a dependency, so `ValueCheck` calls
+    three of its public methods by name; `ValueCheckTest` fails if a
+    version renames one, and a Jenkins with that version submits as before.
+    Rejected: an optional dependency, which makes Jenkins refuse to load
+    build-ui next to an older Input Step plugin.
+  - It takes no schema from the caller, only the stored definition, and
+    does no `x-git-ref` lookup, so it costs less than the submit it
+    precedes and has no limit of its own (Tested, `ValueCheckTest`).
+  - The host holds the submit in the capture phase and submits again with
+    the same button when nothing is wrong, so core's crumb, its form JSON
+    and, on 2.580, its in-page Build dialog work as without it (Tested,
+    `e2e/check.spec.mjs`). Abort, leaving the page or closing the dialog
+    while the question runs drops the submit it was for.
+  - A form with another address (Rebuild's page) is not asked about.
+    Neither is a value over 256 KiB, nor a form drawn without a job, as in
+    the dialog of 2.541's *New job page* experiment: the submit goes on
+    alone. The host submits again from a new task, because `requestSubmit`
+    does nothing while the first `submit` event is still being fired
+    (Tested, `e2e/check.spec.mjs`; CI found it in that dialog, where Build
+    started nothing).
+  - Not built: `ui.validate(value)` for modules. Once released, a `ui`
+    field stays for good (section 11), and no form needs it yet: the author
+    sees the same errors live in the preview (section 15), the person sees
+    them on Build. Adding it later breaks nothing. Revisit when a form
+    wants to place an error next to its own field before Build.
 - The 400 has two shapes (Tested). A request whose `Accept` header names
   `text/html` is a browser: `InvalidValueException` forwards it to core's
   `error` view under the job, or under the run for an `input` step, as
@@ -962,8 +1012,6 @@ JenkinsRule tests, 8 browser tests).
   that, report-only too), so the sandbox still would not stop code sending
   data out; it would also need a second policy for `alpine3` and `vue3`,
   which need eval. Revisit when browsers can block WebRTC in a frame.
-- Live theme changes in a sandboxed frame: the host copies the theme once,
-  when the frame loads.
 - A release. The `build` job of `release.yml` ran as a rehearsal on a branch
   (run 51132402319, 2026-12-22): it built `build-ui.hpi` 0.1.0 and installed
   it on clean 2.541.1 and 2.580.3 controllers. The `publish` job, which needs
@@ -1001,7 +1049,7 @@ LTS line and the next one. Every raise goes in `CHANGELOG.md`.
 Size budgets (gzip): host 32 KB, sandbox boot script 8 KB, `preact11-htm3`
 8 KB, `schema-form` 12 KB, `alpine3-csp` 25 KB, `alpine3` 21 KB, `vue3` 72 KB.
 `pnpm vendor:check` fails past a budget, so growth past it is a decision
-taken in the commit that raises it. Today: 6.1, 2.5, 6.7, 10.6, 23.4, 19.5 and 67.0 KB
+taken in the commit that raises it. Today: 10.2, 3.3, 6.7, 10.6, 23.4, 19.5 and 67.0 KB
 (Preact 11.3.0, Vue 3.5.47 and Alpine 3.17.6).
 
 The host's and the boot script's budgets are a guard against a library
@@ -1169,11 +1217,39 @@ covers the browser side: Chromium, Firefox and WebKit on Jenkins 2.541.1 and
 7. The frame sends `setValue` (a JSON string; the host writes the textarea),
    `query` (the host runs the same `ui.query` fetch with the viewer's session
    and answers on the port), `height` (from a `ResizeObserver`; the host sets
-   the iframe height, at most 10 000 px), `mounted` and `error`. An error, or
-   no `mounted` within 30 s, shows the usual error and JSON textarea.
+   the iframe height, at most 10 000 px), `started`, `focus`, `mounted` and
+   `error`. An error, or no `mounted` within 30 s, shows the usual message
+   and JSON textarea. The frame's text goes only into the message's closed
+   details, because the frame's code must not speak for Jenkins on the page.
+   When no `started` came 2 s after `load`, the host asks for the boot
+   script itself, without credentials as the frame does, and an answer that
+   is not the script ends the wait with the URL and the status in the
+   details (DEVOPS-7; Tested, `e2e/messages.spec.mjs`).
 8. The theme is every custom property computed on the form's root element
    plus its `color`, `font-family`, `font-size`, `line-height` and
-   `color-scheme`; the frame sets them on its `<html>`.
+   `color-scheme`; the frame sets them on its `<html>`. The host sends it
+   again when `data-theme` on the page's `<html>` changes, which is what the
+   Theme Manager plugin's picker does on an open page, and when
+   `prefers-color-scheme` does, for a theme that follows the system. The
+   frame removes what the new theme does not define (Tested,
+   `e2e/sandbox.spec.mjs`).
+9. When a field in the frame takes keyboard focus, the boot script sends its
+   top and bottom, and the host scrolls it clear of the sticky Build bar and
+   header, measured twice as on the page (section 2, rule 9). Before, tabbing through 40 fields at 1280x720
+   in Chromium left 12 covered. The frame is not trusted with this: the host
+   scrolls only to a place inside the frame, only while the frame has the
+   page's focus, and only as far as the bar or the header covers that
+   place. It looks a second time after 50 ms, because the frame's
+   message can overtake the news that the frame has focus (Measured: by
+   4 ms, in 4 of 40 page loads, Chromium). It never moves focus (Tested, `e2e/sandbox.spec.mjs`, honest
+   and hostile, and `e2e/mobile.spec.mjs`). What is left, code that shifts the page over its own frame
+   while the user works in it, the browser gives a frame anyway: in
+   Chromium `scrollIntoView()` in a sandboxed `srcdoc` frame scrolled the
+   page around it, with focus outside the frame and no user input (Measured,
+   Playwright's Chromium 1243, 2026-12-22). Not used:
+   `navigator.userActivation` as a further condition. It would end the help
+   for whoever reads for some seconds before the next Tab in a browser that
+   does not count Tab as activation.
 
 ### Measured (Chromium, Playwright 1.56.1, Jenkins 2.541.1, 2026-10-23)
 
@@ -1281,14 +1357,6 @@ in `script-src` instead of `'self'`, and the same markup as `srcdoc`.
   test passes in all three engines, so their computed styles list custom
   properties.
 - Every frame costs a request to the protected endpoint and one per script.
-- A field that takes focus inside the frame can end under Jenkins's sticky
-  Build bar. `scroll-margin-block` in `jenkins-look.css` keeps a focused
-  field clear of the bar for a form in the page and has no effect across the
-  frame: tabbing through 40 fields at 1280x720 in Chromium (Playwright
-  1.65.2, 2026-12-10) left 12 of them covered in the frame, with the rule
-  and without it, and none in the page with it. A fix needs the frame to
-  tell the page where focus is, which is a change to `boot.js` and
-  `host.js`.
 
 ## 14. Forms from the repository and single-file forms (Tested)
 

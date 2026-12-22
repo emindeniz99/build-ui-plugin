@@ -38,30 +38,43 @@ not confirmed).
 
 ## When the form fails
 
-In every case below the JSON field appears, so you can still start the build.
+In every case below the JSON field appears, so you can still start the build:
+"You can still go on without the form: edit the value below, which is JSON."
+The message starts with what happened and what you can do. *Technical details*
+opens the text the form's author needs; copy it when you ask them for help
+[`js/e2e/messages.spec.mjs`, "a form that throws tells the person what they
+can do and keeps the code's words behind Technical details"].
 
-- The form's code did not arrive or threw an error. The page says "This form
-  could not load, so edit the JSON value below instead." and the error
-  [`js/e2e/host.spec.mjs`, the same test; `js/e2e/build-ui.spec.mjs`, "a
-  module that throws shows the error and the JSON textarea still builds"].
-- A sandboxed form whose frame has not started after 30 seconds fails the
-  same way, with "the sandboxed form did not start within 30 s". Not tested.
-- Jenkins could not read a form kept in the repository (`formFrom`). The page
-  says "This form could not be read, so enter the value as JSON." and the
-  reason [`js/e2e/accessibility.spec.mjs`, "a form that cannot be read shows
-  its notice and a named JSON field"].
-- The form needs a runtime that uses eval. Where an administrator has not
-  allowed such runtimes, the page says so and shows the field
+- "This form could not load. The form itself has an error." Reload the page
+  once; if that does not help, tell whoever maintains the job.
+- "This form could not load." and a reason from the way to Jenkins: you may
+  have to sign in again, you may lack a permission, Jenkins is busy, or
+  Jenkins did not answer. Reload the page to try again
+  [`js/e2e/messages.spec.mjs`, "a query that fails is told in the person's
+  words, by what went wrong"; "a module that does not arrive names its whole
+  URL in the details, and says why it can be"].
+- "A part of the form did not arrive." A sandboxed form's frame could not
+  load a file, most likely because a login page in front of Jenkins refused
+  it. Reload once, then tell a Jenkins administrator; the details name the
+  URL [`js/e2e/messages.spec.mjs`, "a sandbox frame whose script a proxy
+  refuses says so within seconds and names the URL"]. A frame that has not
+  started after 30 seconds for another reason fails as a form with an error
+  does. Not tested.
+- "This form could not be read." Jenkins could not read a form kept in the
+  repository (`formFrom`); the details hold the reason
+  [`js/e2e/accessibility.spec.mjs`, "a form that cannot be read shows its
+  notice and a named JSON field"].
+- "This Jenkins does not let a form of this kind run." The form needs a
+  runtime that uses eval, and an administrator has not allowed those
   [`js/e2e/runtimes.spec.mjs`, "an eval runtime is blocked while the admin
-  setting is off"]. Where they are allowed and Jenkins enforces its Content
-  Security Policy, the page says the policy blocks the runtime
+  setting is off"], or Jenkins's Content Security Policy blocks it
   [`js/e2e/runtimes.spec.mjs`, "an allowed eval runtime under enforced CSP
   shows a clear error"].
 
 A form can also load fine and fail to fill a list, such as branches or the
 job's last builds. Jenkins then gives the form a reason, and the form decides
-how to show it; the examples say "Could not load". Two reasons come from
-Jenkins itself: "Jenkins is busy loading data for other forms. Try again in a
+how to show it; the examples say "Could not load". The reasons read like the
+ones above. Two come from Jenkins's own limits: "Jenkins is busy loading data for other forms. Try again in a
 few seconds." [`QueryLimitTest.formsHoldOnlyAShareOfTheRequestThreadsAndTheRestGetAnAnswerAtOnce`]
 and "An administrator paused requests to other servers."
 [`SharedCallsTest.anAdminCanPauseCallsToOtherServersAndFormsAreToldWhy`].
@@ -76,21 +89,37 @@ form's current code, Jenkins does not send that code to your browser:
 
 - When the parameter's schema describes an object, the page draws a simpler
   form from the schema and says "The code of this form waits for approval by
-  an administrator under In-process Script Approval. Until then, a simpler
-  form drawn from its schema is shown." The button *Enter the value as JSON
+  an administrator. Until then you can use the simpler form below, drawn from
+  the form's schema." The button *Enter the value as JSON
   instead* opens the JSON field with what you entered so far
   [`js/e2e-secured/approval.spec.mjs`, "while code waits, a form with a
   schema is drawn from it by the plugin, with the JSON field one click
   away"].
-- Any other form shows the same notice, ending "Until then, enter the value
-  as JSON.", and the JSON field [`js/e2e-secured/approval.spec.mjs`, "form
-  code that waits for approval reaches no browser"].
+- Any other form shows the same first sentence and the JSON field
+  [`js/e2e-secured/approval.spec.mjs`, "form code that waits for approval
+  reaches no browser"].
+
+The notice ends with what to ask for: a Jenkins administrator approves the
+code under *Manage Jenkins » In-process Script Approval*. An administrator
+gets a link there instead.
 
 ## When Jenkins refuses the value
 
 Jenkins checks every value against the job's schema before a build starts.
 
-- After you press *Build*, a value that fails gets a Jenkins page titled
+- When you press *Build*, or *Proceed* on an `input` step, the page first
+  asks Jenkins what is wrong with the value. If something is, nothing is
+  sent: "Jenkins would refuse this value, so it was not sent. Correct it,
+  then try again." and the reasons appear under the form, which keeps what
+  you entered [`js/e2e/check.spec.mjs`, "Build says what is wrong with a
+  value and stays on the page"; "an input step's Proceed is checked as well,
+  and its Abort asks nothing"]. Pressing the button again on the same value
+  sends it, in case the check is wrong [the same file, "pressing Build again
+  on the same value sends it, and the submit's own check decides"]. If
+  Jenkins does not answer the question within 3 seconds, or not at all, the
+  value is sent as well ["a check that fails in any way does not hold the
+  submit"]. This first check does not look up Git refs.
+- After the value is sent, one that fails gets a Jenkins page titled
   "Error" with the reason, and no build starts. The answer has HTTP status
   400. A reason longer than 2000 characters is cut. The page ends with "Go
   back to the form: it keeps what you entered." when you came from a form
@@ -138,7 +167,7 @@ restart of Jenkins empties the list
 
 ## A panel on a build page that fails
 
-A panel whose code fails says "This panel could not load; its data is shown
-below." and shows its data as indented JSON text
+A panel whose code fails says "This panel could not load.", why, and "Its
+data is shown below.", and shows its data as indented JSON text
 [`js/e2e/host.spec.mjs`, "a panel that fails shows its data as indented
 text"].

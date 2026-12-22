@@ -166,7 +166,7 @@ export default function mount({ root, ui }) {
     const many = Array.from({ length: 8 }, () => null);
     await expect.poll(() => value(page, 'LOSSY')).toEqual(many);
     await page.locator('button[name="nothing"]').click();
-    await expect(page.getByRole('alert')).toContainText('ui.setValue(undefined): JSON has no undefined');
+    await expect(page.locator('.build-ui-error')).toContainText('ui.setValue(undefined): JSON has no undefined');
     expect(problems).toEqual([expect.stringMatching(/^pageerror: ui\.setValue\(undefined\)/)]);
     expect(JSON.parse(await page.locator('textarea.build-ui-value').inputValue())).toEqual(many);
   } finally {
@@ -229,7 +229,7 @@ test('an error thrown while a form loads is named with the line of the Jenkinsfi
       'forms/bad/form.mjs:3: FOLDER: this form could not load: boom folder',
     ].sort());
     // host.js still shows the message in the form, as on Jenkins.
-    await expect(page.getByRole('alert').first()).toContainText('boom inline');
+    await expect(page.locator('.build-ui-error').first()).toContainText('boom inline');
   } finally {
     await preview.close();
     rmSync(dir, { recursive: true });

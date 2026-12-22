@@ -245,7 +245,7 @@ export default async function mount({ root, ui, runtime, signal }) {
 |---|---|
 | `root` | The element to draw into, inside a shadow root |
 | `ui.value` / `ui.setValue(next)` | The current JSON value; `setValue` changes what the form submits. `setValue(undefined)` throws a `TypeError` |
-| `ui.query(id, args)` | Calls a server-side data provider as the current user; returns parsed JSON |
+| `ui.query(id, args)` | Calls a server-side data provider as the current user; returns parsed JSON. When it fails, the error's `message` is a sentence for the person at the form, so print it; `cause` holds the technical line |
 | `ui.watch(id, args, onAnswer, { every })` | Calls `ui.query` now and then every `every` ms; returns a function that stops it ([below](#live-data-uiwatch)) |
 | `ui.job`, `ui.name`, `ui.schema` | Full name of the job, the parameter name, the parsed schema |
 | `runtime` | The libraries of the chosen runtime; job code gets libraries only from here |
@@ -264,8 +264,9 @@ the browser's `sessionStorage` for this, per job, form and parameter and up to
 included, puts the value back; once a submit of that form is accepted, the
 next load removes it. A page of another job's form or panel removes it as
 well, and so does closing the tab.
-If `mount` throws, the page shows the error and a JSON textarea, so a build can
-still start. If your module renders custom elements, wait for them with
+If `mount` throws, the page says that the form could not load and shows a JSON
+textarea, so a build can still start; your error text is behind *Technical
+details*. If your module renders custom elements, wait for them with
 `customElements.whenDefined` before you render.
 
 Character keys typed in a field inside `root` stop at the form, so Jenkins's
@@ -551,7 +552,7 @@ Jenkinsfile drops `sandbox: true`.
 
 For authors: the frame is a separate document, so styles and theme come from
 `css`, the plugin's `jenkins-look.css` and the Jenkins theme colors the page copies
-into the frame when it loads. A theme change after that does not reach the frame.
+into the frame when it loads and again when the user switches the theme.
 
 ## Validation and limits
 
@@ -561,7 +562,12 @@ made in code. An invalid value gets HTTP 400 with the reason, or fails the
 `build` step with it. A browser gets the reason as a Jenkins page under the
 job, or under the paused build for an `input` step; every client that does
 not ask for `text/html` (a script, `curl`) gets one line of plain text. The
-page shows the first 2000 characters of a longer reason. A `formFrom` value queued another way (a `build` step,
+page shows the first 2000 characters of a longer reason. Before the page
+goes away, *Build* and an `input` step's *Proceed* ask the controller what
+the schema says of the value, and show it under the form instead of sending
+the value. This only informs: it checks no Git ref, a second press on the
+same value sends it, and so does a check that fails. Other plugins' pages,
+Rebuild's for one, submit without it. A `formFrom` value queued another way (a `build` step,
 a timer, a script) waits in the queue while the controller reads
 `schema.json`, as for `x-git-ref` below, and is cancelled if it fails. When
 the repository does not answer, the build stays in the queue with the

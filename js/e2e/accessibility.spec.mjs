@@ -60,6 +60,9 @@ test.describe('accessibility', () => {
     await page.goto('job/a11y-refused/build?delay=0sec');
     const input = page.locator('.build-ui-root').getByLabel('Name');
     await input.fill('far too long');
+    // The first press only shows what is wrong (check.spec.mjs); the second one sends the value all the same.
+    await page.getByRole('button', { name: 'Build', exact: true }).click();
+    await expect(page.locator('.build-ui-error')).toBeFocused();
     const [answer] = await Promise.all([
       page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/job/a11y-refused/build')),
       // The answer arrives before its page is shown; going back in between fails (seen in Chromium).
@@ -177,7 +180,7 @@ test.describe('accessibility', () => {
         stages { stage('s') { steps { echo 'ok' } } } }`);
     await build(request, 'a11y-broken');
     await page.goto('job/a11y-broken/build?delay=0sec');
-    await expect(page.getByRole('alert')).toContainText('boom');
+    await expect(page.locator('.build-ui-error')).toContainText('boom');
     // The JSON field is now the only way to start the build, so a screen reader must say what it is.
     await expect(page.getByRole('textbox', { name: 'CFG as JSON' })).toBeVisible();
     expect(await axe(page)).toEqual([]);
@@ -204,7 +207,7 @@ test.describe('accessibility', () => {
     const n = await build(request, 'a11y-panel');
     await page.goto(`job/a11y-panel/${n}/`);
     await expect(page.locator('.build-ui-container p')).toHaveText('staging');
-    await expect(page.getByRole('alert')).toContainText('boom');
+    await expect(page.locator('.build-ui-error')).toContainText('boom');
     // A failed panel shows its data as text, and that block needs a name as well.
     await expect(page.getByRole('group', { name: 'Broken as JSON' })).toBeVisible();
     expect(await axe(page)).toEqual([]);

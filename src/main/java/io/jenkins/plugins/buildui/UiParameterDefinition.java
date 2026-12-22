@@ -410,6 +410,26 @@ public class UiParameterDefinition extends SimpleParameterDefinition {
     }
 
     /**
+     * What the schema alone says of {@code json}, for {@link ValueCheck}: no {@code x-git-ref} lookup, and nothing
+     * when the form cannot be read, because that is not the value's fault and the submit says it. {@code job} is the
+     * one that defines this parameter; null for an input step's, whose formFrom only the submit reads.
+     */
+    List<String> schemaErrorsFor(String json, @CheckForNull Job<?, ?> job) {
+        JsonNode node;
+        try {
+            node = Json.parse(json, "value of " + getName());
+        } catch (IllegalArgumentException e) {
+            return List.of(e.getMessage());
+        }
+        try {
+            Schema s = code(job).schema();
+            return s == null ? List.of() : s.validate(node);
+        } catch (IllegalArgumentException e) {
+            return List.of();
+        }
+    }
+
+    /**
      * Whether a queued value needs a check that may contact the repository, which
      * {@link RefGuard} runs off the queue lock: refs for {@code x-git-ref}, or the
      * whole schema of a formFrom folder.

@@ -83,6 +83,7 @@ URLs on the controller:
 | `/build-ui/<sha256>.mjs`, `.css`, `.html.txt` | Overall/Read | The code of a form, by the hash of its text. Cached by the browser as immutable [`BuildUiAction`] |
 | `/build-ui/query/<id>?args=<json>` | Overall/Read, then whatever the provider checks | The JSON answer of a data provider, never cached by the browser [`BuildUiAction`] |
 | `/build-ui/frame` | Overall/Read | The document of a sandboxed form's frame [`BuildUiAction`] |
+| `/build-ui/check` | Item/Build on the job; for an `input` step, whoever may answer it | POST only. What the job's own schema says of a value a form is about to submit. Changes nothing [`ValueCheck`, `ValueCheckTest`] |
 | `/build-ui-sandbox/boot.js`, `/build-ui-sandbox/runtimes/<id>.js` | anyone, no session | The plugin's own scripts for sandboxed forms, from a fixed list [`SandboxAction`] |
 | `/build-ui-sandbox/module/<token>.mjs` | anyone who holds the token | The code of one sandboxed form, once per token [`SandboxAction`, `SandboxTokens`] |
 | `/plugin/build-ui/...` | as for every plugin's static files | `host.js`, the runtime bundles and one stylesheet |
@@ -616,12 +617,13 @@ work with this. Nobody has tested it.
 **Sandboxed forms.** The frame has no origin of its own and sends no
 cookie. It loads its scripts from `/build-ui-sandbox/` without a session.
 A proxy that answers those requests with a login page stops every
-sandboxed form: after 30 seconds the person sees an error and the JSON
-field. Let `/build-ui-sandbox/` through without a session. What it serves
+sandboxed form: after about 2 seconds the person sees a message and the JSON
+field, and the message's details name the URL that failed
+[`js/e2e/messages.spec.mjs`]. Let `/build-ui-sandbox/` through without a session. What it serves
 is listed under "What the plugin adds": the plugin's own scripts, and a
 form's code only to a request that holds a token, which works once and
-for 60 seconds. This too comes from reading the code. Nobody has tested it
-behind a proxy.
+for 60 seconds. The proxy's part comes from reading the code: the test
+fakes the refused request, and nobody has tried a real proxy.
 
 **More than one controller process behind one address.** The plugin keeps
 this state in the memory of one Jenkins process: the form code it serves by
