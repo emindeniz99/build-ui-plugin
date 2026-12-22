@@ -217,7 +217,7 @@ function QueryField({ ui, id, schema, source, value, onChange, required, need, d
   const describedBy = `${id}-status ${describe}`;
   const field = manual
     ? schema.type === 'string'
-      ? html`<input id=${id} ref=${control} ...${need} aria-describedby=${describedBy} value=${value ?? ''} spellcheck="false"
+      ? html`<input id=${id} ref=${control} ...${need} aria-describedby=${describedBy} value=${value ?? ''} spellcheck=${false}
           onInput=${(e) => onChange(e.currentTarget.value || undefined)} />`
       : html`<${NumberInput} id=${id} control=${control} schema=${schema} value=${value} onChange=${onChange}
           need=${{ ...need, 'aria-describedby': describedBy }} />`

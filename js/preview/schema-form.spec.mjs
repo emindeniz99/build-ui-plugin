@@ -151,6 +151,8 @@ test('x-enum-from: a failed, empty or misread list says so and takes a typed val
   const version = field(page, 'Version');
   await expect(page.getByText('The choices could not be loaded, so type a value. the registry answered 503')).toBeVisible();
   await accessible(page);
+  // As an attribute "false" is a string, which Preact hands to a boolean property: that turned spell checking on.
+  await expect(version).toHaveJSProperty('spellcheck', false);
   await version.fill('3.1');
   await sent(page).toEqual({ service: 'broken', version: '3.1' });
   await accepted(page);
